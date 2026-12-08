@@ -6,6 +6,7 @@
 // game did instead.
 #include "playtest.h"
 #include "enemy.h"
+#include "radio.h"
 #include "combat.h"
 #include "events.h"
 #include "prog.h"
@@ -1284,9 +1285,11 @@ static void step(const PtState* st)
 		for (int i = 0; i < enemy_count(); i++) {
 			Enemy* e = enemy_get(i);
 			if (e && e->used)
-				playtest_log("enemy kind %d status %d hp %.0f at %.0f%s (%s)", e->kind, e->status, e->hp,
+				playtest_log("enemy kind %d status %d mlv %d slv %d type %d radio %d hp %.0f at %.0f%s (%s)",
+				             e->kind, e->status, e->mlv, e->slv, e->type, e->radio, e->hp,
 				             hypotf(e->x - st->pos[0], e->z - st->pos[2]), enemy_alive(e) ? "" : " dead", combat_status());
 		}
+		playtest_log("radio level %.2f", radio_level());
 		next();
 		return;
 	}

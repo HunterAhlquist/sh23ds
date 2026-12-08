@@ -22,6 +22,7 @@ enum { RADIO_ENEMIES, RADIO_POINT, RADIO_STEADY, RADIO_FORCED };
 void radio_set_mode(int mode);
 void radio_set_point(const float pos[3]);   // the target of mode 1
 int radio_mode(void);
+float radio_level(void);                // the loudest track's level now, 0..1 (the playtest log)
 
 // What the game loop says each frame.
 typedef struct {

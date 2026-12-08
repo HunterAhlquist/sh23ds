@@ -79,6 +79,7 @@ void p_panel(const char* text);
 void p_save_menu(void);
 void p_flashlight(bool on);
 void p_enemy_list(void);   // the Enemy_List rows whose condition holds now and are not present
+void p_enemy_event(int mode, int arg);   // 0x4a8750: wakes the enemies waiting for a program
 void p_figure(int status, float x, float y, float z, float yaw, float delay);   // 0x48fcc0 Lying Figure; status < 0 removes it
 void p_game_end(int ending);
 void p_damage(float fraction);

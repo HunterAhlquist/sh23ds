@@ -251,7 +251,8 @@ States (0x4c3790 order) and what the port does:
 | state | PC | port |
 | --- | --- | --- |
 | 0 Stay | 0x4c18f0 | yes: frozen in an attack pose (anime 3 or 4, frame 0..17), wakes when the flashlight is on it within 2250 and 40 degrees or James is within 900 (0x4c0eb0); within 1000 it strikes at once; wakes others within 1000 (communication kind 2) |
-| 1 Event, 2/3 Drop | 0x4c1bb0, 0x4c1cd0, 0x4c20f0 | no (story events, falling from the ceiling with gravity 9800 units/s^2); they stand still instead |
+| 1 Event | 0x4c1bb0 | yes (`mkn_event`): status 9 (type 6) lies still face up (anime 27), out of James' aim (+0x148 bit 1), deaf to blows and off the radio until a program sets type 7 (0x4a8750 mode 2, `enemy_event_switch`; only EvProgGetLight 0x59b4c0 calls it, for room 205's mannequin, stage 7 row 68). Then it gets up face up (anime 23) with a cry (SE 12505 + rnd x 4), comes on the radio and goes to Precaution |
+| 2/3 Drop | 0x4c1cd0, 0x4c20f0 | no (falling from the ceiling with gravity 9800 units/s^2); they stand still instead |
 | 4 Wander | 0x4c2420 | yes: targets 1500 away, stays within 5000 of its start |
 | 5 Precaution, 6 Chase | 0x4c2860, 0x4c2950 | yes |
 | 7 Circle | 0x4c2a90 | yes: when it loses sight of James it walks to a point 1000 from him, 120 degrees off his facing |

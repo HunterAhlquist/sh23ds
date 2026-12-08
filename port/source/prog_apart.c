@@ -282,7 +282,8 @@ static int s07_anyone_cry(Prog* p)
 	PROG_END(p)
 }
 
-// 0x59b4c0 EvProgGetLight: the flashlight on the mannequin; it comes on at once.
+// 0x59b4c0 EvProgGetLight: the flashlight on the mannequin; it comes on at once, and the mannequin
+// that lay waiting there (status 9) wakes.
 static int s07_get_light(Prog* p)
 {
 	if (!p_item_get(p, 0x12, 0x14))
@@ -291,6 +292,7 @@ static int s07_get_light(Prog* p)
 	if (p_flag(66) && p_flag(67))
 		p_set(68);
 	p_set(2457);                        // 0x1f7d710 |= 0x2000000
+	p_enemy_event(2, 1);                // FUN_004a8750(2, 1): the mannequin by it gets up
 	return 1;
 }
 

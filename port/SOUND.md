@@ -202,6 +202,14 @@ behind the map and item screen (x0.5) and the memos (x0.25). `sfx.c` plays them 
 playing at volume 0 when they are quiet; here a track's loop starts when it gets a level and stops at
 silence, so a quiet radio holds none of the 16 voices (3DS-only, nothing to hear changes).
 
+- Which enemies count (0x4a6ce0, `radio_factor`): only the kinds 1..11 (0x4a88e0's loop: never the
+  creeper nests), and past the plain Pyramid Head only while the enemy's +0x148 bit 0 is set
+  (`Enemy.radio`). The Lying Figure, creeper, nurse, Pyramid Head and Mandarin set it in their inits;
+  a Mannequin only once it strikes or is hit (0x4c18f0) or a program wakes it (0x4c1bb0); an Abstract
+  Daddy only in its Straight state when it is hit or lunges (0x4b6980). The Down states clear it on the
+  way into the throes or dying (0x4a63d0), so a still Mannequin, a body or one in its throes is
+  silent. One on the floor counts 0.8 (bit 2; `enemy_is_down` stands in for it). Until 2026-12-07 the
+  port counted every living enemy and the nests, and bodies at 0.8.
 - Modes (the PC's DAT_01f7d584, `radio_set_mode`): 0 the enemies (needs the radio item; the static
   rises with the enemies near James, by kind from the table at 0x88cce0), 1 a fixed point's static by
   `sfx_distance_level` (the first Lying Figure's street, set by stage 5's load function 0x59e1e0 while
