@@ -6,6 +6,8 @@
 // game did instead.
 #include "playtest.h"
 #include "enemy.h"
+#include "demo.h"
+#include "bgm.h"
 #include "combat.h"
 #include "events.h"
 #include "prog.h"
@@ -566,6 +568,15 @@ static bool idle(const PtState* st)
 	       !st->demo && !st->picture && !st->inv && !st->paused && !st->screens && s_npress == 0;
 }
 
+static float s_bgm_trace, s_bgm_trace_t;   // "bgmtrace <seconds>": the music state at this interval
+
+// "bgm" and "bgmtrace": the music's state (stage, room, page, situation, the first four track
+// levels) and the scene playing
+static void log_bgm(void)
+{
+	playtest_log("%s | demo %d t %.1f", bgm_status(), demo_number(), demo_timer());
+}
+
 // While waiting: close messages, skip scenes, answer choices, cancel save prompts, leave the
 // results screen. Returns true when it pressed something.
 static bool s_noauto;                // "noauto 1": nothing answered or skipped on its own (interface shots)
@@ -919,6 +930,7 @@ static void step(const PtState* st)
 	}
 	if (!strcmp(op, "walkdebug")) { s_walkdebug = atoi(arg) != 0; next(); return; }
 	if (!strcmp(op, "fast")) { s_fast = atoi(arg) != 0; next(); return; }
+	if (!strcmp(op, "bgmtrace")) { s_bgm_trace = (float)atof(arg); s_bgm_trace_t = 0.0f; next(); return; }
 	if (!strcmp(op, "noauto")) { s_noauto = atoi(arg) != 0; next(); return; }
 	if (!strcmp(op, "god")) { s_god = atoi(arg) != 0; combat_test_god(s_god); next(); return; }
 	if (!strcmp(op, "noenemies")) { s_noenemies = atoi(arg) != 0; next(); return; }
@@ -1277,6 +1289,11 @@ static void step(const PtState* st)
 			press(KEY_B, 2, 10);
 			next();
 		}
+		return;
+	}
+	if (!strcmp(op, "bgm")) {
+		log_bgm();
+		next();
 		return;
 	}
 	if (!strcmp(op, "enemies")) {
@@ -2010,6 +2027,11 @@ void playtest_frame(const PtState* st, u32* down, u32* held, float dt)
 	s_cmd_t += dt;
 	s_dt = dt;
 	watch(st);
+	if (s_bgm_trace > 0.0f && (s_bgm_trace_t += dt) >= s_bgm_trace) {
+		// scenes included: the script itself waits while one plays
+		s_bgm_trace_t = 0.0f;
+		log_bgm();
+	}
 	if (s_god && st->state == PT_GAME)
 		combat_set_hp(combat_hp_max());
 	if (s_noenemies && st->state == PT_GAME)
