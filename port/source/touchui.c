@@ -1311,12 +1311,18 @@ static void draw_play(bool waiting)
 		text(FONT_SMALL, 110, 8, line, FONT_CENTER, 0xe03020ff, 0xe03020ff);
 	}
 
-	// In the boat (3DS-only, port/UI.md "The play page") the map and Pause alone: James has no
-	// weapon in hand there, checks nothing and takes no blows
+	// In the boat (3DS-only, port/UI.md "The play page") the map and the footer without Check: James
+	// has no weapon in hand there, checks nothing and takes no blows
 	if (s_rowing) {
-		static char pause[1][16] = { "Pause" };
-		static const u32 start[1] = { KEY_START };
-		footer(pause, start, 1, 0);
+		char row[3][16] = { "Items", "Light", "Pause" };
+		u32 rkeys[3] = { bound(ACT_ITEMS), bound(ACT_FLASHLIGHT), KEY_START };
+		if (!(s_seen & TOUI_SEEN_LIGHT)) {
+			memcpy(row[1], row[2], sizeof row[1]);
+			rkeys[1] = rkeys[2];
+			footer(row, rkeys, 2, 0);
+			return;
+		}
+		footer(row, rkeys, 3, s_have_light ? 0 : 2);
 		return;
 	}
 

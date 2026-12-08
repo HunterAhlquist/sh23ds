@@ -59,7 +59,7 @@ void touchui_movie_text(const char* text);    // a movie's subtitle on this scre
 void touchui_map(bool open);                 // the map screen is up (map.c): its buttons
 void touchui_map_readable(bool yes);         // the small map shows (false: too dark, as the map key)
 void touchui_action_attacks(bool on);        // the play page's Action hint reads Attack, not Check
-void touchui_rowing(bool on);                // in the boat: the play page shows the map and Pause alone
+void touchui_rowing(bool on);                // in the boat: the map and the footer without Check
 
 // The play page's quick slots: TQ_HEAL with the healing item (1 drink, 2 first aid kit,
 // 3 ampoule) that was tapped, once; main.c uses it as the item screen's Use would. TQ_WEAPON: the

@@ -82,8 +82,9 @@ The PC's own front end, as on the website: no boxes.
 
   The parts that are not shown yet leave their place empty. A save from an earlier build takes them
   from what James has and where he is.
-- While James rows the lake boat the page shows the map and Pause alone (3DS-only): no weapon is
-  drawn in his hands there (the PC hides it, 0x48f8b0), he checks nothing and nothing attacks him.
+- While James rows the lake boat the page shows the map and the footer's Items, Light and Pause
+  (3DS-only): no condition, weapon, healing or Check, since no weapon is drawn in his hands there
+  (the PC hides it, 0x48f8b0), he checks nothing and nothing attacks him.
 - While a message or a memo's text is on the top screen, the page is blank but for the footer's
   "Next" (3DS-only), and a tap anywhere is A.
 - The heartbeat moves as a monitor's does (3DS-only, `touchui.c` `ekg`; the PC's item screen draws
