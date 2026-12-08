@@ -621,9 +621,12 @@ static void flush(V* first, V* end, GPU_Primitive_t prim)
 // the PC's colour bytes are ftol of the floats, low byte (0x56e3b0)
 static u8 byte(float f) { return (u8)((int)f & 0xff); }
 
+// The PC's texture coordinates go in as they are: v 0 samples the sheet's top row, as tex3ds lays
+// the sheets out (lensflare.c does the same). Flipping v here drew the stairs' smoke from the sparks
+// in playable0's top half, as hard-edged grey squares.
 static V vert(const float p[3], float u, float v, const float rgba[4])
 {
-	return (V){ p[0], p[1], p[2], u, 1.0f - v, { byte(rgba[0]), byte(rgba[1]), byte(rgba[2]), byte(rgba[3]) },
+	return (V){ p[0], p[1], p[2], u, v, { byte(rgba[0]), byte(rgba[1]), byte(rgba[2]), byte(rgba[3]) },
 	            { 0, -127, 0, 0 } };
 }
 
@@ -738,13 +741,6 @@ static void gunshot_update(float dt)
 	}
 }
 
-// The gunshot's sheet coordinates go in as the PC has them: v 0 samples the sheet's top row (as in
-// lensflare.c), so this undoes vert()'s flip
-static V vert_pc(const float p[3], float u, float v, const float rgba[4])
-{
-	return vert(p, u, 1.0f - v, rgba);
-}
-
 // the gunshot's quads into the smoke texture's batch: the flames, then the puffs
 static V* gunshot_quads(V* v, V* end, const float rt[3], const float dn[3])
 {
@@ -764,12 +760,12 @@ static V* gunshot_quads(V* v, V* end, const float rt[3], const float dn[3])
 					q[n][j] = b->pos[j] + b->ax[0][j] * lx + b->ax[1][j] * ly + b->ax[2][j] * lz;
 			}
 			float rgba[4] = { 128.0f, 128.0f, 128.0f, (float)b->a[k] };
-			v[0] = vert_pc(q[0], uv[0][0], uv[0][1], rgba);
-			v[1] = vert_pc(q[1], uv[1][0], uv[1][1], rgba);
-			v[2] = vert_pc(q[3], uv[3][0], uv[3][1], rgba);
+			v[0] = vert(q[0], uv[0][0], uv[0][1], rgba);
+			v[1] = vert(q[1], uv[1][0], uv[1][1], rgba);
+			v[2] = vert(q[3], uv[3][0], uv[3][1], rgba);
 			v[3] = v[0];
 			v[4] = v[2];
-			v[5] = vert_pc(q[2], uv[2][0], uv[2][1], rgba);
+			v[5] = vert(q[2], uv[2][0], uv[2][1], rgba);
 			v += 6;
 		}
 	}
@@ -790,12 +786,12 @@ static V* gunshot_quads(V* v, V* end, const float rt[3], const float dn[3])
 			for (int j = 0; j < 3; j++)
 				q[n][j] = p->pos[j] + rt[j] * sx + dn[j] * sy;
 		}
-		v[0] = vert_pc(q[0], u0, v0, rgba);
-		v[1] = vert_pc(q[1], u0 + 0.125f, v0, rgba);
-		v[2] = vert_pc(q[3], u0 + 0.125f, v0 + 0.125f, rgba);
+		v[0] = vert(q[0], u0, v0, rgba);
+		v[1] = vert(q[1], u0 + 0.125f, v0, rgba);
+		v[2] = vert(q[3], u0 + 0.125f, v0 + 0.125f, rgba);
 		v[3] = v[0];
 		v[4] = v[2];
-		v[5] = vert_pc(q[2], u0, v0 + 0.125f, rgba);
+		v[5] = vert(q[2], u0, v0 + 0.125f, rgba);
 		v += 6;
 	}
 	return v;
