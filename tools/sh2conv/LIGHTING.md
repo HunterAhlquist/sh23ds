@@ -242,7 +242,9 @@ are documented here rather than extracted:
 * sh2ee's `RunRoomLighting` writes the same level (it calls it RoomLevels) for a few rooms.
 * light overrides by events and cutscenes (0x945920.., `FUN_0047b6c0`), including the 0.3 x 0.3
   grey fill light the game adds in dark rooms while the flashlight is off.
-* fog setters `FUN_0047cc10/20/30/40`, called only from cutscene code (0x5945d0..0x5a1590).
+* fog setters `FUN_0047cc10/20/30/40` and the clip globals, written every frame by the stages'
+  PreDraw functions (Stage_Data +0x34, PS2 `gfw_func`), mostly by the running scene's number
+  (port/source/stagefog.c lists them).
 * `FUN_0047cc50`: in the town with flag 251 set, the fog start is re-derived from the camera
   height every frame between 3000 and 6500 (constants 0x80640c..0x806414).
 * the brightness option scales the flashlight start distance (`FUN_0047bc20`).

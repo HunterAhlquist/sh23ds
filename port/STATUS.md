@@ -49,6 +49,9 @@ PC's 512 px, mipmaps), `area.idx`; `chr/<folder>/<model>.s3c` + `.s3a` + `tex/`;
 - Lighting as on the PC (`envlight.c`, `tools/sh2conv/LIGHTING.md`): the per-room DrawEnvData record,
   three directional lights per vertex, the material modes, the fog curve, clip planes, clear colour,
   James' flashlight as a fragment spotlight, brightness 1..7.
+- The stages' PreDraw fog and clip (`stagefog.c`): the scenes that see further or closer than the
+  room record (the hotel from the boat, demo 0x4d, at 20000 then 35000; the Leave ending's road; the
+  Maria ending's deck; Eddie's fight; the hospital passage), set every frame before the projection.
 - Character lighting (`chrlight.c`): the room's parallel lights plus each character's strongest point and
   spot lights by the PC's influence formula, kept inside the GPU's 8-bit light range; a character near
   a record light brighter than twice that range (ap50's red one on Pyramid Head, rr33's lamp) is lit at
@@ -304,6 +307,15 @@ Ordered by weight. Each line names where the work starts.
 
 ### 3. PC logic not ported or approximated
 
+- The stages' PreDraw functions (`stagefog.c`; Stage_Data +0x34, PS2 `gfw_func`): only their fog
+  and clip writes are ported, for stages 3, 4, 5, 14, 27, 37 and 38. Not ported: their light
+  overrides (0x47b6c0, 0x47ad10, the ambient writes; stages 3, 4, 5, 7, 9, 14, 16, 34..36, 47..51),
+  stage 16's fog (0x5914a0), the near-clip-only writes of stages 9, 12 and 51 (0x5996e0, 0x596830,
+  0x5750a0), the screen effects some of them draw, the branches that test 0x48c9d0 (the stage state
+  Ghidra names RadioNoise: stage 4's distance fog, stage 5's fog that closes on a point), the town's
+  play branch (fog by James' height, the fades of 0x595170) and its demo 0x15 (0x5945d0, fog by the
+  scene's camera cuts); where the port has no play branch the record comes back when a scene ends.
+  SpecDraw, PostDraw and CharaDraw_Hook are not run at all.
 - Which indoor tile is primary, and so whose light record is used (`main.c` `room_encloses`): the
   PC lights by byte 0 of the room's map list at 0x88e210 (FUN_00494ef0, room id from FUN_00494db0),
   which the pack does not carry. The port goes by the tile James stands in, and never makes primary

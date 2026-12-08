@@ -28,6 +28,7 @@
 #include "events.h"
 #include "envlight.h"
 #include "fog.h"
+#include "stagefog.h"
 #include "font.h"
 #include "clearsave.h"
 #include "savescreen.h"
@@ -1787,6 +1788,7 @@ static void env_room_changed(void)
 		area = open[glb - 1];
 	}
 	env_load(PACK_DIR, map, env_variant(area), &s_env);
+	stagefog_record(&s_env);
 	chrlight_load(PACK_DIR, map, env_variant(area));
 	if (s_ambient >= 0.0f)
 		s_env.amb[0] = s_env.amb[1] = s_env.amb[2] = s_ambient;
@@ -1928,6 +1930,14 @@ static void lighting_setup(void)
 	C3D_LightInit(&s_flash, &s_lenv);
 	C3D_LightSpotEnable(&s_flash, true);
 	C3D_LightDistAttnEnable(&s_flash, true);
+}
+
+// The stage's PreDraw (stagefog.c): the fog and clip a scene or a place sets over the record, every
+// frame before the projection, as the PC's draw loop calls gfw_func->PreDraw.
+static void stage_fog(const float eye[3])
+{
+	if (stagefog_frame(&s_env, ev_stage(), demo_number(), demo_timer(), eye, ev_flag(251)))
+		s_env_dirty = true;
 }
 
 // Projection clip planes of the room record (fog is only used with them, in player mode).
@@ -6197,6 +6207,7 @@ int main(void)
 			u64 tb = svcGetSystemTick();
 			bgm_update(ev_stage(), ev_glb_crd(), feet, real_dt);       // real time: see below
 			perf_part("bgm", tb);
+			stage_fog(eye);
 			float near, far;
 			env_clip(&near, &far);
 			Mtx_PerspTilt(&proj, fovy, C3D_AspectRatioTop, near, far, false);
@@ -6281,6 +6292,7 @@ int main(void)
 			// the item screen, which freeze dt
 			bgm_update(gp.stage, gp.glb_crd, gp.pos, real_dt);
 			perf_part("bgm", tb);
+			stage_fog(view_eye());
 			float near, far;
 			env_clip(&near, &far);
 			Mtx_PerspTilt(&proj, fovy, C3D_AspectRatioTop, near, far, false);

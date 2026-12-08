@@ -19,7 +19,7 @@ it to play normally.
 | `enemy <kind> <x> <z> <yaw> [status] [height]` | place an extra enemy, kind in hex (`enemy 202 ...` is a creeper) |
 | `wish` | Born From a Wish flags (with `stage 53` for its spawn) |
 | `boat [x z yaw]` | start rowing on the lake (stage 38) at this place, e.g. `spawn cd01 -14970 3592 -98254 -90 2` with `boat -12338 -70000 0`; yaw in radians, default the PC's embark place (0x8cf698) |
-| `demo <name> <seconds>` | play a cutscene from this point |
+| `demo <name> <frame> [hold]` | play a cutscene from this scene frame (30 a second; `demo_seek`); `hold` keeps it on that frame |
 | `movie <name>` | play a movie |
 | `newgame 1` | run New Game without pressing anything |
 | `results 1` / `itemget <id>` | open the results screen, after counting these item pickups |

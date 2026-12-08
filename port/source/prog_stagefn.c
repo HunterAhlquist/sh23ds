@@ -1,5 +1,6 @@
-// The stages' own code besides the event programs: each PC Stage_Data has a room function
-// (+0x1c, run when James enters another room of the stage) and a per-frame function (+0x20).
+// The stages' own code besides the event programs: each PC Stage_Data (PS2 Stage_Data) has a room
+// function (+0x1c room_init, run when James enters another room of the stage) and a per-frame
+// function (+0x20 alltime_func); the draw hooks at +0x34 (gfw_func) are stagefog.c's.
 // They mostly set up models, lights and sounds; the parts that set or clear game flags the story
 // depends on are here (the hotel 2F weight check stays in prog_hotel.c). Room numbers are the PC's
 // (FUN_00494db0, bgm_room_id in the port).
