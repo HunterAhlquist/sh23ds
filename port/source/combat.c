@@ -268,11 +268,12 @@ typedef struct {
 	int first, last;          // her or his weapons, first is bare hands
 	float speed[3];           // backwards, walk, run (units per second)
 	int snd_hurt, n_hurt, snd_die;
+	int arm[2];               // the arms' roots, sharing a joint at the top of the chest (0x535a90)
 } PlayerDef;
 
 static const PlayerDef PLAYERS[2] = {
-	{ "jms", "wp", "hll_jms", 35, W_NONE, W_SPRAY, { 450.0f, 975.0f, 1550.0f }, 11020, 4, 11024 },
-	{ "xmar", "xmar", "lxx_mar", 32, W_MNONE, W_KNIFE, { 300.0f, 650.0f, 930.0f }, 17029, 5, 19041 },
+	{ "jms", "wp", "hll_jms", 35, W_NONE, W_SPRAY, { 450.0f, 975.0f, 1550.0f }, 11020, 4, 11024, { 10, 9 } },
+	{ "xmar", "xmar", "lxx_mar", 32, W_MNONE, W_KNIFE, { 300.0f, 650.0f, 930.0f }, 17029, 5, 19041, { 16, 11 } },
 };
 
 enum { M_FREE, M_RAISE, M_READY, M_SWING, M_REBOUND, M_RECOVER, M_LOWER, M_SHOT, M_RELOAD, M_STOMP, M_SPRAY,
@@ -333,6 +334,7 @@ static float s_prev_end[3];             // the blow's far end the frame before (
 static bool s_prev_ok;
 static float s_muzzle[3];               // gun muzzle in James' bind space
 static float s_breech[3];               // the gun's bone 0 (its grip), for the barrel's direction
+static float s_arm_pitch;               // the arms' turn toward the target, the PC's +0x1ec (arm_update)
 static char s_line[48];
 static const Collision* s_col;          // the room, for shots
 static Enemy* s_target;                 // the locked target (0x1fbacc4), see combat_scan
@@ -613,6 +615,7 @@ void combat_reset(void)
 	s_mode = M_FREE;
 	s_side = 0;
 	s_invuln = s_dead_t = 0.0f;
+	s_arm_pitch = 0.0f;
 	s_target = NULL;
 	s_ncand = 0;
 	s_vis = s_stompable = s_stomp_e = NULL;
@@ -1184,11 +1187,46 @@ static void cur_loop(int loop[2])
 	loop[1] = l ? s_cur->end : 0;
 }
 
+// With the arms raised as drawn (arm_update), so the muzzle is where the gun is shown
 static void pose_james(void)
 {
 	int l[2];
 	cur_loop(l);
-	chr_pose_loop(s_james, &s_anim, s_frame, l[0], l[1]);
+	chr_pose_loop_arms(s_james, &s_anim, s_frame, l[0], l[1], pdef()->arm, s_arm_pitch);
+}
+
+// 0x535a90 PlayerCheckBothArmsAngle: with a gun (grips 1 to 3 and 9) aimed at the locked target,
+// both arms turn up or down to it: the angle from James' point 800 above his feet to the target's
+// centre height (+0xa4; here the middle of its hit column), -atan2(dy, horizontal distance) with Y
+// down, kept within 1 radian either way (the rifle 0.8) and eased toward at 30 x 0.3235 of the gap
+// a second (0x5343e0, landing on it rather than past). Otherwise it eases back to 0. The PC aims
+// from upper states 0x1a..0x1c and leaves out some frames of its clips (the raise's first 6, the
+// rifle's first 10, the reloads); here the raise, the ready stance and the shot.
+static void arm_update(const CombatBody* b, float dt)
+{
+	int g = wdef()->grip;
+	bool gun = g >= 1 && (g <= 3 || g == 9);
+	float want = 0.0f;
+	if (gun && s_target && enemy_alive(s_target) && (s_mode == M_RAISE || s_mode == M_READY || s_mode == M_SHOT)) {
+		float cx, cz, r, top, bottom;
+		enemy_hit_cylinder(s_target, &cx, &cz, &r, &top, &bottom);
+		float dy = (top + bottom) * 0.5f - (*b->y - 800.0f);    // _DAT_006cf9c8
+		want = -atan2f(dy, hypotf(cx - *b->x, cz - *b->z));
+	}
+	float lim = g == 3 ? 0.8f : 1.0f;
+	want = want < -lim ? -lim : want > lim ? lim : want;
+	float gap = s_arm_pitch - want;
+	float st = gap * 0.3234578690569946f * dt * 30.0f;
+	if ((gap < 0.0f && gap - st >= 0.0f) || (gap >= 0.0f && gap - st <= 0.0f))
+		s_arm_pitch = want;
+	else
+		s_arm_pitch -= st;
+}
+
+void combat_arms(int bones[2], float* pitch)
+{
+	bones[0] = pdef()->arm[0], bones[1] = pdef()->arm[1];
+	*pitch = s_ok ? s_arm_pitch : 0.0f;
 }
 
 // shBattleAttackByHumanFightType (PS2 sh_character_battle.c): 0x543b10 builds the blow every frame
@@ -1797,6 +1835,7 @@ bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, 
 	if (s_invuln > 0.0f)
 		s_invuln -= dt;
 	step(dt);
+	arm_update(b, dt);
 	s_body_pos[0] = *b->x, s_body_pos[1] = *b->y, s_body_pos[2] = *b->z;
 	s_run_held = (held & KEY_B) != 0;
 	// 0x52e110 keeps ten frames of the keys: Action held through all of them gives 0x533ff0 a

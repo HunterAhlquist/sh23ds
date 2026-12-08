@@ -129,7 +129,8 @@ off and the quick turn go on until they end (the upper rows of 0x6cf7f8 that all
 with nothing of the room in between, one on its feet before one on the floor (0x542560). With a lock
 James turns to it by 0.3235 x 15 of the gap a second (0x5568c0) while he aims and attacks, and the
 stick turns him not at all; without one the stick turns him in the stance at 2.4 rad/s, 3.6 with run
-held (0x54dcc0). The handgun and Maria's revolver lock again with each shot if the lock was lost.
+held (0x54dcc0). The handgun and Maria's revolver lock again with each shot if the lock was lost. With a gun locked on, both arms turn up or down toward the target's height, up to 1 radian
+(the rifle 0.8), as the PC's PlayerCheckBothArmsAngle does (0x535a90).
 
 An Action press while the weapon comes up (Aim and Action pressed together, or close) is kept and
 taken the frame it is ready, for every weapon (3DS-only, `s_raise_press`); the PC drops it unless

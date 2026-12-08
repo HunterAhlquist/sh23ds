@@ -74,6 +74,8 @@ bool combat_legs(CombatLegs* out);
 // When armed, James is animated from the plank animation set: returns the pose to use, and the
 // clip's range in loop[] when it loops (else 0, 0), for chr_pose_loop.
 bool combat_james_anim(const Anim** anim, float* frame, int loop[2]);
+// The arms' roots and how far they turn up toward the locked target (0x535a90), for the drawn pose
+void combat_arms(int bones[2], float* pitch);
 // gWeaponHandGrip of the weapon in hand: 0 none, 1 handgun, 2 shotgun, 3 rifle, 4 hyper spray, 5 plank,
 // 6 steel pipe, 7 chainsaw, 8 great knife (9, 10 Maria's).
 int combat_grip(void);

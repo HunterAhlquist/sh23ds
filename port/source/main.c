@@ -2759,6 +2759,9 @@ static void draw_james(const C3D_Mtx* proj, const C3D_Mtx* view)
 	s_jblend.neck_share = 0.2f;
 	s_jblend.look_yaw = demo_active() ? 0.0f : s_look_yaw;
 	s_jblend.look_pitch = demo_active() ? 0.0f : s_look_pitch;
+	combat_arms(s_jblend.arm_bone, &s_jblend.arm_pitch);   // raised toward the locked target (0x535a90)
+	if (demo_active())
+		s_jblend.arm_pitch = 0.0f;
 	if (!stereo_eye() && !boat_james_pose(&s_james, s_anim_dt))   // the second eye keeps the pose
 		chr_pose_blend(&s_james, anim, frame, &s_jblend, s_anim_dt);
 	// Characters are lit like the PC's (chrlight.c: the room's character lights, the strongest

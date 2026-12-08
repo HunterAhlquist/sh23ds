@@ -420,6 +420,12 @@ Ordered by weight. Each line names where the work starts.
 - Room effects (`roomfx.c`): only rooms 0xaa and 0x0e of the AutoPost table (0x8942c8) are ported.
   The lake's light is drawn 1000 units from the eye instead of in screen space; the sign of its spin
   and its order against the fog layer are assumed.
+- The arms raised toward the locked target (`combat.c` `arm_update`, 0x535a90
+  PlayerCheckBothArmsAngle): the angle, its limits and its easing are the PC's, but which bones the
+  PC turns by it (+0x1ec) is not traced; the port turns the two arm roots (James 10 and 9, Maria 16
+  and 11) about the joint they share. The target's height is the middle of its hit column (the PC
+  reads +0xa4, center_y), the PC's list of clip frames left out is cut to the raise, ready and shot
+  states, and the shotgun's three aim variants by angle (DAT_01fbacb5) are not ported.
 - The gunshot's flame and smoke (`roomfx.c` `roomfx_gunshot`, ef_common.cpp effect types 4 and 5
   from 0x4efd70): their alphas come from 0x56e3b0, which the Director's Cut keeps encrypted, so the
   flame's six spokes take a random 0x40..0x80 each frame and the three puffs fade evenly from 0x40

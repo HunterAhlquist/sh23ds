@@ -75,6 +75,9 @@ void chr_pose(Character* c, const Anim* a, float frame);
 // The same for a frame of the looping clip start..end: past its last frame it blends back to start
 // (0x551820). end <= start: no loop, as chr_pose.
 void chr_pose_loop(Character* c, const Anim* a, float frame, int start, int end);
+// The same with both arms turned as ChrBlend's arm_bone / arm_pitch say (combat.c poses James so
+// before it finds the muzzle).
+void chr_pose_loop_arms(Character* c, const Anim* a, float frame, int start, int end, const int arm[2], float pitch);
 
 // Crossfades between clips, as the PC's anime interpolation does (0x551820 with the modes 0x538920
 // sets): when a clip starts, chr_blend_start keeps the pose shown last and chr_pose_blend mixes it
@@ -93,6 +96,11 @@ typedef struct {
 	// neck bone `neck_share` more. Bones < 0: none.
 	int look_head, look_neck;
 	float look_yaw, look_pitch, neck_share;
+	// Both arms raised or lowered on top of the clip toward a locked target (0x535a90
+	// PlayerCheckBothArmsAngle): arm_pitch (up positive) turns the two arm roots arm_bone[0] and
+	// [1] in model space, about the joint they share at the top of the chest. 0: none.
+	int arm_bone[2];
+	float arm_pitch;
 	// The upper body on another clip (the PC plays a character's two body parts on their own
 	// anime, 0x539140 part 1 the upper and 2 the lower): every bone under the root bone upper_root
 	// takes upper_anim at upper_frame, the rest the clip given to chr_pose_blend. upper_root < 0 or
