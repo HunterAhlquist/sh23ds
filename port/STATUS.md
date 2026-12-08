@@ -425,7 +425,11 @@ Ordered by weight. Each line names where the work starts.
   PC turns by it (+0x1ec) is not traced; the port turns the two arm roots (James 10 and 9, Maria 16
   and 11) about the joint they share. The target's height is the middle of its hit column (the PC
   reads +0xa4, center_y), the PC's list of clip frames left out is cut to the raise, ready and shot
-  states, and the shotgun's three aim variants by angle (DAT_01fbacb5) are not ported.
+  states. The shotgun's three aim variants by that angle (DAT_01fbacb5, clips 251 to 266 of the
+  table at 0x6cecd8, picked in 0x52fae0 PlayerCheckAnimeUpper) are ported, but the port turns no
+  bone for the shotgun on top of them (assumed: the clips carry the angle) and plays the turn
+  between two variants whenever the variant changes (the PC's condition on DAT_01fbacb0 is not
+  traced).
 - The gunshot's flame and smoke (`roomfx.c` `roomfx_gunshot`, ef_common.cpp effect types 4 and 5
   from 0x4efd70): their alphas come from 0x56e3b0, which the Director's Cut keeps encrypted, so the
   flame's six spokes take a random 0x40..0x80 each frame and the three puffs fade evenly from 0x40

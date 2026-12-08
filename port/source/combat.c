@@ -255,6 +255,21 @@ static const WeaponDef WEAPONS[W_COUNT] = {
 	[W_KNIFE] = { "knife", "xmar_wpknif", "wp_chinanife", 17, 0, 0, 0, 10 },
 };
 
+// The shotgun's three aim heights (0x52fae0 grip 2 with DAT_01fbacb5, set by 0x535a90): 0 down, 1
+// level, 2 up, each with its raise, lower and shot (257/258/259, 251/252/253, 254/255/256 of the
+// table at 0x6cecd8), held on the raise's last frame, and the turns between them while aiming
+// (261..266). SG_TURN[from][to].
+static const JAnim SG_RAISE[3] = { { 852, 866, 0, 2048 }, { 722, 736, 0, 2048 }, { 787, 801, 0, 2048 } };
+static const JAnim SG_LOWER[3] = { { 852, 866, 0, -2048 }, { 722, 736, 0, -1792 }, { 787, 801, 0, -2048 } };
+static const JAnim SG_AIM[3] = { { 866, 866, 0, 0 }, { 736, 736, 0, 0 }, { 801, 801, 0, 0 } };
+static const JAnim SG_SHOT[3] = { { 866, 916, 0, 1792 }, { 736, 786, 0, 1792 }, { 801, 851, 0, 1792 } };
+static const JAnim SG_TURN[3][3] = {
+	{ { 0 }, { 967, 976, 0, -2048 }, { 977, 986, 0, -2048 } },      // down to level 264, to up 266
+	{ { 967, 976, 0, 2048 }, { 0 }, { 957, 966, 0, 2048 } },        // level to down 263, to up 261
+	{ { 977, 986, 0, 2048 }, { 957, 966, 0, -2048 }, { 0 } },       // up to down 265, to level 262
+};
+static int s_sg_var = 1, s_sg_shown = 1;   // DAT_01fbacb5 and DAT_01fbacb6
+
 // The two player characters. Maria's ground speeds are James' scaled by her shorter stride in the
 // same walk and run entries (measured from the planted foot in xmar_wpnone: two thirds of his when
 // walking, 0.6 when running). Her sounds come from 0x549500 (James' 0x549e20): 0x4a61 when she dies,
@@ -369,6 +384,9 @@ static float clip_blend(const JAnim* a)
 	for (int w = 0; w < W_COUNT; w++)
 		if (a == &WEAPONS[w].raise || a == &WEAPONS[w].lower || a == &WEAPONS[w].aim)
 			return 8.0f / 30.0f;
+	for (int v = 0; v < 3; v++)
+		if (a == &SG_RAISE[v] || a == &SG_LOWER[v] || a == &SG_AIM[v])
+			return 8.0f / 30.0f;
 	return 0.0f;
 }
 
@@ -384,6 +402,45 @@ static void play_from(const JAnim* a, float frame)
 	s_cur = a;
 	s_frame = frame;
 	s_end = false;
+}
+
+static const WeaponDef* wdef(void);
+
+// The gun's clips; the shotgun's by its aim height, the raise, the shot and the hold taking the
+// height now and the lower the one shown (0x52fae0 grip 2)
+static const JAnim* g_raise(void)
+{
+	if (s_weapon != W_SHOTGUN) return &wdef()->raise;
+	s_sg_shown = s_sg_var;
+	return &SG_RAISE[s_sg_var];
+}
+static const JAnim* g_lower(void) { return s_weapon == W_SHOTGUN ? &SG_LOWER[s_sg_shown] : &wdef()->lower; }
+static const JAnim* g_aim(void)
+{
+	if (s_weapon != W_SHOTGUN) return &wdef()->aim;
+	s_sg_shown = s_sg_var;
+	return &SG_AIM[s_sg_var];
+}
+static const JAnim* g_shot(void)
+{
+	if (s_weapon != W_SHOTGUN) return &wdef()->shot;
+	s_sg_shown = s_sg_var;
+	return &SG_SHOT[s_sg_var];
+}
+
+// The shotgun held aimed: a new height plays the turn from the one shown, then holds the new one
+static void sg_hold(void)
+{
+	for (int f = 0; f < 3; f++)
+		for (int t = 0; t < 3; t++)
+			if (s_cur == &SG_TURN[f][t] && !s_end)
+				return;
+	if (s_sg_var != s_sg_shown) {
+		play(&SG_TURN[s_sg_shown][s_sg_var]);
+		s_sg_shown = s_sg_var;
+	} else if (s_cur != &SG_AIM[s_sg_var]) {
+		play(&SG_AIM[s_sg_var]);
+	}
 }
 
 static void step(float dt)
@@ -616,6 +673,7 @@ void combat_reset(void)
 	s_side = 0;
 	s_invuln = s_dead_t = 0.0f;
 	s_arm_pitch = 0.0f;
+	s_sg_var = s_sg_shown = 1;
 	s_target = NULL;
 	s_ncand = 0;
 	s_vis = s_stompable = s_stomp_e = NULL;
@@ -1188,11 +1246,15 @@ static void cur_loop(int loop[2])
 }
 
 // With the arms raised as drawn (arm_update), so the muzzle is where the gun is shown
+// The bones' turn: none for the shotgun, whose clips are aimed at its three heights (an assumption,
+// port/STATUS.md: where the PC applies +0x1ec is not traced)
+static float arm_turn(void) { return s_weapon == W_SHOTGUN ? 0.0f : s_arm_pitch; }
+
 static void pose_james(void)
 {
 	int l[2];
 	cur_loop(l);
-	chr_pose_loop_arms(s_james, &s_anim, s_frame, l[0], l[1], pdef()->arm, s_arm_pitch);
+	chr_pose_loop_arms(s_james, &s_anim, s_frame, l[0], l[1], pdef()->arm, arm_turn());
 }
 
 // 0x535a90 PlayerCheckBothArmsAngle: with a gun (grips 1 to 3 and 9) aimed at the locked target,
@@ -1213,6 +1275,8 @@ static void arm_update(const CombatBody* b, float dt)
 		float dy = (top + bottom) * 0.5f - (*b->y - 800.0f);    // _DAT_006cf9c8
 		want = -atan2f(dy, hypotf(cx - *b->x, cz - *b->z));
 	}
+	// 0x535a90 for the shotgun: the aim height from the angle before its limits
+	s_sg_var = want > 0.2f ? 2 : want >= -0.5f ? 1 : 0;     // _DAT_0063345c, _DAT_006afb64
 	float lim = g == 3 ? 0.8f : 1.0f;
 	want = want < -lim ? -lim : want > lim ? lim : want;
 	float gap = s_arm_pitch - want;
@@ -1226,7 +1290,7 @@ static void arm_update(const CombatBody* b, float dt)
 void combat_arms(int bones[2], float* pitch)
 {
 	bones[0] = pdef()->arm[0], bones[1] = pdef()->arm[1];
-	*pitch = s_ok ? s_arm_pitch : 0.0f;
+	*pitch = s_ok ? arm_turn() : 0.0f;
 }
 
 // shBattleAttackByHumanFightType (PS2 sh_character_battle.c): 0x543b10 builds the blow every frame
@@ -1805,7 +1869,7 @@ static void gun_attack(const CombatBody* b, bool press)
 		s_mode = M_SHOT;
 		s_fired = false;
 		s_shot_queued = false;
-		play(&w->shot);
+		play(g_shot());
 	} else if (spare() > 0) {
 		s_mode = M_RELOAD;
 		s_reloaded = false;
@@ -1878,7 +1942,7 @@ bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, 
 					sfx_play_at(11044, 0.7f, s_body_pos);   // 0x52fae0: the engine starts as he raises it
 			} else {
 				s_mode = M_RAISE;
-				play(&w->raise);
+				play(g_raise());
 			}
 			return true;
 		}
@@ -1891,7 +1955,7 @@ bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, 
 		s_raise_press |= action_down;
 		if (s_end) {
 			s_mode = M_READY;
-			play(is_melee() ? &md()->ready[s_side] : &w->aim);
+			play(is_melee() ? &md()->ready[s_side] : g_aim());
 			if (is_melee())
 				ee_queue_fire(b, held);
 			s_ready_press = s_raise_press && s_mode == M_READY;   // unless the EE's buffer took it
@@ -1904,7 +1968,7 @@ bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, 
 			s_target = NULL;                 // 0x557100: upper status 0x1b drops the lock
 			if (is_bare()) { s_mode = M_FREE; s_attack_seq = false; play(&J_STAND); return false; }
 			s_mode = M_LOWER;
-			play(is_melee() ? &md()->lower[s_side] : &w->lower);
+			play(is_melee() ? &md()->lower[s_side] : g_lower());
 			break;
 		}
 		change_target(b, down);           // 0x54f100
@@ -1959,9 +2023,11 @@ bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, 
 			play(&md()->ready[s_side]);
 		else if (is_bare() && s_cur != &J_STAND)
 			play(&J_STAND);
+		else if (s_weapon == W_SHOTGUN)
+			sg_hold();
 		break;
 	case M_SHOT:
-		if (!s_fired && s_frame - w->shot.start >= w->atk.first) {
+		if (!s_fired && s_frame - s_cur->start >= w->atk.first) {
 			s_fired = true;
 			fire(b);
 		}
@@ -1971,14 +2037,14 @@ bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, 
 		// 0x558bd0 then starts it as the shot ends, straight into the next shot (207, 0x52fae0) or
 		// the reload. The shotgun's and the rifle's shots take none.
 		if ((action_down || action_again) && (w->atk.id == 2 || w->atk.id == 26)) {
-			float f = s_frame - w->shot.start;
+			float f = s_frame - s_cur->start;
 			if (f >= w->atk.first + 9.0f && f <= w->atk.last + 9.0f + 0.99f)
 				s_shot_queued = true;
 		}
 		aim_turn(b, dt);
 		if (s_end) {
 			s_mode = M_READY;
-			play(&w->aim);
+			play(g_aim());
 			if (s_shot_queued && (held & KEY_R))
 				gun_attack(b, false);
 			s_shot_queued = false;
@@ -2000,7 +2066,7 @@ bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, 
 			s_mode = (held & KEY_R) ? M_READY : M_LOWER;
 			if (s_mode == M_LOWER)
 				s_target = NULL;
-			play(s_mode == M_READY ? &w->aim : &w->lower);
+			play(s_mode == M_READY ? g_aim() : g_lower());
 		}
 		break;
 	case M_STOMP: {
@@ -2034,7 +2100,7 @@ bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, 
 			s_mode = (held & KEY_R) ? M_READY : M_FREE;
 			if (s_mode == M_READY && !is_bare()) {
 				s_mode = M_RAISE;
-				play(is_melee() ? &md()->raise[s_side] : &w->raise);
+				play(is_melee() ? &md()->raise[s_side] : g_raise());
 			} else {
 				play(&J_STAND);
 			}
@@ -2164,7 +2230,7 @@ bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, 
 				s_mode = (held & KEY_R) ? M_READY : M_LOWER;
 				if (s_mode == M_LOWER)
 					s_target = NULL;
-				play(s_mode == M_READY ? &w->aim : &w->lower);
+				play(s_mode == M_READY ? g_aim() : g_lower());
 			}
 		}
 		break;
@@ -2173,7 +2239,7 @@ bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, 
 		if (held & KEY_R) {
 			lock_on(b);
 			s_mode = M_RAISE;
-			play(is_melee() ? &md()->raise[s_side] : &w->raise);
+			play(is_melee() ? &md()->raise[s_side] : g_raise());
 			break;
 		}
 		// 0x5590e0: the weapon down, the attack side byte goes back to 0xff (0x534360)
