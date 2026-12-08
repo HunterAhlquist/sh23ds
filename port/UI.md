@@ -143,6 +143,13 @@ One table in `optmenu.c` (`SETTINGS`) holds each setting: tab, field, values, wh
 each value does, its drawing, and when it is dim or noted. Adding a setting is one entry there and,
 for a new field, one `options.txt` key.
 
+### FPS Counter
+
+A Game tab setting of the port's own (`fps` in `options.txt`, off by default): the touch screen shows
+the frames drawn in the last whole second, white with a shadow, right-aligned in its top right corner
+over whatever page is up. `touchui_frame` runs once for each frame drawn, so it does the counting,
+and the screen is drawn again only when the number changes.
+
 ### Cheats
 
 A sixth tab for testing, the port's own (no PC counterpart), hidden until the Konami code is entered

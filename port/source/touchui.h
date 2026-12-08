@@ -60,6 +60,7 @@ void touchui_map(bool open);                 // the map screen is up (map.c): it
 void touchui_map_readable(bool yes);         // the small map shows (false: too dark, as the map key)
 void touchui_action_attacks(bool on);        // the play page's Action hint reads Attack, not Check
 void touchui_rowing(bool on);                // in the boat: the map and the footer without Check
+void touchui_show_fps(bool on);              // the FPS Counter option: the average frame rate in the top right corner
 
 // The play page's quick slots: TQ_HEAL with the healing item (1 drink, 2 first aid kit,
 // 3 ampoule) that was tapped, once; main.c uses it as the item screen's Use would. TQ_WEAPON: the

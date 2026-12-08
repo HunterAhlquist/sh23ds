@@ -1521,6 +1521,44 @@ void touchui_seen_set(u8 seen)
 	s_dirty = true;
 }
 
+// The FPS Counter (a 3DS-only option): touchui_frame runs once for each frame the game draws, so it
+// counts them and shows how many fell in the last whole second.
+static bool s_fps_on;
+static int s_fps = -1, s_fps_frames;
+static u64 s_fps_tick;
+
+void touchui_show_fps(bool on)
+{
+	if (on != s_fps_on) {
+		s_fps_on = on;
+		s_fps = -1;
+		s_fps_frames = 0;
+		s_fps_tick = 0;
+		s_dirty = true;
+	}
+}
+
+static void fps_count(u64 now)
+{
+	if (!s_fps_on)
+		return;
+	if (!s_fps_tick) {
+		s_fps_tick = now;
+		return;
+	}
+	s_fps_frames++;
+	u64 span = now - s_fps_tick;
+	if (span >= SYSCLOCK_ARM11) {
+		int fps = (int)((double)s_fps_frames * SYSCLOCK_ARM11 / (double)span + 0.5);
+		s_fps_frames = 0;
+		s_fps_tick = now;
+		if (fps != s_fps) {
+			s_fps = fps;
+			s_dirty = true;
+		}
+	}
+}
+
 void touchui_rowing(bool on)
 {
 	if (on != s_rowing) {
@@ -1575,6 +1613,7 @@ void touchui_frame(void)
 	if (top_menu() < 0 && !s_panel[0] && !s_movie && !s_map_on)
 		status_check();
 	u64 now = svcGetSystemTick();
+	fps_count(now);
 	if (s_press_tick && now - s_press_tick > SYSCLOCK_ARM11 / 7) {
 		s_press_tick = 0;                // the tapped prompt goes out again
 		s_dirty = true;
@@ -1619,6 +1658,11 @@ void touchui_frame(void)
 		draw_panel();
 	else
 		draw_play(s_box_on);
+	if (s_fps_on && s_fps >= 0) {
+		char fps[16];
+		snprintf(fps, sizeof fps, "%d FPS", s_fps);
+		text_lit(FONT_SMALL, 316, 2, fps, FONT_RIGHT, 0xffffffff);
+	}
 	if (s_press_tick)
 		band(s_press[0], s_press[1], s_press[2], s_press[3]);
 	if (s_grain_ok) {

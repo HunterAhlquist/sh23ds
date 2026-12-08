@@ -95,7 +95,7 @@ static const Key s_keys[] = {
 	K("ps2flashlight", ps2_flash, 0, 1), K("ps2noise", noise_ps2, 0, 1), K("ps2camera", ps2_camera, 0, 1),
 	K("cutscenefov", cutscene_fov, 0, 1), K("togglerun", toggle_run, 0, 1), K("holdstomp", hold_stomp, 0, 1),
 	K("swapattack", swap_attack, 0, 1), K("hwprofile", hwprofile, 0, 2), K("quality", quality, 0, 2),
-	K("framerate", framerate, 0, 2), K("ctrllayout", ctrllayout, 0, 2), K("infstamina", inf_stamina, 0, 1),
+	K("framerate", framerate, 0, 2), K("ctrllayout", ctrllayout, 0, 2), K("infstamina", inf_stamina, 0, 1), K("fps", fps, 0, 1),
 	K("infammo", inf_ammo, 0, 1), K("neverdie", never_die, 0, 1), K("cheats", cheats, 0, 1), K("camera", camera, 0, 1), K("setup", setup, 0, 1), K("ctlseen", ctl_seen, 0, 1),
 };
 
@@ -195,6 +195,7 @@ static const char* const MAP_L[2] = { "Close up on where James is.", "The whole 
 static const char* const BULLET_L[3] = { "As on the PC.", "Twice the rounds.", "Three times the rounds." };
 static const char* const STAMINA_L[2] = { "As on the PC: a long run tires James, sooner when he is hurt.",
                                           "James runs for as long as you like." };
+static const char* const FPS_L[2] = { "No counter.", "The frames drawn each second, top right on the touch screen." };
 static const char* const AMMO_L[2] = { "Every shot uses a round.", "Guns never run out." };
 static const char* const NEVERDIE_L[2] = { "James dies when his health runs out.", "James takes damage but never dies." };
 static const char* const STEREO_L[2] = { "The top screen stays flat whatever the slider says.",
@@ -330,6 +331,8 @@ static const Setting SETTINGS[] = {
 	  .what = "How many rounds a box of ammo holds.", .lines = BULLET_L, .shown = cleared },
 	{ .tab = TAB_GAME, .label = -1, .name = "Infinite Stamina", AT(inf_stamina), .hi = 1, .texts = OFF_ON_TEXT,
 	  .fig = FIG_STAMINA, .what = "Whether running tires James.", .lines = STAMINA_L },
+	{ .tab = TAB_GAME, .label = -1, .name = "FPS Counter", AT(fps), .hi = 1, .texts = OFF_ON_TEXT,
+	  .what = "Show the frame rate on the touch screen.", .lines = FPS_L },
 	// Display
 	{ .tab = TAB_DISPLAY, .kind = K_PAGE, .label = 2, .name = "Brightness Level", .page = PG_BRIGHT,
 	  .what = "How bright the game's darkness looks." },

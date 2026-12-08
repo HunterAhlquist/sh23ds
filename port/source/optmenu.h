@@ -57,6 +57,7 @@ typedef struct {
 	// Cheats (the port's): Infinite Stamina on by default (on the Game tab), the rest off and on the
 	// Cheats tab, which shows once the code is entered at the title (main.c konami_filter)
 	u8 inf_stamina;      // James runs without tiring
+	u8 fps;              // the Game tab's FPS Counter: the average frame rate on the touch screen (port)
 	u8 inf_ammo;         // firing takes no rounds
 	u8 never_die;        // health stops at 1, no game over
 	u8 cheats;           // the Cheats tab is unlocked
