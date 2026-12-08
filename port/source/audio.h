@@ -16,6 +16,7 @@ bool audio_play_music(const char* path, float volume);
 void audio_set_gains(float music, float voice);
 void audio_set_output(int mode);          // 0 mono, 1 stereo (default), 2 surround
 bool audio_play_layers(const char* path, float volume);     // same, every layer silent
+bool audio_play_layers_at(const char* path, float volume, float seconds);   // same, from that point
 void audio_stop_music(void);
 
 // AIX layer gain 0..1 (ADX streams have one layer). Changes ramp over the next decoded buffer.

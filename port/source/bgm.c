@@ -38,6 +38,8 @@ static int s_page, s_playing_page;   // page wanted, page whose file is loaded (
 // page (0x1f837c8) only once it is clear, and the areas' tracks run only after that, so the file
 // plays from its start at the moment a program lets it go (the last boss's intro with its scene).
 static bool s_hold;
+static float s_start_at = -1.0f;    // 3DS: bgm_start_at's point in the file, until it starts
+static bool s_instant;              // 3DS: the tracks it starts come in at full, without a fade
 static bool s_reload = true;        // SeBgmChange is due: a stage load or a warp
 static int s_prog_page = -1;        // a page a program set since the last bgm_update
 static bool s_music_box;            // 0x1d85fa4: EvProgOrgel plays the box with a wrong order
@@ -370,7 +372,7 @@ static const char* page_path(int page)
 	return NULL;
 }
 
-static void start_page(int page)
+static void start_page(int page, float at)
 {
 	s_playing_page = 0;
 	audio_stop_music();
@@ -380,7 +382,7 @@ static void start_page(int page)
 		return;
 	char path[96];
 	snprintf(path, sizeof path, PACK_DIR "/sound/adx/%s", rel);
-	if (!audio_play_layers(path, 1.0f))       // tracks start silent and fade in from the areas
+	if (!audio_play_layers_at(path, 1.0f, at))  // tracks start silent and fade in from the areas
 		return;
 	// the file brought to the music's loudness (levels.h) in place of the PC's master; a pack with
 	// no measurement keeps the master, 7 dB up (levels.h: the music 5 dB over its first target)
@@ -444,6 +446,8 @@ void bgm_stop(void)
 	s_prog_page = -1;
 	s_music_box = false;
 	s_hold = false;                      // 3DS: the PC never clears 0x1f837d0 here; a new game starts free
+	s_start_at = -1.0f;
+	s_instant = false;
 	s_duck = 1.0f;
 	memset(s_tracks, 0, sizeof s_tracks);
 }
@@ -470,6 +474,7 @@ void bgm_set_page(int page)
 bool bgm_page_pending(void) { return s_ok && s_page != s_playing_page; }
 void bgm_warped(void) { s_reload = true; }
 void bgm_hold(bool on) { s_hold = on; }
+void bgm_start_at(float seconds) { s_start_at = seconds; }
 void bgm_set_music_box(bool on) { s_music_box = on; }
 
 void bgm_update(int stage, int glb, const float pos[3], float dt)
@@ -496,13 +501,18 @@ void bgm_update(int stage, int glb, const float pos[3], float dt)
 	s_situation = situation(stage, room, scene, demo);
 	float duck = duck_target(demo);
 	s_duck = s_duck > duck ? fmaxf(duck, s_duck - 0.5f * dt) : fminf(duck, s_duck + 0.5f * dt);
-	if (s_page != s_playing_page) {
+	if (s_start_at >= 0.0f && s_page && !s_hold) {
+		// 3DS (bgm_start_at): the page from that point, its tracks in at once on the next frame
+		start_page(s_page, s_start_at);
+		s_start_at = -1.0f;
+		s_instant = s_playing_page != 0;
+	} else if (s_page != s_playing_page) {
 		bool silent = true;
 		for (int t = 0; t < TRACKS; t++)
 			if (s_tracks[t].status != TR_OFF)
 				silent = false;
 		if (silent || !s_playing_page)
-			start_page(s_page);
+			start_page(s_page, 0.0f);
 	} else if (s_playing_page) {
 		u8 in[TRACKS], out[TRACKS];
 		area_tracks(stage, pos, in, out);
@@ -513,10 +523,11 @@ void bgm_update(int stage, int glb, const float pos[3], float dt)
 					tr->status = TR_OUT;
 			} else if (tr->status == TR_OFF || tr->status == TR_OUT) {
 				tr->status = TR_IN;
-				tr->fade_in = in[t];
+				tr->fade_in = s_instant ? 4 : in[t];
 				tr->fade_out = out[t];
 			}
 		}
+		s_instant = false;
 	}
 	int nl = audio_layer_count();
 	for (int t = 0; t < TRACKS; t++) {

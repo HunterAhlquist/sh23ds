@@ -188,9 +188,17 @@ bar when a program clears the hold. That is how the last boss's theme opens on i
 scene before the battle. Who sets it: the stage inits of stages 48 to 51 (0x440320, 0x4410a0,
 0x43f4d0, 0x574c50), stage 53's unless flag 668 (0x5745a0), SeBgmChange on stage 15 unless flag 159,
 and EvProgMariaMeetingStandby with page 0xd (0x592830). Who clears it: EvProgMaryBeforeBattle's first
-frame (0x43fe30, 0x440c80, 0x43eac0, 0x574860), EvProgEddieAndLaura's (0x591860), EvProgMariaMeeting's
-(0x5928e0) and EvProgWishStart when its scene ends (0x5740c0 case 0xd). `bgm_hold` in the port; the
-title screen also clears it (3DS-only, so a hold from one game can't silence the next).
+frame in the Leave, In Water and Rebirth endings (0x43fe30, 0x43eac0, 0x574860), the Maria ending's past
+frame 600 of its longer scene, with flag 531 (0x440c80, `_DAT_0063b830`; a cue in `demo.c`) and at
+its end, EvProgEddieAndLaura's first frame (0x591860), EvProgMariaMeeting's (0x5928e0) and
+EvProgWishStart when its scene ends (0x5740c0 case 0xd). `bgm_hold` in the port; the title screen
+also clears it (3DS-only, so a hold from one game can't silence the next).
+
+Skipping the scene before the last battle starts the boss theme at its intro's peak, the point it
+would have reached on the scene's last frame, at full volume (3DS-only: `boss_intro_skipped` in
+`demo.c`, `bgm_start_at`, `audio_play_layers_at`, which skips AIX chunks on their headers). The PC plays
+on from wherever the file was, and in the Maria ending skipped before frame 600 it never sets flag 531,
+so that battle has no music; the port sets it.
 
 ### Not ported
 
