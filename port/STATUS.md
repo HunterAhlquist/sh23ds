@@ -304,6 +304,12 @@ Ordered by weight. Each line names where the work starts.
 
 ### 3. PC logic not ported or approximated
 
+- Which indoor tile is primary, and so whose light record is used (`main.c` `room_encloses`): the
+  PC lights by byte 0 of the room's map list at 0x88e210 (FUN_00494ef0, room id from FUN_00494db0),
+  which the pack does not carry. The port goes by the tile James stands in, and never makes primary
+  a tile whose bounds hold the primary's: ru74 around ru73 (the final boss roof, which turned dark
+  for good once James was placed or stepped past ru73's bounds by the fence) and ps67 around ps66,
+  both extra maps of their PC room.
 - The item screen's icons (`main.c` draw_item_icon): the PC's item menu draws an item's 2D icon in
   its list; the port shows it in the model's place for items without a model and for Mary's photo
   and letter, whose pictures change during the game. Where the PC's own menu takes a 3D model from

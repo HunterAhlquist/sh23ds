@@ -559,7 +559,22 @@ static bool stream_update_ex(bool sync)
 }
 
 
-// James walked out of the primary tile into a resident neighbour: swap their roles, no reload.
+// A tile whose bounds hold all of another's. Indoors these are the extra maps of a PC room: the
+// u8[4] entry at 0x88e210 lists up to four maps per room id (FUN_00494db0), and FUN_00494ef0 gives
+// the light record of byte 0 alone. The final boss room 0xbb is ru73 to ru76; ru74, the shell
+// around the roof, is wider than ru73 on every side, so a step past ru73's bounds by the walls
+// made ru74 primary, with its dark default record, and James never left ru74's bounds to come
+// back. ps67 around ps66 (room 0x78) is the same.
+static bool room_encloses(int i, int j)
+{
+	const float* a = s_room_bb[i];
+	const float* b = s_room_bb[j];
+	return room_has_bounds(i) && room_has_bounds(j) && a[0] <= b[0] && a[2] <= b[2] && a[3] >= b[3] && a[5] >= b[5];
+}
+
+// James walked out of the primary tile into a resident neighbour: swap their roles, no reload. Never
+// into a tile that encloses the primary (room_encloses): the PC lights the whole room by its first
+// map. host_player_set (CharaSetPos) keeps to the same rule.
 static void primary_update(void)
 {
 	if (s_state != ST_GAME || !s_loaded || !s_nnb)
@@ -567,7 +582,7 @@ static void primary_update(void)
 	if (room_dist(s_room, s_px, s_pz) == 0.0f)
 		return;
 	for (int k = 0; k < s_nnb; k++) {
-		if (room_dist(s_nb_idx[k], s_px, s_pz) > 0.0f)
+		if (room_dist(s_nb_idx[k], s_px, s_pz) > 0.0f || room_encloses(s_nb_idx[k], s_room))
 			continue;
 		Room r = s_cur;
 		s_cur = s_nb[k], s_nb[k] = r;
@@ -4003,7 +4018,7 @@ static void host_player_set(const float pos[3], float yaw)
 	              pos[2] >= s_cur.bbox_min[2] && pos[2] <= s_cur.bbox_max[2];
 	if (!inside) {
 		int r = room_at(pos[0], pos[2]);
-		if (r >= 0 && r != s_room) {
+		if (r >= 0 && r != s_room && !(s_loaded && room_encloses(r, s_room))) {   // ru74 around ru73
 			s_room = r;
 			s_keep_player = true;
 			load_current();
