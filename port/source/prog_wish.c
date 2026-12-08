@@ -39,6 +39,7 @@ static int s53_wish_start(Prog* p)
 	case 0x16:
 		if (!p_demo(p, DEMO_WISH_START))
 			return 0;
+		p_bgm_hold(false);              // case 0xd: the stage init's hold ends with the scene
 		p_place(59622.3f, 0.0f, 20308.75f, -1.5707964f);
 		wish_end(p);
 		// fallthrough

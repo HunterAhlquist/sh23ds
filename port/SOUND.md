@@ -180,12 +180,22 @@ when solved or a layer per box. SeBgmChange runs only on a stage load or warp (0
 3), so a program's page holds until then. "Scene running" is 0x934d94 bit 0x40 with the demo number
 (0x49fe20); `demo.c` keeps a cue table for the flags programs set mid-scene.
 
+### The page hold (high)
+
+`DAT_01F837D0` holds a page that was asked for: `SeBgmManager` starts a pending page (0x1f837c8) only
+while it is clear, and runs the areas' tracks only after that, so a held file starts from its first
+bar when a program clears the hold. That is how the last boss's theme opens on its intro with the
+scene before the battle. Who sets it: the stage inits of stages 48 to 51 (0x440320, 0x4410a0,
+0x43f4d0, 0x574c50), stage 53's unless flag 668 (0x5745a0), SeBgmChange on stage 15 unless flag 159,
+and EvProgMariaMeetingStandby with page 0xd (0x592830). Who clears it: EvProgMaryBeforeBattle's first
+frame (0x43fe30, 0x440c80, 0x43eac0, 0x574860), EvProgEddieAndLaura's (0x591860), EvProgMariaMeeting's
+(0x5928e0) and EvProgWishStart when its scene ends (0x5740c0 case 0xd). `bgm_hold` in the port; the
+title screen also clears it (3DS-only, so a hold from one game can't silence the next).
+
 ### Not ported
 
 - Situation pages 2 and 3 (an enemy within 6000 units, James' health under 0.2), so a stage's
   `bgm_control` page below 4 always stands.
-- Stage 15 waits for its stage program to start the music (`DAT_01F837D0`). The port waits for flag 159
-  instead, which the bowling alley door's program sets.
 - The 0.5 duck in the menus that stop the game (gEventIndex 5..9); scenes duck by DramaDemoNumber
   (1.0 or 0.7, moving 0.5 a second, the tail of 0x516080). (The BGM and SE volume options, 0x401 / 0x402, are in: Game
   Options, `audio_set_gains` and `sfx_set_gain`; the cutscene voice follows the SE volume.)

@@ -34,7 +34,10 @@ static bool s_ok;
 
 static int s_stage = -1, s_room = -1;
 static int s_page, s_playing_page;   // page wanted, page whose file is loaded (0 none)
-static bool s_hold;                 // file chosen but the stage program starts it (stage 15)
+// 0x1f837d0: a page asked for waits while this is set. SeBgmManager (0x516080) starts a pending
+// page (0x1f837c8) only once it is clear, and the areas' tracks run only after that, so the file
+// plays from its start at the moment a program lets it go (the last boss's intro with its scene).
+static bool s_hold;
 static bool s_reload = true;        // SeBgmChange is due: a stage load or a warp
 static int s_prog_page = -1;        // a page a program set since the last bgm_update
 static bool s_music_box;            // 0x1d85fa4: EvProgOrgel plays the box with a wrong order
@@ -373,7 +376,7 @@ static void start_page(int page)
 	audio_stop_music();
 	memset(s_tracks, 0, sizeof s_tracks);
 	const char* rel = page_path(page);
-	if (!rel || s_hold)
+	if (!rel || s_hold)                       // held: no music until a program clears 0x1f837d0
 		return;
 	char path[96];
 	snprintf(path, sizeof path, PACK_DIR "/sound/adx/%s", rel);
@@ -440,6 +443,7 @@ void bgm_stop(void)
 	s_reload = true;
 	s_prog_page = -1;
 	s_music_box = false;
+	s_hold = false;                      // 3DS: the PC never clears 0x1f837d0 here; a new game starts free
 	s_duck = 1.0f;
 	memset(s_tracks, 0, sizeof s_tracks);
 }
@@ -465,6 +469,7 @@ void bgm_set_page(int page)
 
 bool bgm_page_pending(void) { return s_ok && s_page != s_playing_page; }
 void bgm_warped(void) { s_reload = true; }
+void bgm_hold(bool on) { s_hold = on; }
 void bgm_set_music_box(bool on) { s_music_box = on; }
 
 void bgm_update(int stage, int glb, const float pos[3], float dt)
@@ -472,7 +477,6 @@ void bgm_update(int stage, int glb, const float pos[3], float dt)
 	if (!s_ok)
 		return;
 	int room = bgm_room_id(glb, pos[0], pos[2]);
-	s_hold = stage == 0xf && !ev_flag(159);    // the stage program starts this one, in the room
 	// SeBgmChange runs while a stage loads (0x401fc0 gEventIndex 3, through 0x516760), so after a
 	// stage change or a warp, not as James walks from room to room; a page a program set
 	// (bgm_set_page) holds until then
@@ -480,6 +484,8 @@ void bgm_update(int stage, int glb, const float pos[3], float dt)
 	if (stage != s_stage || s_reload) {
 		s_stage = stage;
 		s_reload = false;
+		if (stage == 0xf && !ev_flag(159))     // SeBgmChange case 0xf: EvProgEddieAndLaura lets it go
+			s_hold = true;
 		set_page(s_prog_page >= 0 ? s_prog_page : pick_page(stage, room));
 	}
 	s_prog_page = -1;

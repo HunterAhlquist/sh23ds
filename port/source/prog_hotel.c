@@ -1077,10 +1077,13 @@ static const ProgFn s_stage47[3] = { NULL, s47_angela_in_fire, s47_fire_damage }
 // ================================================================ stages 48..51: the endings
 
 // EvProgMaryBeforeBattle (0x43fe30, 0x440c80, 0x43eac0, 0x574860): the last corridor, flag 531.
+// Its first frame clears the hold the stage init put on the music (0x1f837d0 = 0, 0x43ff0e), so the
+// boss theme starts from its beginning as the scene does and its intro runs with it into the fight.
 static int end_before_battle(Prog* p)
 {
 	PROG_BEGIN(p)
 		p_set(531);                     // FLAGW_512 |= 0x80000
+		p_bgm_hold(false);
 	PROG_STEP(p, 0x16, p_demo(p, DEMO_MARY_BEFORE_BATTLE))
 		p_lock(p, false);
 	PROG_END(p)

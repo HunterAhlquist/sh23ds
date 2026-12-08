@@ -10,10 +10,12 @@
 
 // ================================================================ stage 15 Stg_bowling (0x8dd7b0)
 
-// 0x591860 EvProgEddieAndLaura
+// 0x591860 EvProgEddieAndLaura. Its first frame lets the stage's music start (0x1f837d0 = 0,
+// 0x59190e), which SeBgmChange held at the stage load (bgm.c).
 static int s15_eddie_and_laura(Prog* p)
 {
 	PROG_BEGIN(p)
+		p_bgm_hold(false);
 	PROG_STEP(p, 0x16, p_demo(p, DEMO_EDDIE_LAURA))
 		p_lock(p, false);
 	PROG_END(p)

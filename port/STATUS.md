@@ -377,9 +377,7 @@ Ordered by weight. Each line names where the work starts.
   speeds from the PC's table.
 - Music (`bgm.c`): situation pages 2 and 3 (an enemy within 6000 units, James under 0.2 health) are
   not ported, so a stage's `bgm_control` page below 4 always stands. No 0.5 duck in the menus that stop
-  the game (gEventIndex 5..9); scenes duck by DramaDemoNumber. Stage 15 still waits for flag 159 instead
-  of `DAT_01F837D0`. EvProgMariaMeetingStandby's held page 0xd is asked for when EvProgMariaMeeting
-  starts. Stage 10's `bgm_control` reads its room test live, where the PC sets it at room init
+  the game (gEventIndex 5..9); scenes duck by DramaDemoNumber. Stage 10's `bgm_control` reads its room test live, where the PC sets it at room init
   (0x598700). The ending programs' page 0x2b and the page-0 sets in their results are not ported. The
   0.7 scene duck is from SOUND.md's formula (the function that applies it, 0x56e3b0, is encrypted).
 - Movies (`movie.c`): A or START always skip, where the PC has its own skip rules (0x43ded0) and treats
