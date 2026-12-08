@@ -70,6 +70,7 @@ static u8 s_seen;                    // TOUI_SEEN_*: the play page's parts shown
 #define SEEN_ENEMY_NEAR 4000.0f      // a living enemy this close (4 m) counts as met, seen or not
 static bool s_seen_legacy;           // a file from before s_seen: condition follows a weapon
 static bool s_act_attack;          // Action attacks now (touchui_action_attacks)
+static bool s_rowing;              // James rows the lake boat (touchui_rowing)
 static int s_quick, s_quick_item;    // a quick slot tapped, for touchui_quick
 typedef struct {                     // the first run's two choices (touchui_choices)
 	bool on;
@@ -1310,6 +1311,15 @@ static void draw_play(bool waiting)
 		text(FONT_SMALL, 110, 8, line, FONT_CENTER, 0xe03020ff, 0xe03020ff);
 	}
 
+	// In the boat (3DS-only, port/UI.md "The play page") the map and Pause alone: James has no
+	// weapon in hand there, checks nothing and takes no blows
+	if (s_rowing) {
+		static char pause[1][16] = { "Pause" };
+		static const u32 start[1] = { KEY_START };
+		footer(pause, start, 1, 0);
+		return;
+	}
+
 	// condition (each part of the right column only once James has needed it: TOUI_SEEN_*)
 	if ((s_seen & TOUI_SEEN_COND) || prog_chapter() == 1) {     // Born From a Wish: always
 		static const char* const word[3] = { "Fine", "Caution", "Danger" };
@@ -1503,6 +1513,14 @@ void touchui_seen_set(u8 seen)
 	s_seen_legacy = !(seen & TOUI_SEEN_SAVED);
 	s_seen = seen & (TOUI_SEEN_WEAPON | TOUI_SEEN_HEAL | TOUI_SEEN_LIGHT | TOUI_SEEN_COND);
 	s_dirty = true;
+}
+
+void touchui_rowing(bool on)
+{
+	if (on != s_rowing) {
+		s_rowing = on;
+		s_dirty = true;
+	}
 }
 
 void touchui_action_attacks(bool on)

@@ -6101,6 +6101,7 @@ int main(void)
 					// then, as on the PC), else Check
 					CombatLegs al;
 					touchui_action_attacks(combat_legs(&al) && al.aim);
+					touchui_rowing(boat_active());
 					// the legs go on under the weapon as far as it lets them (combat_legs)
 					CombatLegs lg;
 					if (!busy || combat_legs(&lg))
