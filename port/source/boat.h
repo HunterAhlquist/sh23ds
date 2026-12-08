@@ -45,4 +45,8 @@ void boat_draw(const C3D_Mtx* view, int uModelView, int uBones);
 bool boat_james_model(C3D_Mtx* model);
 bool boat_james_pose(Character* james, float dt);
 
+// The boat's bone 0 in the world (0x539370 for character 0x10b, part 0), where the water mask is
+// drawn (water.c). False while there is no boat.
+bool boat_mask_matrix(C3D_Mtx* out);
+
 const char* boat_status(void);

@@ -2,6 +2,8 @@
 // cemetery lake), their wave code and their draw, at the PC's 30 updates a second.
 #include "water.h"
 #include "gpucost.h"
+#include "boat.h"
+#include <tex3ds.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -48,6 +50,10 @@ static const Wave LAKE_WAVE[3] = {
 
 static WaterBindFn s_bind;
 static V* s_verts[2];
+static V* s_mask[2];                 // the boat mask's strips, one buffer per draw
+static int s_mask_buf;
+static C3D_Tex s_mask_tex;           // pack/effect/boatmask.t3x (tools/sh2conv/ui.py write_boat_mask)
+static bool s_mask_ok;
 static int s_buf;
 static bool s_built;                 // s_verts[s_buf] holds this instance's grid
 static char s_status[64] = "water off";
@@ -293,13 +299,35 @@ static void cemetery_tick(const WaterInput* in)
 
 static void build(const WaterDef* d, const float light[3]);
 
-bool water_init(WaterBindFn bind)
+// the boat mask's grid (0x4e02b0): 0x89e090 rows of 0x89e094 quads
+#define MASK_ROWS 8
+#define MASK_COLS 4
+
+bool water_init(const char* pack_dir, WaterBindFn bind)
 {
 	s_bind = bind;
 	int n = (MAX_NZ - 1) * MAX_NX * 2;
-	for (int i = 0; i < 2; i++)
+	for (int i = 0; i < 2; i++) {
 		if (!s_verts[i])
 			s_verts[i] = linearAlloc(n * sizeof(V));
+		if (!s_mask[i])
+			s_mask[i] = linearAlloc(MASK_ROWS * (MASK_COLS + 1) * 2 * sizeof(V));
+	}
+	if (!s_mask_ok) {
+		char path[128];
+		snprintf(path, sizeof path, "%s/effect/boatmask.t3x", pack_dir);
+		FILE* f = fopen(path, "rb");
+		if (f) {
+			Tex3DS_Texture t = Tex3DS_TextureImportStdio(f, &s_mask_tex, NULL, false);
+			fclose(f);
+			if (t) {
+				Tex3DS_TextureFree(t);
+				C3D_TexSetFilter(&s_mask_tex, GPU_LINEAR, GPU_LINEAR);
+				C3D_TexSetWrap(&s_mask_tex, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
+				s_mask_ok = true;
+			}
+		}
+	}
 	return s_verts[0] && s_verts[1];
 }
 
@@ -309,7 +337,13 @@ void water_exit(void)
 		if (s_verts[i])
 			linearFree(s_verts[i]);
 		s_verts[i] = NULL;
+		if (s_mask[i])
+			linearFree(s_mask[i]);
+		s_mask[i] = NULL;
 	}
+	if (s_mask_ok)
+		C3D_TexDelete(&s_mask_tex);
+	s_mask_ok = false;
 }
 
 void water_reset(void)
@@ -443,11 +477,73 @@ static void fog_lut(float fog_start, float fog_end, float near, float far)
 	FogLut_FromArray(&s_lut, data);
 }
 
+// HH_Class_Boat_Mask (Effect2 classes 22 and 23: 0x4e0600 sets the render states 0x4e00d0 /
+// 0x4e0250, 0x4e0640 runs 0x4e02b0 while character 0x10b, the boat, exists). In the boat's bone 0
+// frame it draws 8 strips of 4 quads at x 245 (0x89ded0) from z 1990 (0x89ded8) toward -2005
+// (0x89dec8), with effect texture 0x14 (boatmask.tbn2: black, the hull's outline in its alpha),
+// D3DRS_ZWRITEENABLE on, the alpha test above 0 and SRCALPHA / ONE blending: black added is
+// nothing, so all it leaves is the hull's depth, and the lake behind it, drawn next with the Z test
+// on, stays out of the boat. Each column's step in y and u is added to a running sum, so the strip
+// runs y -392, -196, 196, 784, 1568 with u 0.4 to 0.9 (where 0x89def4 - 0x89dec4 over 4 would
+// stop at 392 and u 0.6); u follows y in step either way, and the sheet's alpha outside its middle
+// fifth is 0, so the hull lands at y -392..392 as the corners at 0x89dec0 say. The pack keeps that
+// middle fifth only (u 0.4..0.6 is 0..1 of boatmask.t3x).
+static void draw_boat_mask(const C3D_Mtx* proj, const C3D_Mtx* view)
+{
+	C3D_Mtx m;
+	if (!s_mask_ok || !s_mask[0] || !s_mask[1] || !boat_mask_matrix(&m))
+		return;
+	const float x0 = 245.0f, y0 = -392.0f, z0 = 1990.0f;
+	const float dy = (392.0f - -392.0f) / MASK_COLS;      // 0x89def4 - 0x89dec4
+	const float dz = (-2005.0f - 1990.0f) / MASK_ROWS;    // 0x89dec8 - 0x89def8
+	const float du = (0.6f - 0.4f) / MASK_COLS;           // 0x89df20 - 0x89df10
+	const float dv = (1.0f - 0.0f) / MASK_ROWS;           // 0x89df24 - 0x89df14
+	s_mask_buf ^= 1;
+	V* v = s_mask[s_mask_buf];
+	V* w = v;
+	for (int r = 0; r < MASK_ROWS; r++) {
+		float y = y0, u = 0.4f;
+		for (int c = 0; c <= MASK_COLS; c++) {
+			y += dy * c, u += du * c;                      // the running sums of 0x4e0480
+			for (int k = 0; k < 2; k++) {
+				float p[3] = { x0, y, z0 + (r + k) * dz };
+				float q[3];
+				for (int i = 0; i < 3; i++)
+					q[i] = m.r[i].x * p[0] + m.r[i].y * p[1] + m.r[i].z * p[2] + m.r[i].w;
+				*w++ = (V){ q[0], q[1], q[2], (u - 0.4f) / 0.2f, (r + k) * dv, { 0x80, 0x80, 0x80, 0xff }, { 0 } };
+			}
+		}
+	}
+	GSPGPU_FlushDataCache(v, (u32)((u8*)w - (u8*)v));
+	s_bind(proj, view);
+	C3D_DepthMap(true, -1.0f, 0.0f);
+	C3D_DepthTest(true, GPU_GEQUAL, GPU_WRITE_DEPTH);   // the added black left out: depth only
+	C3D_AlphaTest(true, GPU_GREATER, 0);
+	C3D_CullFace(GPU_CULL_NONE);                         // D3DRS_CULLMODE NONE
+	C3D_FogGasMode(GPU_NO_FOG, GPU_PLAIN_DENSITY, false);
+	C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE, GPU_SRC_ALPHA, GPU_ONE);
+	C3D_TexEnv* env = C3D_GetTexEnv(0);                  // MODULATE TEXTURE, DIFFUSE for both
+	C3D_TexEnvInit(env);
+	C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, GPU_PRIMARY_COLOR, 0);
+	C3D_TexEnvFunc(env, C3D_Both, GPU_MODULATE);
+	C3D_TexEnvInit(C3D_GetTexEnv(1));
+	C3D_TexEnvInit(C3D_GetTexEnv(2));
+	C3D_TexBind(0, &s_mask_tex);
+	C3D_BufInfo* bi = C3D_GetBufInfo();
+	BufInfo_Init(bi);
+	BufInfo_Add(bi, v, sizeof(V), 4, 0x3210);
+	for (int r = 0; r < MASK_ROWS; r++)                  // D3DPT_TRIANGLESTRIP, 8 triangles a row
+		C3D_DrawArrays(GPU_TRIANGLE_STRIP, r * (MASK_COLS + 1) * 2, (MASK_COLS + 1) * 2);
+}
+
 void water_draw(const C3D_Mtx* proj, const C3D_Mtx* view, float fog_start, float fog_end, float near, float far)
 {
 	const WaterDef* d = S.def;
 	if (!d || !S.show || !s_built || !s_bind || !s_verts[0] || !s_verts[1])
 		return;
+	// the mask first: the order of the PC's Effect2 list between classes 23 and 42 is not traced,
+	// but the mask only keeps the lake out of the boat when it is drawn before it
+	draw_boat_mask(proj, view);
 	fog_lut(fog_start, fog_end, near, far);
 	s_bind(proj, view);
 	C3D_FogGasMode(GPU_FOG, GPU_PLAIN_DENSITY, false);

@@ -1220,8 +1220,12 @@ mode (status bit 0x20000):
   brings in the hotel pier before the disembark scene. Something that moves James (a warp, the
   playtest at a trigger) takes the boat with him.
 
-James' boat motions are 75 frames each in jms_boat.anm where the boat's are 150 (the table says
-150 for both), so the port plays James' at half the boat's frame; the two stay in step. The PC
+James' boat motions (0x4e24..0x4e26, table 0x8cf3d8) are 150 frames each at 1044..1493 of his
+stage bank, jms_stg_lake.anm (470 frames from 1024), and 0x559e40 keeps them at the boat's frame;
+the port cuts them from that file (motion.py) and plays them frame for frame with the boat's.
+Earlier packs took jms_boat.anm, three loops of 75 that are not what the lake plays, at half the
+boat's frame, and James' hands drifted off the oars. In the boat the weapon stays equipped but is
+not drawn (EvProgEmbarkBoat 0x57dd20 clears the weapons' shown bit with 0x48f8b0(1)). The PC
 also shows James' oar-gripping hands (0x52f6a0 picks hand set 5 / 0x10 on the boat); the port has
 no hand sets. The 3DS reads the Circle Pad only (the D-Pad keeps its brightness keys).
 
@@ -1230,8 +1234,9 @@ lake waves' have none, its model list holds only the music box, and no code test
 for anything but the camera, James' control, his hands and one flag of character creation
 (0x48ffdc). The lake is fogged to 5500..7500 (0x57e930) and
 only the wave rings come from a fixed point. The Effect2 "boat mask" (HH_Class_Boat_Mask, PC
-0x4e0640 / 0x4e02b0, data/etc/effect/boatmask.tbn2) draws a grid of quads in the boat's frame while
-the boat exists; it is not ported.
+0x4e0640 / 0x4e02b0, effect texture 0x14, data/pic/effect/boatmask.tbn2) draws a grid of quads in
+the boat's bone 0 frame while the boat exists, writing only depth inside the hull's outline, so the
+lake drawn after it stays out of the boat (`water.c` draw_boat_mask, pack/effect/boatmask.t3x).
 | 3 | 0x57df80 | EvProgGetLittleMermaid | 4 | "Little Mermaid" music box (item 67) | ported |
 | 4 | 0x57df90 | EvProgEndRebirth | 7 auto | Rebirth ending: end_rbrt.sfd, credits, ending bit 8 | ported |
 | 5 | 0x57e9e0 | (DC) | 11 (use item 78) | the blue gem at the lake, UFO scene | ported (demo hook) |

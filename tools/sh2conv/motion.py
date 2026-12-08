@@ -18,10 +18,12 @@ Whole files, played by the port's own code:
   The boat on the lake (stage 38, character 0x10b, 0x53fe40): data/chr/boat/boat.anm, 474 frames.
   The motions 51, 52 and 53 (table 0x6e2298: both oars, the left, the right) are frames 0..149,
   150..299 and 300..449; 54, the boat lying at the pier, is 450..473 -> pack/chr/boat/boat.s3a
-  James rowing: data/chr/jms/jms_boat.anm (file record 0x7d87b8), 225 frames of hll_jms' 41 bones,
-  three loops of 75 frames that go with the boat's three (James' motions 0x4e24..0x4e26 in the lake's
-  table 0x8cf3d8 are 150 frames long, so they play at half the boat's frame rate)
-  -> pack/chr/jms/jms_boat.s3a
+  James rowing: his motions 0x4e24..0x4e26 in the lake's table 0x8cf3d8 are 150 frames each at
+  1044..1493 of his stage bank, which starts at 1024 (0x4e21, 20 frames, is 1024..1043): that bank
+  is data/chr/jms/jms_stg_lake.anm, 470 frames of hll_jms' 41 bones, so the rowing is its frames
+  20..469, three loops of 150 that 0x559e40 plays at the boat's own frame (0x5390d0 with the boat's
+  0x5395e0) -> pack/chr/jms/jms_boat.s3a. jms_boat.anm (225 frames, three loops of 75) is not what
+  the lake plays: rowed at half the boat's frame, its hands drifted off the oars.
 """
 import argparse
 import os
@@ -41,10 +43,10 @@ MOTIONS = [
     (0xd49, 0x6e7728, 3400, 'chr/mar/hhh_mar.mdl', 'demo/mar_hagureru/hhh_mar.anm', 'mar', 'hhh_mar_s3'),
 ]
 
-# (model, anm, output folder, output name): the whole .anm
+# (model, anm, output folder, output name, first frame, frame count or None for the rest)
 WHOLE = [
-    ('chr/boat/boat.mdl', 'chr/boat/boat.anm', 'boat', 'boat'),
-    ('chr/jms/hll_jms.mdl', 'chr/jms/jms_boat.anm', 'jms', 'jms_boat'),
+    ('chr/boat/boat.mdl', 'chr/boat/boat.anm', 'boat', 'boat', 0, None),
+    ('chr/jms/hll_jms.mdl', 'chr/jms/jms_stg_lake.anm', 'jms', 'jms_boat', 20, 450),
 ]
 
 
@@ -93,9 +95,10 @@ def convert(exe, data, pack, anim, table, base, mdl, anm, folder, name):
     return True
 
 
-def convert_whole(data, pack, mdl, anm, folder, name):
+def convert_whole(data, pack, mdl, anm, folder, name, first=0, count=None):
     m = sh2mdl.load_mdl(os.path.join(data, mdl))
     frames = sh2mdl.load_anm(os.path.join(data, anm), m)
+    frames = frames[first:first + count] if count else frames[first:]
     out = os.path.join(pack, 'chr', folder, name + '.s3a')
     os.makedirs(os.path.dirname(out), exist_ok=True)
     write_s3a(m, frames, out)
@@ -111,8 +114,8 @@ def main():
     exe = Exe(a.exe)
     for anim, table, base, mdl, anm, folder, name in MOTIONS:
         convert(exe, a.data, a.out, anim, table, base, mdl, anm, folder, name)
-    for mdl, anm, folder, name in WHOLE:
-        convert_whole(a.data, a.out, mdl, anm, folder, name)
+    for mdl, anm, folder, name, first, count in WHOLE:
+        convert_whole(a.data, a.out, mdl, anm, folder, name, first, count)
 
 
 if __name__ == '__main__':

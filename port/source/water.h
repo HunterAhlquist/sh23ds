@@ -17,7 +17,7 @@
 // Sets the program for world-space triangles with the vertex colour passed through (main.c).
 typedef void (*WaterBindFn)(const C3D_Mtx* proj, const C3D_Mtx* view);
 
-bool water_init(WaterBindFn bind);
+bool water_init(const char* pack_dir, WaterBindFn bind);   // also reads effect/boatmask.t3x
 void water_exit(void);
 
 // What the classes read each frame: the PC room id (bgm_room_id), James' place (0x4ca0f0 reads

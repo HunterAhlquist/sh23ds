@@ -445,8 +445,9 @@ Ordered by weight. Each line names where the work starts.
   not ported.
 - Water (`water.c`): the fade to grey 70 is the GPU's fog with a table of the PC's line, where the PC
   fades per vertex (0x4d45e0, 0x4d2fe0); the Old 3DS rebuilds the water's vertices 15 times a second;
-  the light override 0x945938 (0x47af80) is not read. Classes 22 and 23 (the boat mask, 0x4e0640 /
-  0x4e02b0) and the emitters 54 and 55 are not ported.
+  the light override 0x945938 (0x47af80) is not read. The emitters 54 and 55 are not ported. The
+  boat mask (classes 22 and 23, 0x4e0640 / 0x4e02b0) is drawn just before the lake; the order of
+  the PC's Effect2 list between the two is not traced.
 - Shadows only from the flashlight and only for characters: none from event lights or in cutscenes.
   Besides characters (16 a frame, sh2shd_add_char 0x5a5c70) the PC casts from up to four loaded maps'
   shadow models, the `.kg2` next to each map (0x512e40, sh2shd_add_map 0x5a4ed0, 0x5a8630), with
@@ -521,8 +522,8 @@ on each. The lake (Effect2 class 42, 0x4d5210) and the cemetery lake (class 43, 
 surfaces are drawn (`water.c`); the indoor water (classes 27 to 41: the hotel, labyrinth, apartments,
 Strange Area and the final boss room, textured via 0x4d0d70 / 0x4d1a40, with waves from James' steps)
 is not. The burning stairs' flames and smoke (Effect2 classes 46 to 49 and 52) and the
-lake's guiding light (class 56) are ported in `roomfx.c`; the lake's water classes 22, 23 and 42
-around the boat are not.
+lake's guiding light (class 56) are ported in `roomfx.c`, and the boat's water mask (classes 22
+and 23) in `water.c`.
 
 ### 5. Smaller things
 

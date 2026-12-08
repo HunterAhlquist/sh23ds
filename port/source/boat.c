@@ -524,6 +524,38 @@ void boat_draw(const C3D_Mtx* view, int uModelView, int uBones)
 	chr_draw(&s_chr, uBones);
 }
 
+// FUN_00539370 (m3_sc.c) for the boat (0x10b, part 0): bone 0's matrix times the character's
+// world matrix, which 0x4e02b0 sets as the world transform of the water mask. Bone 0's frame in the
+// model is its posed matrix (skin = world * inv_bind) times the bind matrix (inv_bind's inverse).
+bool boat_mask_matrix(C3D_Mtx* out)
+{
+	if (s_mode == B_NONE || !s_loaded || s_chr.n_bones == 0)
+		return false;
+	const Mtx34* ib = &s_chr.inv_bind[0];
+	const Mtx34* sk = &s_chr.skin[0];
+	Mtx34 bind, w;
+	for (int i = 0; i < 3; i++) {
+		for (int j = 0; j < 3; j++)
+			bind.m[i][j] = ib->m[j][i];
+		bind.m[i][3] = -(ib->m[0][i] * ib->m[0][3] + ib->m[1][i] * ib->m[1][3] + ib->m[2][i] * ib->m[2][3]);
+	}
+	for (int i = 0; i < 3; i++)
+		for (int j = 0; j < 4; j++)
+			w.m[i][j] = sk->m[i][0] * bind.m[0][j] + sk->m[i][1] * bind.m[1][j] + sk->m[i][2] * bind.m[2][j] +
+			            (j == 3 ? sk->m[i][3] : 0.0f);
+	C3D_Mtx model, bone;
+	Mtx_Identity(&bone);
+	for (int i = 0; i < 3; i++) {
+		bone.r[i].x = w.m[i][0];
+		bone.r[i].y = w.m[i][1];
+		bone.r[i].z = w.m[i][2];
+		bone.r[i].w = w.m[i][3];
+	}
+	model_matrix(&model);
+	Mtx_Multiply(out, &model, &bone);
+	return true;
+}
+
 bool boat_james_model(C3D_Mtx* model)
 {
 	if (s_mode != B_ROW)
@@ -532,24 +564,28 @@ bool boat_james_model(C3D_Mtx* model)
 	return true;
 }
 
-// James' motions 0x4e24..0x4e26 (jms_boat: 75 frames each, half the boat's 150), set with the
-// boat's (0x533800) and kept at its frame (0x559e40: 0x5390d0 with the boat's 0x5395e0).
+// James' motions 0x4e24..0x4e26 (table 0x8cf3d8: 150 frames each, his stage bank's 1044..1493, which
+// tools/sh2conv/motion.py cuts from jms_stg_lake.anm), set with the boat's (0x533800) and kept at
+// its frame (0x559e40: 0x5390d0 sets both his motion slots to the boat's 0x5395e0, frame for
+// frame). A pack from before that cut holds jms_boat.anm (three loops of 75), played at half the
+// boat's frame as it used to be.
 bool boat_james_pose(Character* james, float dt)
 {
 	if (s_mode != B_ROW || !s_janim_ok || s_janim.bones != james->n_bones)
 		return false;
+	const float len = s_janim.frames >= 3 * (u32)FRAMES ? FRAMES : 75.0f;
 	int st = s_cur < 0 ? 0 : s_cur;
 	if (st != s_jstatus) {
 		if (s_jstatus >= 0)
-			chr_blend_start_sync(&s_jblend, &s_janim, s_jstatus * 75.0f, st * 75.0f, 75.0f, BLEND_S);
+			chr_blend_start_sync(&s_jblend, &s_janim, s_jstatus * len, st * len, len, BLEND_S);
 		else
 			chr_blend_start(&s_jblend, 8.0f / 30.0f);
 		s_jstatus = st;
 	}
 	s_jblend.look_head = s_jblend.look_neck = -1;
-	s_jblend.loop_start = st * 75;
-	s_jblend.loop_end = st * 75 + 74;
-	chr_pose_blend(james, &s_janim, (float)st * 75.0f + s_frame * 0.5f, &s_jblend, dt);
+	s_jblend.loop_start = (int)(st * len);
+	s_jblend.loop_end = (int)(st * len + len) - 1;
+	chr_pose_blend(james, &s_janim, (float)st * len + s_frame * (len / FRAMES), &s_jblend, dt);
 	return true;
 }
 

@@ -12,8 +12,8 @@ and its texts (data/etc/message/m_card_x_msg_e.mes as pack/events/mcard.msg), an
 screens' texts (option_msg_e.mes as pack/events/option.msg) and the blood effects' texture
 (pack/effect/blood.t3x, see write_blood), the hyper spray's mist (pack/effect/mist.t3x, see
 write_mist), the room effects' sprites (pack/effect/fire.t3x, smoke.t3x, flare.t3x, see
-write_room_fx), the lens flare's (pack/effect/lensflare.t3x, see write_lens_flare), and the
-title background, the game over text and its sound (see write_screens).
+write_room_fx), the lens flare's (pack/effect/lensflare.t3x, see write_lens_flare), the lake
+boat's water mask (pack/effect/boatmask.t3x, see write_boat_mask), and the title background, the game over text and its sound (see write_screens).
 
 Also writes the PC's text font (pack/ui/font.t3x and font.bin, see write_font), which the exe carries
 compressed; pass --exe to read another sh2pc.exe than the default one.
@@ -270,6 +270,30 @@ def write_lens_flare(data, pack):
     print('wrote', t3x)
 
 
+def write_boat_mask(data, pack):
+    """The lake boat's water mask (port/source/water.c water_draw_boat_mask): effect texture 0x14
+    (id 0x52f5, data/pic/effect/boatmask.tbn2, set by 0x4e00d0), 512x512 with black colour and the
+    hull's outline in the alpha of its middle fifth (u 0.4 to 0.6, what 0x4e02b0 samples). Only
+    the alpha counts (the PC's alpha test > 0 decides where the mask writes depth), so the strip
+    goes out as A4 at 64x256: the hull at 0.4..0.6 of the sheet becomes 0..1 of the file."""
+    os.makedirs(os.path.join(pack, 'effect'), exist_ok=True)
+    src = os.path.join(data, 'pic', 'effect', 'boatmask.tbn2')
+    if not os.path.exists(src):
+        print('no', src, '- the boat keeps no water mask')
+        return
+    img = load_tex(src).convert('RGBA')
+    w, h = img.size
+    a = img.crop((int(w * 0.4), 0, int(w * 0.6), h)).split()[3]
+    strip = Image.merge('RGBA', (a, a, a, a)).resize((64, 256), Image.LANCZOS)
+    png, t3x = 'effect/boatmask.png', 'effect/boatmask.t3x'
+    strip.save(os.path.join(pack, png))
+    if os.path.exists(os.path.join(pack, t3x)):
+        os.remove(os.path.join(pack, t3x))
+    encode_textures([(png, t3x, True)], pack, fmt='a4', mipmaps=False)
+    os.remove(os.path.join(pack, png))
+    print('wrote', t3x)
+
+
 def write_screens(data, pack, out_voice=True):
     """The PC's title background (data/pic/etc/start00.tex, the menus are text over it:
     pack/ui/start00.t3x, 512x512 DXT3 squeezed to 512x256 RGB565 like the stills) and its pulsing
@@ -380,6 +404,7 @@ def main():
     write_mist(data, pack)
     write_room_fx(data, pack)
     write_lens_flare(data, pack)
+    write_boat_mask(data, pack)
     write_screens(data, pack)
     os.makedirs(os.path.join(pack, 'ui'), exist_ok=True)
     logo = os.path.join(data, 'pic', 'etc', 'sh2dc.tex')

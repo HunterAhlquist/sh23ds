@@ -5607,7 +5607,7 @@ int main(void)
 	mist_init(PACK_DIR, ui_program_flat);
 	roomfx_init(PACK_DIR, ui_program_flat);
 	lensflare_init(PACK_DIR, ui_program_flat, flare_clear);
-	water_init(ui_program_flat);
+	water_init(PACK_DIR, ui_program_flat);
 	gameover_init(PACK_DIR);
 	titlemenu_init(PACK_DIR);
 	titlemenu_reset(any_save());

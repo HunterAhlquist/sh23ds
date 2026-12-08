@@ -2327,7 +2327,11 @@ void combat_draw_weapon(int uBones)
 	// PC leaves the weapon in James' hand in scenes that use the gameplay James, where it hangs
 	// "weightless" while he gestures. The port's scene characters never carry one; this covers the
 	// scenes that draw the gameplay James instead (demo_has_james() false).
-	if (!s_ok || !s_wmodel_ok || demo_active())
+	// In the boat the weapon stays equipped but is not drawn: EvProgEmbarkBoat (0x57dd20) step 0xd
+	// calls 0x48f8b0(1), which keeps the shown bit (+4 0x10) on James (kinds 0x100, 0x101, 0x120,
+	// 0x121) and clears it on the weapons (0x801..0x82a); EvProgDisembarkBoat (0x57de40) gives it
+	// back to all with 0x48f8b0(0xf).
+	if (!s_ok || !s_wmodel_ok || demo_active() || boat_active())
 		return;
 	for (u32 i = 0; i < s_wmodel.n_bones && i < CHR_MAX_BONES; i++)
 		s_wmodel.skin[i] = s_james->skin[pdef()->hand];
@@ -2336,7 +2340,7 @@ void combat_draw_weapon(int uBones)
 
 void combat_weapon_shadow(const float pos[3], float yaw, const float* light)
 {
-	if (!s_ok || !s_wmodel_ok || demo_active())
+	if (!s_ok || !s_wmodel_ok || demo_active() || boat_active())   // not drawn in the boat (above)
 		return;
 	shadow_cast_james(&s_wmodel, pos, yaw, light);
 }
