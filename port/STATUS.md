@@ -420,6 +420,13 @@ Ordered by weight. Each line names where the work starts.
 - Room effects (`roomfx.c`): only rooms 0xaa and 0x0e of the AutoPost table (0x8942c8) are ported.
   The lake's light is drawn 1000 units from the eye instead of in screen space; the sign of its spin
   and its order against the fog layer are assumed.
+- The gunshot's flame and smoke (`roomfx.c` `roomfx_gunshot`, ef_common.cpp effect types 4 and 5
+  from 0x4efd70): their alphas come from 0x56e3b0, which the Director's Cut keeps encrypted, so the
+  flame's six spokes take a random 0x40..0x80 each frame and the three puffs fade evenly from 0x40
+  over their 0.8 s. Their axis is the line from the gun's bone 0 to its muzzle, where 0x545c80 turns
+  a per-grip point 500 out along the weapon's bone; the spokes' turn about it (0x4f2fd0's matrix) is
+  assumed. The gunshot's lighting flash (0x509f40, 0.75 at 0x8a2b88) and 0x543560's second post are
+  not ported.
 - Water (`water.c`): the fade to grey 70 is the GPU's fog with a table of the PC's line, where the PC
   fades per vertex (0x4d45e0, 0x4d2fe0); the Old 3DS rebuilds the water's vertices 15 times a second;
   the light override 0x945938 (0x47af80) is not read. Classes 22 and 23 (the boat mask, 0x4e0640 /

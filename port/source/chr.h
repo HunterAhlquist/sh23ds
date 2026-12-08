@@ -49,6 +49,10 @@ typedef struct {
 	void* kg1;                   // <name>.kg1 shadow model (shadow.c), NULL when there is none
 	u32 kg1_size;
 	u32 parts[4];                // poses drawn, one bit each (draw flags bits 8..15); all at load
+	// a sprite the port packs as a model (Mary's moths, tools/sh2conv/moths.py): every part is
+	// drawn as a transparent one, blended by its texture's alpha with the alpha test above 0, as the
+	// PC's draw queue does its sprites (0x5b0130); false after chr_load
+	bool cutout;
 } Character;
 
 bool chr_load(Character* c, const char* dir, const char* name, char* err, size_t errlen);

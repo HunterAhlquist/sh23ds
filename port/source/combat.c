@@ -44,6 +44,7 @@
 #include "move.h"
 #include "prog.h"
 #include "sfx.h"
+#include "roomfx.h"
 
 #define PI 3.14159265f
 
@@ -324,14 +325,14 @@ static bool s_raise_press, s_ready_press;
 static const AttackInfo* s_stomp_atk;   // ATK_KICK or ATK_STOMP while M_STOMP
 static float s_hold;                    // grab meter (DAT_01fbacd4): frame times of struggling left
 static int s_stick_dir;                 // last circle pad direction (0 centre, 1..4), for flicks
-static float s_invuln, s_dead_t, s_flash;
+static float s_invuln, s_dead_t;
 static float s_die_t;                    // since the killing blow (combat_dying_time)
 static float s_hit_t = 99.0f;            // since the last blow that hurt (combat_hit_time)
 static float s_tip[3], s_root[3];       // melee weapon's grip and far end in James' bind space
 static float s_prev_end[3];             // the blow's far end the frame before (0x543b10 keeps it at +0x128)
 static bool s_prev_ok;
 static float s_muzzle[3];               // gun muzzle in James' bind space
-static void* s_flash_vbo;               // linear memory, muzzle flash quads (S3C vertex layout)
+static float s_breech[3];               // the gun's bone 0 (its grip), for the barrel's direction
 static char s_line[48];
 static const Collision* s_col;          // the room, for shots
 static Enemy* s_target;                 // the locked target (0x1fbacc4), see combat_scan
@@ -574,8 +575,10 @@ static bool load_weapon(int w)
 		if (s_wmodel_ok) {
 			if (w == W_PLANK || w == W_KNIFE || w == W_PIPE || w == W_NATA || w == W_CSAW)
 				plank_segment();       // the blade or shaft: the grip and its direction
-			else if (s_wmodel.n_bones > 1)
+			else if (s_wmodel.n_bones > 1) {
 				bind_pos(&s_wmodel, 1, s_muzzle);
+				bind_pos(&s_wmodel, 0, s_breech);
+			}
 		}
 	}
 	s_weapon = w;
@@ -584,33 +587,12 @@ static bool load_weapon(int w)
 	return true;
 }
 
-static void flash_init(void)
-{
-	// two crossed quads, 140 units across, around the origin; moved to the muzzle when drawn
-	typedef struct { float x, y, z, u, v; u8 s[4], w[4]; s8 n[4]; } V;
-	static const float q[12][3] = {
-		{ -70, -70, 0 }, { 70, -70, 0 }, { 70, 70, 0 }, { -70, -70, 0 }, { 70, 70, 0 }, { -70, 70, 0 },
-		{ 0, -70, -70 }, { 0, -70, 70 }, { 0, 70, 70 }, { 0, -70, -70 }, { 0, 70, 70 }, { 0, 70, -70 },
-	};
-	s_flash_vbo = linearAlloc(12 * sizeof(V));
-	if (!s_flash_vbo)
-		return;
-	V* v = s_flash_vbo;
-	for (int i = 0; i < 12; i++) {
-		memset(&v[i], 0, sizeof v[i]);
-		v[i].x = q[i][0], v[i].y = q[i][1], v[i].z = q[i][2];
-		v[i].w[0] = 255;
-		v[i].n[2] = 127;
-	}
-}
-
 bool combat_init(const char* pack, Character* james)
 {
 	s_james = james;
 	snprintf(s_pack, sizeof s_pack, "%s", pack);
 	if (!load_weapon(W_PLANK) && !load_weapon(W_NONE))
 		return false;
-	flash_init();
 	s_ok = true;
 	combat_reset();
 	return true;
@@ -621,9 +603,6 @@ void combat_exit(void)
 	if (!s_ok)
 		return;
 	unload_weapon();
-	if (s_flash_vbo)
-		linearFree(s_flash_vbo);
-	s_flash_vbo = NULL;
 	s_ok = false;
 }
 
@@ -633,7 +612,7 @@ void combat_reset(void)
 	s_hp_recover = 0.0f;
 	s_mode = M_FREE;
 	s_side = 0;
-	s_invuln = s_dead_t = s_flash = 0.0f;
+	s_invuln = s_dead_t = 0.0f;
 	s_target = NULL;
 	s_ncand = 0;
 	s_vis = s_stompable = s_stomp_e = NULL;
@@ -1525,7 +1504,16 @@ static void fire(const CombatBody* b)
 	if (!s_inf_ammo)
 		ev_give_item(w->item, -1);       // Infinite Ammo (Cheats): the round stays in the gun
 	sfx_play(w->snd_shot, 1.0f, 0.0f);
-	s_flash = 0.06f;
+	// 0x543600 hands 0x4efd70 the muzzle and the barrel's direction from 0x5460b0 (0x545c80 with 1:
+	// the weapon's bone turned onto a point 500 out along it), not the shot's aim: here the line from
+	// the gun's bone 0 to its muzzle, both posed by the hand
+	float br[3], dir[3];
+	to_world(b, s_breech, br);
+	for (int i = 0; i < 3; i++)
+		dir[i] = o[i] - br[i];
+	if (dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2] < 1.0f)
+		memcpy(dir, aim, sizeof dir);
+	roomfx_gunshot(o, dir, w->grip);     // 0x4efd70: the flame and the smoke at the muzzle (roomfx.c)
 }
 
 // Downed enemy at James' feet (the PC stomps instead of shooting or swinging bare-handed).
@@ -1808,8 +1796,6 @@ bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, 
 	s_had_plank = plank;
 	if (s_invuln > 0.0f)
 		s_invuln -= dt;
-	if (s_flash > 0.0f)
-		s_flash -= dt;
 	step(dt);
 	s_body_pos[0] = *b->x, s_body_pos[1] = *b->y, s_body_pos[2] = *b->z;
 	s_run_held = (held & KEY_B) != 0;
@@ -2230,34 +2216,6 @@ bool combat_james_anim(const Anim** anim, float* frame, int loop[2])
 	return true;
 }
 
-static void draw_flash(int uBones)
-{
-	if (s_flash <= 0.0f || !s_flash_vbo || !is_gun())
-		return;
-	// the quads sit on the muzzle and follow the hand bone
-	C3D_FVec* u = C3D_FVUnifWritePtr(GPU_VERTEX_SHADER, uBones, 3);
-	const Mtx34* m = &s_james->skin[pdef()->hand];
-	for (int r = 0; r < 3; r++) {
-		float t = m->m[r][0] * s_muzzle[0] + m->m[r][1] * s_muzzle[1] + m->m[r][2] * s_muzzle[2] + m->m[r][3];
-		u[r] = FVec4_New(m->m[r][0], m->m[r][1], m->m[r][2], t);
-	}
-	C3D_BufInfo* bi = C3D_GetBufInfo();
-	BufInfo_Init(bi);
-	BufInfo_Add(bi, s_flash_vbo, CHR_VERTEX_SIZE, 5, 0x43210);
-	C3D_TexEnv* env = C3D_GetTexEnv(0);
-	C3D_TexEnvInit(env);
-	C3D_TexEnvSrc(env, C3D_Both, GPU_CONSTANT, 0, 0);
-	C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
-	C3D_TexEnvColor(env, 0xFF60D0FF);               // ABGR: warm yellow
-	C3D_TexEnvInit(C3D_GetTexEnv(1));
-	C3D_AlphaTest(false, GPU_ALWAYS, 0);
-	C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ONE, GPU_ONE, GPU_ONE);
-	C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_COLOR);
-	C3D_DrawArrays(GPU_TRIANGLES, 0, 12);
-	C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
-	C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
-}
-
 void combat_draw_weapon(int uBones)
 {
 	// Enhanced Edition "CutsceneUnequip" (Patches/RemoveWeaponFromCutscene.cpp, zlib licence): the
@@ -2269,7 +2227,6 @@ void combat_draw_weapon(int uBones)
 	for (u32 i = 0; i < s_wmodel.n_bones && i < CHR_MAX_BONES; i++)
 		s_wmodel.skin[i] = s_james->skin[pdef()->hand];
 	chr_draw(&s_wmodel, uBones);
-	draw_flash(uBones);
 }
 
 void combat_weapon_shadow(const float pos[3], float yaw, const float* light)

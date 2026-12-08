@@ -31,6 +31,9 @@ void roomfx_draw(const C3D_Mtx* proj, const C3D_Mtx* view);
 // Port only (no PC counterpart): a soft additive glow at a world place for the next roomfx_draw,
 // a camera-facing quad of these half sizes; rgba 0..255, alpha the strength. Post it every frame.
 void roomfx_glow(const float at[3], float half_w, float half_h, const float rgba[4]);
+// A gunshot (0x543600 -> 0x4efd70): the flame around the muzzle along the aim and three smoke puffs,
+// drawn by roomfx_draw. grip is gWeaponHandGrip (1 handgun, 2 shotgun, 3 rifle).
+void roomfx_gunshot(const float muzzle[3], const float aim[3], int grip);
 // The lake's light, drawn in front of everything (the PC puts it at screen depth 0.01).
 void roomfx_draw_flare(const C3D_Mtx* proj, const C3D_Mtx* view);
 const char* roomfx_status(void);         // debug HUD line

@@ -4387,6 +4387,9 @@ static void moths_load(void)
 	char dir[96], err[96];
 	snprintf(dir, sizeof dir, "%s/chr/moth", s_pack);
 	s_moth_ok = chr_load(&s_moth_chr, dir, "moth", err, sizeof err) && s_moth_chr.n_bones == 4;
+	// the PC's moth is a sprite (0x4a46f0) with fly1's cut-out wings: drawn opaque as the port's
+	// models are, the clear part of each frame showed as a black square
+	s_moth_chr.cutout = true;
 }
 
 static void moths_update(float dt)

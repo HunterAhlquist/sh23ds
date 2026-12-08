@@ -599,12 +599,13 @@ void chr_draw(Character* c, int uBones)
 	for (u32 n = 0; n < 2 * c->n_draws; n++) {
 		u32 i = n < c->n_draws ? n : n - c->n_draws;
 		ChrDraw* d = &c->draws[i];
-		if (!(d->flags & 2) != (n < c->n_draws))
+		bool transparent = (d->flags & 2) || c->cutout;
+		if (!transparent != (n < c->n_draws))
 			continue;
 		u32 pose = d->flags >> 8 & 0xff;
 		if (!(c->parts[pose >> 5] >> (pose & 31) & 1))
 			continue;
-		if ((d->flags & 2) && !blended) {
+		if (transparent && !blended) {
 			C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA,
 			               GPU_ZERO, GPU_ONE);
 			C3D_AlphaTest(true, GPU_GREATER, 0);

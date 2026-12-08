@@ -171,6 +171,8 @@ static int s_room = -1;
 static bool s_reload = true;
 static u32 s_seed = 1;
 
+static void gunshot_update(float dt);
+
 // the MSVC rand() the PC calls (0x4483b0)
 static int pc_rand(void)
 {
@@ -555,6 +557,7 @@ void roomfx_update(float dt, int room)
 	}
 	if (dt <= 0.0f)
 		return;
+	gunshot_update(dt);
 	s_acc += dt;
 	int steps = 0;
 	while (s_acc >= TICK * 0.999f && steps < 4) {
@@ -622,6 +625,180 @@ static V vert(const float p[3], float u, float v, const float rgba[4])
 {
 	return (V){ p[0], p[1], p[2], u, 1.0f - v, { byte(rgba[0]), byte(rgba[1]), byte(rgba[2]), byte(rgba[3]) },
 	            { 0, -127, 0, 0 } };
+}
+
+// ---------------------------------------------------------------- the gunshot (Effect/ef_common.cpp)
+//
+// The gunshot (0x543600) calls 0x4efd70 with the muzzle and the barrel's direction, which posts effect type 4 once
+// (0x4efb60; 0x4f32a0(4) = 1) and type 5 three times (0x4efc00; 0x4f32a0(5) = 3). Both draw from
+// effect texture 0 (0x4ef1a0 -> 0x4c9b20(0), file id 0x52e3, playable0.tbn2: pack/effect/smoke.t3x),
+// alpha blended through the draw queue (0x5af850, flushed by 0x5b0130: SRCALPHA, INVSRCALPHA).
+// Each counts steps of its own length (0x4eec20) on the frame time (0x4ef790): type 4 three of
+// 0.025 s, type 5 eight of 0.1 s; past the last it is removed.
+//   type 4 (0x4f3790, 0x4f3550 / 0x4f2f30 / 0x4f3150): six quads around the aim, each from the
+//     muzzle (x -w/2..w/2) out to w/2 off the axis at the length, turned 60 degrees apart plus up to
+//     15 either way (0x4ef310(2 pi, 6, i, 30)), with the flame cell of the sheet (u .25-.375,
+//     v .75-.875, its base at the muzzle). Sizes by gWeaponHandGrip: shotgun 288 wide 96 long,
+//     rifle 72 / 180, the handgun 96 / 144.
+//   type 5 (0x4f33e0, 0x4f31d0, 0x4f30f0): a camera-facing puff (0x4eeee0) at the muzzle, turned at
+//     random (-180..180 degrees), one of three smoke cells (0x4f31d0: 2,7 / 3,6 / 3,7 of the 8x8
+//     grid), offset by 0x448910(-size / 10, size / 20) each way, colour (0x2a, 0x2a, 0x2a, 0x40);
+//     130 across (shotgun 180, rifle 160), growing 1.25 * 130 a second.
+// The alphas each frame come from 0x56e3b0, one of the functions SecuROM keeps encrypted in the
+// Director's Cut: the flame's spokes get a random 0x40..0x80 each frame here and the puffs fade
+// evenly from 0x40 over their life (port/STATUS.md section 3).
+#define MAX_BURST 2
+#define MAX_PUFF  12
+typedef struct { bool on, started; int step; float t, pos[3], ax[3][3], w, len, ang[6]; u8 a[6]; } Burst;
+typedef struct { bool on, started; int step; float t, pos[3], size, off[2], rot; int cell; } Puff;
+static Burst s_burst[MAX_BURST];
+static Puff s_puff[MAX_PUFF];
+static int s_next_burst, s_next_puff;
+
+// 0x448910: from 0 to a (a random sign when a < 0), most often near 0; b the spread
+static float pc_spread(float a, float b)
+{
+	float m = a;
+	if (a < 0.0f && (pc_rand() & 1))
+		m = -a;
+	float r = (float)pc_rand() / 32768.0f;
+	return (((b + 1.0f) * b) / (r + b) - b) * m;
+}
+
+void roomfx_gunshot(const float muzzle[3], const float aim[3], int grip)
+{
+	Burst* b = &s_burst[s_next_burst++ % MAX_BURST];
+	memset(b, 0, sizeof *b);
+	b->on = true;
+	memcpy(b->pos, muzzle, sizeof b->pos);
+	b->w = grip == 2 ? 288.0f : grip == 3 ? 72.0f : 96.0f;       // _DAT_006bcdf0 / f4 / f8
+	b->len = grip == 2 ? 96.0f : grip == 3 ? 180.0f : 144.0f;
+	// the barrel is the spokes' axis
+	float n = sqrtf(aim[0] * aim[0] + aim[1] * aim[1] + aim[2] * aim[2]);
+	float z[3] = { 0.0f, 0.0f, 1.0f };
+	if (n > 1e-4f)
+		z[0] = aim[0] / n, z[1] = aim[1] / n, z[2] = aim[2] / n;
+	float x[3] = { z[2], 0.0f, -z[0] };
+	float xl = sqrtf(x[0] * x[0] + x[2] * x[2]);
+	if (xl < 1e-4f)
+		x[0] = 1.0f, x[2] = 0.0f, xl = 1.0f;
+	x[0] /= xl, x[2] /= xl;
+	float y[3] = { z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0] };
+	memcpy(b->ax[0], x, sizeof x), memcpy(b->ax[1], y, sizeof y), memcpy(b->ax[2], z, sizeof z);
+	for (int i = 0; i < 6; i++)
+		b->ang[i] = (float)i * (6.2831853f / 6.0f) + (float)(pc_rand() % 31 - 15) * 0.017453292f;
+	float size = grip == 2 ? 180.0f : grip == 3 ? 160.0f : 130.0f;   // _DAT_0069f348 / 0069f368 / 006bcdc0
+	for (int k = 0; k < 3; k++) {
+		Puff* p = &s_puff[s_next_puff++ % MAX_PUFF];
+		memset(p, 0, sizeof *p);
+		p->on = true;
+		memcpy(p->pos, muzzle, sizeof p->pos);
+		p->size = size;
+		p->off[0] = pc_spread(-size * 0.1f, size * 0.1f * 0.5f);
+		p->off[1] = pc_spread(-size * 0.1f, size * 0.1f * 0.5f);
+		p->rot = (float)(pc_rand() % 361 - 180) * 0.017453292f;
+		p->cell = pc_rand() % 3;
+	}
+}
+
+// 0x4ef790: the first frame starts the count; then a step ends each time its length has passed,
+// and after the last the effect is over (false)
+static bool count_steps(bool* started, int* step, float* t, float dt, int steps, float len)
+{
+	if (!*started) {
+		*started = true, *step = 0, *t = 0.0f;
+		return true;
+	}
+	*t += dt;
+	if (*t < len)
+		return true;
+	*t = 0.0f;
+	if (*step == steps - 1)
+		return false;
+	(*step)++;
+	return true;
+}
+
+static void gunshot_update(float dt)
+{
+	for (int i = 0; i < MAX_BURST; i++) {
+		Burst* b = &s_burst[i];
+		if (!b->on)
+			continue;
+		b->on = count_steps(&b->started, &b->step, &b->t, dt, 3, 0.025f);
+		for (int k = 0; k < 6; k++)
+			b->a[k] = (u8)(0x40 + pc_rand() % 0x41);   // stand-in for 0x56e3b0 (0x4f3390)
+	}
+	for (int i = 0; i < MAX_PUFF; i++) {
+		Puff* p = &s_puff[i];
+		if (!p->on)
+			continue;
+		p->on = count_steps(&p->started, &p->step, &p->t, dt, 8, 0.1f);
+		p->size += dt * 1.25f * 130.0f;                 // 0x4f30f0: _DAT_006bcdc4 * _DAT_006bcdc0
+	}
+}
+
+// The gunshot's sheet coordinates go in as the PC has them: v 0 samples the sheet's top row (as in
+// lensflare.c), so this undoes vert()'s flip
+static V vert_pc(const float p[3], float u, float v, const float rgba[4])
+{
+	return vert(p, u, 1.0f - v, rgba);
+}
+
+// the gunshot's quads into the smoke texture's batch: the flames, then the puffs
+static V* gunshot_quads(V* v, V* end, const float rt[3], const float dn[3])
+{
+	for (int i = 0; i < MAX_BURST; i++) {
+		const Burst* b = &s_burst[i];
+		if (!b->on)
+			continue;
+		// 0x4f2f30: the spoke before its turn, and 0x4f3150's corners of the flame cell
+		static const float uv[4][2] = { { 0.25f, 0.875f }, { 0.375f, 0.875f }, { 0.25f, 0.75f }, { 0.375f, 0.75f } };
+		float loc[4][3] = { { -b->w * 0.5f, 0, 0 }, { b->w * 0.5f, 0, 0 },
+		                    { -b->w * 0.5f, b->w * 0.5f, b->len }, { b->w * 0.5f, b->w * 0.5f, b->len } };
+		for (int k = 0; k < 6 && v + 6 <= end; k++) {
+			float c = cosf(b->ang[k]), sn = sinf(b->ang[k]), q[4][3];
+			for (int n = 0; n < 4; n++) {
+				float lx = loc[n][0] * c - loc[n][1] * sn, ly = loc[n][0] * sn + loc[n][1] * c, lz = loc[n][2];
+				for (int j = 0; j < 3; j++)
+					q[n][j] = b->pos[j] + b->ax[0][j] * lx + b->ax[1][j] * ly + b->ax[2][j] * lz;
+			}
+			float rgba[4] = { 128.0f, 128.0f, 128.0f, (float)b->a[k] };
+			v[0] = vert_pc(q[0], uv[0][0], uv[0][1], rgba);
+			v[1] = vert_pc(q[1], uv[1][0], uv[1][1], rgba);
+			v[2] = vert_pc(q[3], uv[3][0], uv[3][1], rgba);
+			v[3] = v[0];
+			v[4] = v[2];
+			v[5] = vert_pc(q[2], uv[2][0], uv[2][1], rgba);
+			v += 6;
+		}
+	}
+	static const u8 cell[3][2] = { { 2, 7 }, { 3, 6 }, { 3, 7 } };
+	for (int i = 0; i < MAX_PUFF && v + 6 <= end; i++) {
+		const Puff* p = &s_puff[i];
+		if (!p->on)
+			continue;
+		float life = ((float)p->step + p->t / 0.1f) / 8.0f;
+		float rgba[4] = { 42.0f, 42.0f, 42.0f, 64.0f * (1.0f - (life > 1.0f ? 1.0f : life)) };
+		float u0 = cell[p->cell][0] * 0.125f, v0 = cell[p->cell][1] * 0.125f, h = p->size * 0.5f;
+		float c = cosf(p->rot), sn = sinf(p->rot);
+		static const float corner[4][2] = { { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 } };
+		float q[4][3];
+		for (int n = 0; n < 4; n++) {
+			float cx = corner[n][0] * h, cy = corner[n][1] * h;
+			float sx = cx * c - cy * sn + p->off[0], sy = cx * sn + cy * c + p->off[1];
+			for (int j = 0; j < 3; j++)
+				q[n][j] = p->pos[j] + rt[j] * sx + dn[j] * sy;
+		}
+		v[0] = vert_pc(q[0], u0, v0, rgba);
+		v[1] = vert_pc(q[1], u0 + 0.125f, v0, rgba);
+		v[2] = vert_pc(q[3], u0 + 0.125f, v0 + 0.125f, rgba);
+		v[3] = v[0];
+		v[4] = v[2];
+		v[5] = vert_pc(q[2], u0, v0 + 0.125f, rgba);
+		v += 6;
+	}
+	return v;
 }
 
 // The texture corners of particle kind k: the flames' 64 kinds (0x89d8c0) are the sixteen cells of
@@ -732,6 +909,8 @@ void roomfx_draw(const C3D_Mtx* proj, const C3D_Mtx* view)
 				v += 6;
 			}
 		}
+		if (pass == 1)
+			v = gunshot_quads(v, end, rt, dn);
 		if (v > first) {
 			begin(proj, view, &s_tex[tex], false);
 			flush(first, v, GPU_TRIANGLES);
