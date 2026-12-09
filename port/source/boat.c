@@ -23,6 +23,7 @@
 // Frames of the PC's game run at 30 a second; the per-frame steps here are scaled to that.
 #include "boat.h"
 #include "chrlight.h"
+#include "demo.h"
 #include "events.h"
 #include "gamecam.h"
 #include "prog.h"
@@ -527,12 +528,31 @@ void boat_draw(const C3D_Mtx* view, int uModelView, int uBones)
 // FUN_00539370 (m3_sc.c) for the boat (0x10b, part 0): bone 0's matrix times the character's
 // world matrix, which 0x4e02b0 sets as the world transform of the water mask. Bone 0's frame in the
 // model is its posed matrix (skin = world * inv_bind) times the bind matrix (inv_bind's inverse).
+// In a scene the boat is the scene's own character 0x10b (boat1 / boat2), which 0x4e0640 finds as
+// it finds the playable one.
+static void bone0_world(const Character* c, const C3D_Mtx* model, C3D_Mtx* out);
+
 bool boat_mask_matrix(C3D_Mtx* out)
 {
+	C3D_Mtx model;
+	const Character* scene = NULL;
+	if (demo_scene_shown() && demo_char_world(0x10b, &model, &scene)) {
+		if (scene->n_bones == 0)
+			return false;
+		bone0_world(scene, &model, out);
+		return true;
+	}
 	if (s_mode == B_NONE || !s_loaded || s_chr.n_bones == 0)
 		return false;
-	const Mtx34* ib = &s_chr.inv_bind[0];
-	const Mtx34* sk = &s_chr.skin[0];
+	model_matrix(&model);
+	bone0_world(&s_chr, &model, out);
+	return true;
+}
+
+static void bone0_world(const Character* c, const C3D_Mtx* model, C3D_Mtx* out)
+{
+	const Mtx34* ib = &c->inv_bind[0];
+	const Mtx34* sk = &c->skin[0];
 	Mtx34 bind, w;
 	for (int i = 0; i < 3; i++) {
 		for (int j = 0; j < 3; j++)
@@ -543,7 +563,7 @@ bool boat_mask_matrix(C3D_Mtx* out)
 		for (int j = 0; j < 4; j++)
 			w.m[i][j] = sk->m[i][0] * bind.m[0][j] + sk->m[i][1] * bind.m[1][j] + sk->m[i][2] * bind.m[2][j] +
 			            (j == 3 ? sk->m[i][3] : 0.0f);
-	C3D_Mtx model, bone;
+	C3D_Mtx bone;
 	Mtx_Identity(&bone);
 	for (int i = 0; i < 3; i++) {
 		bone.r[i].x = w.m[i][0];
@@ -551,9 +571,7 @@ bool boat_mask_matrix(C3D_Mtx* out)
 		bone.r[i].z = w.m[i][2];
 		bone.r[i].w = w.m[i][3];
 	}
-	model_matrix(&model);
-	Mtx_Multiply(out, &model, &bone);
-	return true;
+	Mtx_Multiply(out, model, &bone);
 }
 
 bool boat_james_model(C3D_Mtx* model)

@@ -1,6 +1,7 @@
 #pragma once
 #include <3ds.h>
 #include <citro3d.h>
+#include "chr.h"
 
 // In-engine cutscenes (the PC's DramaDemo player, Event/demoview.c), from pack/demo/<key>.dem written
 // by tools/sh2conv/demos.py. See port/CUTSCENES.md.
@@ -54,7 +55,10 @@ void demo_light_hook(void (*set_scale)(float scale));
 
 // True if the scene brings its own James (the player model is hidden while it plays).
 bool demo_has_james(void);
-bool demo_has_kind(int kind);      // a character of the running scene is of this kind (stagemdl.c)
+bool demo_has_kind(int kind);
+// The scene's shown character of this kind, posed by the last demo_draw, with the world matrix
+// demo_draw gave it (the boat for the water mask, water.c). False when the scene has none on screen.
+bool demo_char_world(int kind, C3D_Mtx* model, const Character** chr);      // a character of the running scene is of this kind (stagemdl.c)
 
 // Text of the subtitle on screen now (the stage message the PC shows), NULL when none. *serial
 // changes whenever the subtitle changes, so the caller redraws only then.

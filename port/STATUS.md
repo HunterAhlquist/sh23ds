@@ -459,7 +459,8 @@ Ordered by weight. Each line names where the work starts.
   fades per vertex (0x4d45e0, 0x4d2fe0); the Old 3DS rebuilds the water's vertices 15 times a second;
   the light override 0x945938 (0x47af80) is not read. The emitters 54 and 55 are not ported. The
   boat mask (classes 22 and 23, 0x4e0640 / 0x4e02b0) is drawn just before the lake; the order of
-  the PC's Effect2 list between the two is not traced.
+  the PC's Effect2 list between the two is not traced. In the boat scenes (boat1, boat2) it follows
+  the scene's own boat, character 0x10b.
 - Shadows only from the flashlight and only for characters: none from event lights or in cutscenes.
   Besides characters (16 a frame, sh2shd_add_char 0x5a5c70) the PC casts from up to four loaded maps'
   shadow models, the `.kg2` next to each map (0x512e40, sh2shd_add_map 0x5a4ed0, 0x5a8630), with

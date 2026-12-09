@@ -1557,6 +1557,28 @@ bool demo_has_kind(int kind)
 	return false;
 }
 
+bool demo_char_world(int kind, C3D_Mtx* model, const Character** chr)
+{
+	if (!S.active)
+		return false;
+	float t = blend();
+	for (int i = 0; i < S.n_chars; i++) {
+		const DemoChar* dc = &S.chars[i];
+		if (!dc->model || dc->rec->kind != kind || !S.next.visible[i])
+			continue;
+		float p[3];                      // as demo_draw places it
+		for (int k = 0; k < 3; k++)
+			p[k] = lerp(S.last.chr_pos[i][k], S.next.chr_pos[i][k], t);
+		p[0] += S.h->add_x, p[2] += S.h->add_z;
+		Mtx_Identity(model);
+		Mtx_Translate(model, p[0], p[1], p[2], true);
+		Mtx_RotateY(model, (float)M_PI, true);
+		*chr = dc->model;
+		return true;
+	}
+	return false;
+}
+
 bool demo_has_james(void)
 {
 	if (!S.active)
