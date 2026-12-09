@@ -78,6 +78,18 @@ and in `prog_stagefn.c` the well wall (stage 30), the labyrinth lift (34), the c
 last door (44), Maria in the day room (20) and the small room functions of stages 16, 35 and 56
 (see TESTING.md, "Playthrough suite").
 
+The characters the room functions and programs place in play go through `npc.c`: `npc_place(kind,
+motion, pos, yaw)` as CharaWorkCreate (0x48fcc0, 0x48fd40) with the kind's motion setter, and
+`npc_delete(kind)` as 0x53a350 / 0x4917b0. The room functions' placements are in `prog_stagefn.c`
+(`room_npcs`): stages 4, 6, 14, 15, 20, 34, 37 and 48..51. The programs place them at their step 0xd,
+after the scene: the graveyard talks (0x5a0740, 0x59f670, 0x59f790), the pizza scenes (0x591a40,
+0x591c10), Maria behind the bars (0x582750), Angela and her father (0x580e30, then deleted by
+0x581090), Eddie's last scene (0x57f2c0), Angela on the burning stairs (0x575630); Mary is deleted
+when EvProgMaryBeforeBattle ends. Each motion's frames are cut by `tools/sh2conv/motion.py` from the
+`.anm` of the file list the placing code loads (0x4937c0), so the same id can come from a different
+file per stage (Mary's 0xffb in stages 48, 50 and 51). Loading a save runs the stage and room
+functions again (`prog_stagefn_reload`), as the PC loads the stage again.
+
 ## Pictures
 
 `tools/sh2conv/pics.py` converts every single-sprite still in `data/pic/<dir>/*.tex` (226 of them,

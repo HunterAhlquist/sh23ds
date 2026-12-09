@@ -108,7 +108,10 @@ PC's 512 px, mipmaps), `area.idx`; `chr/<folder>/<model>.s3c` + `.s3a` + `tex/`;
   New Game+ with the extra riddle level, and Born From a Wish (four of its programs reconstructed, since
   the PC keeps stages 57 and 58 encrypted).
 - Stage init, room and per-frame code where the story needs it (`prog_stagefn.c`): the well wall, the
-  labyrinth lift and cube room, the hotel's last corridor, Maria in the day room bed, the prison cell bars.
+  labyrinth lift and cube room, the hotel's last corridor, the prison cell bars.
+- The characters the stages and programs place outside the scenes (`npc.c`): Angela at the graves,
+  in the labyrinth and on the burning stairs, Eddie, Laura, Maria in her cell and the day room bed,
+  Mary at the window or on the bed before the last boss; deleted where the programs delete them.
 - The lake boat, rowed with the PC's controls (`boat.c`).
 - Items with their names and texts, the map (`map.c`) with owned maps, markers and floors, the memo list
   with stills and overlays, healing as on the PC.
@@ -378,9 +381,22 @@ Ordered by weight. Each line names where the work starts.
   (0x59fcd0) is not ported (`prog_town.c`). Two other NULL entries are an empty function and code no
   event runs.
 - Stage room code still missing (`prog_stagefn.c`): stage 12's fade (526), stage 22's ambient sounds
-  (216), stage 28 room 0x5d's ambience, stage 36's room code (365, model 0x41c), Laura's model in
-  stage 14 (0x104, motion 0xb55, and 0x408), stage 32 room 0x72's timer and room 0x68's sound, the
+  (216), stage 28 room 0x5d's ambience, stage 36's room code (365, model 0x41c), stage 32 room 0x72's
+  timer and room 0x68's sound, the
   labyrinth lift's sounds (0x4655 / 0x4656) and its gate shake. None gates the critical path.
+- The characters placed in play (`npc.c`): Angela, Eddie, Laura, Maria in her cell and the day room
+  bed, and Mary before the last boss are drawn where the room functions and the programs put them,
+  playing their motion. Not ported:
+  - Walking into them: the PC gives them push columns (clSetCharaHitColumn 0x5278c0); the port's
+    NPCs have none, so James walks through them.
+  - Their head turning and any motion change that is not a placement.
+  - The props placed with them: Laura's doll (0x408), Eddie's pizza box and the other things on
+    his table (0x42e, 0x431, 0x42f), his gun (0x42a).
+  - Maria waiting in the park (0x593fa0 and EvProgMariaMeetingStandby 0x592830, kind 0x106 with
+    0x540c60's table 0x6e74a8). It overlaps the follower in `maria.c`.
+  - EvProgMaryBeforeBattle's swap between Mary and the boss during its scene (0x43eac0, 0x43fe30,
+    0x440c80, 0x574860). The port only deletes Mary when the scene ends.
+  - Tested in Azahar only for Angela at the graves (stage 4) and Mary on the bed (stage 49).
 - Enemies (`enemy.c`): Mannequin event drops and ceiling drops (status 10 / 11 stand instead), confused
   enemies fighting each other, the Abstract Daddy's confuse state, the oni's Hyper Spray reaction,
   creepers climbing from a wall onto the ceiling or slopes, Eddie's deepest cover (0x4aa800; the freezer's
