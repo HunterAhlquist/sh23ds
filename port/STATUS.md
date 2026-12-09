@@ -544,6 +544,10 @@ and 23) in `water.c`.
 
 ### 5. Smaller things
 
+- While rowing, the lake's water sometimes goes black for about a frame on the console (reported
+  2026-12-08; not seen in Azahar). Not the water's room reset (the room stays 0xe and the water
+  shown over 90 s of logged rowing) and not a buffer race (the frame waits for the GPU). Next step:
+  a console build that logs the water, mask and fog state on the frame it happens.
 - The item screen shows the PC item menu's 2D icon (itemmenu2.tex, cut by the table at 0x7f65c0 /
   0x7f63e0 as 0x475db0 does) where an item has no 3D model, and always for Mary's photo and letter
   (3DS-only, section 3). Six items have no menu model in the game data: the photo of Mary (20, kind
