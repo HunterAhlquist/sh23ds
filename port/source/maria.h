@@ -21,6 +21,15 @@ void maria_draw(const C3D_Mtx* view, int uModelView, int uBones);
 // true if it caught her (she takes `ap`).
 bool maria_hit(float x, float z, float yaw, float reach, float arc, float ap);
 bool maria_present(void);
+// James' attacks: where his shot along d from o (between t0 and t1) enters her, < 0 for a miss;
+// and the blow itself (attack id, damage, from where), as her damage step 0x52d280 takes it.
+float maria_ray(const float o[3], const float d[3], float t0, float t1);
+bool maria_attacked(int id, float ap, float x, float z);
+// Her column in the characters' push (enemy_push_apart, 0x525ed0; MariaSetHitColumn 0x52b330 and
+// weight 2 from 0x53a170): centre, feet and top heights (y grows downwards), radius. False while she
+// is not about or is down. maria_push_place takes where the push left her.
+bool maria_push_column(float* x, float* z, float* feet, float* top, float* r);
+void maria_push_place(float x, float z);
 // The ending counters' distance to James (0x1fb3b14): 0 before she first comes along, her last
 // distance after she has left.
 float maria_distance(void);

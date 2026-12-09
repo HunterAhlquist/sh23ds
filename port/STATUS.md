@@ -232,7 +232,8 @@ tree after the players' reports):
 - 2026-10-31, characters keep apart (`enemy_push_apart`, clCollectCharaALL 0x525ed0) and close blows
   land (the PC's sweep from bone 0, 0x543b10); the stomp plays 11021 (0x549e20), not the pipe's
   11040. Only the Lying Figure, Mannequin, nurse and creeper have push columns (the others keep the
-  port's one-sided stop; Maria and the boat are not in the push); enemy columns stand on the feet,
+  port's one-sided stop; the boat is not in the push, Maria is, weight 2 as 0x53a170 gives her);
+  enemy columns stand on the feet,
   not the root bone (within 70); James dying in a hold keeps radius 0 without the PC's killing-attack
   test (54, 61); the Lying Figure's hit cylinder is still the port's wider one. Azahar only.
 - 2026-10-31, the lens flare (`lensflare.c`, kari_shLensFlareEffect_Draw 0x510040, shLensFlareExec
@@ -390,8 +391,11 @@ Ordered by weight. Each line names where the work starts.
   0x80 (0x4a3d00), a yellowish haze.
 - Stomping a body James killed, again and again until he walks 1000 units away (`enemy.c`
   `enemy_corpse_stompable`): the port's choice; the PC never offers a dead body (0x542a10).
-- Maria (`maria.c`): looking about and pointing at enemies, the one-step shuffle, friendly fire
-  (0x52d280), lying down in the resting rooms (type 1 stands), appear points in streamed town tiles,
+- Maria (`maria.c`): looking about and pointing at enemies (MariaCheckJamesLook, JamesCheckMariaLook:
+  the two turning their heads to each other), the one-step shuffle, getting up after a blow that
+  floors her without killing her (the guns' shots, ids 1, 2, 4, 6...: the port plays the hit from that
+  side; her damage step 0x52d280 is ported otherwise, James' attacks included), lying down in the
+  resting rooms (type 1 stands), appear points in streamed town tiles,
   being drawn behind the pause menu. In Born From a Wish, her hurt voice by damage state and her ground
   speeds from the PC's table.
 - Music (`bgm.c`): situation pages 2 and 3 (an enemy within 6000 units, James under 0.2 health) are

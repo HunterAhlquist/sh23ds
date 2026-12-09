@@ -499,16 +499,30 @@ void maria_update(const EnPlayer* p, float dt)
 	footsteps(f0);
 }
 
-bool maria_hit(float x, float z, float yaw, float reach, float arc, float ap)
+// Her damage step (0x52d280, from 0x539ea0): a blow with attack id `id` and damage ap, from (x, z).
+// Outside a reaction (DAT_01fb3b4b) and the floor (0x1fb3b4c), ids 0x1f..0x29 (James' kicks and
+// stomps) do nothing; any other starts the reaction (main state 6), its damage scaled by 0.1 for ids
+// 8..0x1e (the plank's, 0x69e7c8) and counted for the ending (0x539820). In a reaction any blow
+// takes its (scaled) damage without a new one. Ids 1, 2, 4, 6, 0x13..0x16, 0x32, 0x33 (the guns'
+// shots among them) put her on the floor; the port has no motion of her getting up, so those that
+// do not kill her play the hit from that side (a stand-in, port/STATUS.md).
+static bool take_damage(int id, float ap, float x, float z)
 {
-	if (!M.here || M.sub >= SUB_DAMAGE || M.invuln > 0.0f)
+	if (M.sub == SUB_DYING)
 		return false;
-	float dx = M.x - x, dz = M.z - z;
-	if (sqrtf(dx * dx + dz * dz) > reach + M.radius || fabsf(wrap(atan2f(dx, dz) - yaw)) > arc)
-		return false;
-	M.hp -= ap;
-	prog_score_maria_hurt(ap);          // 0x539820 from 0x52d3b2: an enemy's blow (ids over 0x29)
+	if (id >= 8 && id <= 0x1e)
+		ap *= 0.1f;
 	float pos[3] = { M.x, M.y, M.z };
+	if (M.sub == SUB_DAMAGE || M.invuln > 0.0f) {
+		M.hp -= ap;
+		if (M.hp > 0.0f)
+			return true;
+	} else {
+		if (id >= 0x1f && id <= 0x29)
+			return false;
+		M.hp -= ap;
+		prog_score_maria_hurt(id, ap);
+	}
 	M.speed = 0.0f;
 	if (M.hp <= 0.0f) {
 		// 0x52c750 with the dead flag: the falling motion, then game over
@@ -519,6 +533,7 @@ bool maria_hit(float x, float z, float yaw, float reach, float arc, float ap)
 		return true;
 	}
 	// MariaDamageMotionNo: front, back, left or right of her
+	float dx = M.x - x, dz = M.z - z;
 	float side = wrap(atan2f(-dx, -dz) - M.yaw);
 	int a = fabsf(side) < PI / 4.0f ? 0 : fabsf(side) > 3.0f * PI / 4.0f ? 1 : side > 0.0f ? 3 : 2;
 	M.sub = SUB_DAMAGE;
@@ -527,7 +542,63 @@ bool maria_hit(float x, float z, float yaw, float reach, float arc, float ap)
 	return true;
 }
 
+bool maria_hit(float x, float z, float yaw, float reach, float arc, float ap)
+{
+	if (!M.here || M.sub >= SUB_DAMAGE || M.invuln > 0.0f)
+		return false;
+	float dx = M.x - x, dz = M.z - z;
+	if (sqrtf(dx * dx + dz * dz) > reach + M.radius || fabsf(wrap(atan2f(dx, dz) - yaw)) > arc)
+		return false;
+	return take_damage(0x2a, ap, x, z);    // an enemy's blow (ids over 0x29)
+}
+
+// James' shot along d from o, between t0 and t1 (the nearest enemy or wall): where it enters her
+// column (MariaSetHitColumn's radius, 50 to 800 above her feet), or a negative value for a miss.
+float maria_ray(const float o[3], const float d[3], float t0, float t1)
+{
+	if (!(M.here || M.waiting) || M.sub == SUB_DYING || !s_loaded)
+		return -1.0f;
+	float r = M.radius, hx = d[0], hz = d[2], h2 = hx * hx + hz * hz;
+	float wx = M.x - o[0], wz = M.z - o[2];
+	float t = h2 > 1e-6f ? (wx * hx + wz * hz) / h2 : 0.0f;
+	float px = o[0] + hx * t - M.x, pz = o[2] + hz * t - M.z, miss2 = px * px + pz * pz;
+	if (miss2 > r * r)
+		return -1.0f;
+	float te = t - (h2 > 1e-6f ? sqrtf((r * r - miss2) / h2) : 0.0f);
+	if (te < t0)
+		te = t0;
+	if (te > t1)
+		return -1.0f;
+	float y = o[1] + d[1] * te;
+	if (y < M.y - 800.0f || y > M.y - 50.0f + 100.0f)   // y grows downwards; a shot at her feet counts
+		return -1.0f;
+	return te;
+}
+
+bool maria_attacked(int id, float ap, float x, float z) { return take_damage(id, ap, x, z); }
+
 bool maria_present(void) { return M.here || M.waiting; }
+
+// MariaSetHitColumn (0x52b330): her column from 50 above her feet (0x6a6dac) to 800 above
+// (0x6c8890; 150 while DAT_01fb3b4c is set, which the port does not keep), radius DAT_01fb3ae8.
+bool maria_push_column(float* x, float* z, float* feet, float* top, float* r)
+{
+	if (!(M.here || M.waiting) || M.sub == SUB_DYING || !s_loaded)
+		return false;
+	*x = M.x, *z = M.z, *feet = M.y - 50.0f, *top = M.y - 800.0f, *r = M.radius;
+	return true;
+}
+
+void maria_push_place(float x, float z)
+{
+	float ny = M.y;
+	if (s_col) {
+		col_push(s_col, &x, &z, M.y - 40.0f, 760.0f, M.radius);
+		if (!col_floor_climb(s_col, x, z, M.y, 250.0f, 1500.0f, &ny))
+			return;
+	}
+	M.x = x, M.z = z, M.y = ny;
+}
 
 bool maria_target(const EnPlayer* james, EnPlayer* out)
 {

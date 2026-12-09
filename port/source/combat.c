@@ -325,6 +325,7 @@ static bool s_hit_any, s_fired, s_reloaded;
 static float s_wall_ap, s_wall_ap_next;
 static bool s_swing_wall;
 static bool s_hit[ENEMY_MAX];
+static bool s_hit_maria;         // this swing met Maria (her damage step takes it once)
 static bool s_combo_req;
 static bool s_hit_down;                 // the enemy the blow met was down (0x5350d0: no play back)
 static bool s_rb_light;                 // the rebound plays back a light or combo swing (presses count)
@@ -1365,6 +1366,20 @@ static void swing_hits(const CombatBody* b)
 			float sgn = s_side == 0 ? -0.5f : 0.5f;    // the side the blow travels toward
 			enemy_damage(en, s_atk->id, s_atk->ap, s_atk->sp, fx + rx * sgn, fz + rz * sgn);
 		}
+		// Maria is one of the hit check's characters too (0x527e60 into her 0x52d280): her column
+		// (MariaSetHitColumn); the plank's ids are scaled by 0.1 there, the kicks do nothing
+		float mx, mz, mfeet, mtop, mr;
+		if (!s_hit_maria && maria_push_column(&mx, &mz, &mfeet, &mtop, &mr)) {
+			float ylo = s0[1] < e[1] ? s0[1] : e[1], yhi = s0[1] < e[1] ? e[1] : s0[1];
+			if (!(yhi < mtop || ylo > mfeet) && seg_dist2d(s0, e, mx, mz) <= mr) {
+				s_hit_maria = true;
+				if (maria_attacked(s_atk->id, s_atk->ap, *b->x, *b->z)) {
+					s_hit_any = true;
+					met = true;
+					sfx_play(md()->snd_hit, 0.8f, 0.0f);
+				}
+			}
+		}
 		if (met)
 			break;
 	}
@@ -1384,7 +1399,7 @@ static void start_swing(const CombatBody* b, bool combo, bool heavy)
 	if (m->kind == MK_PLANK && legs_run)
 		heavy = false;
 	s_attack_seq = true;             // 0x52fae0 sets the attack side byte with every swing
-	memset(s_hit, 0, sizeof s_hit);
+	memset(s_hit, 0, sizeof s_hit), s_hit_maria = false;
 	s_hit_any = false;
 	s_hit_down = false;
 	s_prev_ok = false;
@@ -1597,8 +1612,12 @@ static void fire(const CombatBody* b)
 			d[2] = aim[2] * c + (uz * ca + vz * sa) * s;
 		}
 		Enemy* e;
-		ray_enemy(o, d, w->atk.min_range > 0.0f ? w->atk.min_range : 0.0f, wall, &e);
-		if (e)
+		float t0 = w->atk.min_range > 0.0f ? w->atk.min_range : 0.0f;
+		float te = ray_enemy(o, d, t0, wall, &e);
+		// Maria is a character of the hit check like the enemies (0x527e60 into her 0x52d280)
+		if (maria_ray(o, d, t0, e ? te : wall) >= 0.0f)
+			maria_attacked(w->atk.id, w->atk.ap, o[0], o[2]);
+		else if (e)
 			enemy_damage(e, w->atk.id, w->atk.ap, w->atk.sp, d[0], d[2]);
 		else if (wall < w->atk.max_range)
 			s_wall_ap_next = w->atk.ap;     // the shot went into the wall
@@ -1643,7 +1662,7 @@ static void start_stomp(bool stomp)
 	s_stomp_e = s_stompable;
 	s_attack_seq = false;            // 0x5569b0: a kick or stomp sets 0x1fbad16 back to 0xff
 	s_stomp_atk = stomp ? &ATK_STOMPS[kick_type()] : &ATK_KICKS[kick_type()];
-	memset(s_hit, 0, sizeof s_hit);
+	memset(s_hit, 0, sizeof s_hit), s_hit_maria = false;
 	play(stomp ? &J_STOMP : &J_KICK);
 }
 
@@ -2008,7 +2027,7 @@ bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, 
 				s_mode = M_SPRAY;
 				s_attack_seq = true;
 				s_spray_again = false;
-				memset(s_hit, 0, sizeof s_hit);
+				memset(s_hit, 0, sizeof s_hit), s_hit_maria = false;
 				play(s_spray > 0.0f ? &S_SPRAY : &S_EMPTY);
 				if (s_spray > 0.0f)
 					sfx_play_at(11047, s_spray < 10.0f ? s_spray * 0.05f : 0.5f, s_body_pos);
@@ -2223,7 +2242,7 @@ bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, 
 		}
 		if (s_end) {
 			if (s_spray_again && s_cur != &S_EMPTY && (held & KEY_R)) {
-				memset(s_hit, 0, sizeof s_hit);
+				memset(s_hit, 0, sizeof s_hit), s_hit_maria = false;
 				play(&S_AGAIN);
 			} else {
 				sfx_stop(11047);

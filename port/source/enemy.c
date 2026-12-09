@@ -60,8 +60,8 @@ static char s_pack[64];
 static float s_px, s_pz;                  // James this frame, for body separation
 // The characters' push (enemy_push_apart): each enemy before this frame's move (enemy_update), and
 // James after last frame's push
-static float s_was[ENEMY_MAX][2], s_jwas[2];
-static bool s_was_ok[ENEMY_MAX], s_jwas_ok;
+static float s_was[ENEMY_MAX][2], s_jwas[2], s_mwas[2];
+static bool s_was_ok[ENEMY_MAX], s_jwas_ok, s_mwas_ok;
 
 // Models by chr folder, loaded the first time a room needs them and kept until enemy_exit.
 enum { MDL_SCU, MDL_MKN, MDL_NSE, MDL_XOO, MDL_TYU, MDL_RED, MDL_PAP, MDL_ONI, MDL_BOS, MDL_ARM, MDL_EDI, MDL_IKE,
@@ -6136,7 +6136,7 @@ void enemy_stream_update(int stage, const Collision* col)
 // from the port's own move code (James' last place is kept here, the enemies' by enemy_update), a
 // move longer than the radius counts as a placing, and a column that met nobody keeps the place
 // that code gave it.
-typedef struct { float cx, cz, mx, mz, feet, top, r, px, pz; int w; bool moved; Enemy* e; } PushCol;
+typedef struct { float cx, cz, mx, mz, feet, top, r, px, pz; int w; bool moved; Enemy* e; bool maria; } PushCol;
 
 static void push_share(float* a, float b)       // 0x522940
 {
@@ -6148,6 +6148,9 @@ static void push_walls(PushCol* c, float fx, float fz, float jy)
 {
 	if (!s_col)
 		return;
+	if (c->maria) {     // maria_push_place meets the walls
+		return;
+	}
 	if (!c->e) {        // James: his feet, off the column's centre by its distance ahead
 		float x = c->cx - fx, z = c->cz - fz;
 		col_push(s_col, &x, &z, jy, 900.0f, 130.0f);
@@ -6160,7 +6163,7 @@ static void push_walls(PushCol* c, float fx, float fz, float jy)
 void enemy_push_apart(float jx, float jz, float jy, float jyaw, float jr, float jahead, float* jdx, float* jdz)
 {
 	static const float SHARE[5] = { 1.0f, 0.98f, 0.94f, 0.9f, 0.86f };
-	PushCol c[ENEMY_MAX + 1];
+	PushCol c[ENEMY_MAX + 2];
 	int n = 0;
 	*jdx = *jdz = 0.0f;
 	float fx = sinf(jyaw) * jahead, fz = cosf(jyaw) * jahead;
@@ -6169,7 +6172,7 @@ void enemy_push_apart(float jx, float jz, float jy, float jyaw, float jr, float 
 	if (s_jwas_ok && hypotf(jx - s_jwas[0], jz - s_jwas[1]) <= jr)
 		wx = s_jwas[0], wz = s_jwas[1];
 	if (jr > 0.0f)       // 0x534d70: from 50 above his feet to 850 above, weight 2 (0x536f10)
-		c[n++] = (PushCol){ wx + fx, wz + fz, jx - wx, jz - wz, jy - 50.0f, jy - 850.0f, jr, 0.0f, 0.0f, 2, false, NULL };
+		c[n++] = (PushCol){ wx + fx, wz + fz, jx - wx, jz - wz, jy - 50.0f, jy - 850.0f, jr, 0.0f, 0.0f, 2, false, NULL, false };
 	for (int i = 0; i < ENEMY_MAX; i++) {
 		Enemy* e = &s_en[i];
 		float r;
@@ -6180,7 +6183,16 @@ void enemy_push_apart(float jx, float jz, float jy, float jyaw, float jr, float 
 		float ox = s_was_ok[i] ? s_was[i][0] : e->x, oz = s_was_ok[i] ? s_was[i][1] : e->z;
 		if (hypotf(e->x - ox, e->z - oz) > r)
 			ox = e->x, oz = e->z;
-		c[n++] = (PushCol){ ox, oz, e->x - ox, e->z - oz, e->y, e->y - e->tall, r, 0.0f, 0.0f, w, false, e };
+		c[n++] = (PushCol){ ox, oz, e->x - ox, e->z - oz, e->y, e->y - e->tall, r, 0.0f, 0.0f, w, false, e, false };
+	}
+	// Maria (0x52d1b0 registers her column after her move, weight 2): James can no longer walk
+	// through her, nor she through the enemies
+	float mx, mz, mfeet, mtop, mr;
+	if (maria_push_column(&mx, &mz, &mfeet, &mtop, &mr)) {
+		float ox = s_mwas_ok ? s_mwas[0] : mx, oz = s_mwas_ok ? s_mwas[1] : mz;
+		if (hypotf(mx - ox, mz - oz) > mr)
+			ox = mx, oz = mz;
+		c[n++] = (PushCol){ ox, oz, mx - ox, mz - oz, mfeet, mtop, mr, 0.0f, 0.0f, 2, false, NULL, true };
 	}
 	for (int pass = 0; pass < 3 && n > 1; pass++) {
 		int met = 0;
@@ -6231,6 +6243,10 @@ void enemy_push_apart(float jx, float jz, float jy, float jyaw, float jr, float 
 		PushCol* a = &c[i];
 		if (!a->moved)        // the port's own move code placed it already
 			continue;
+		if (a->maria) {
+			maria_push_place(a->cx, a->cz);
+			continue;
+		}
 		if (!a->e) {
 			*jdx = a->cx - fx - jx, *jdz = a->cz - fz - jz;
 			if (s_log)        // debug.txt "enemylog 1"
@@ -6288,6 +6304,11 @@ void enemy_update(const EnPlayer* p, float dt)
 		}
 	}
 	script_spawn();
+	{                                    // where Maria's push column starts (enemy_push_apart)
+		float mx = 0.0f, mz = 0.0f, mf, mt, mr;
+		s_mwas_ok = maria_push_column(&mx, &mz, &mf, &mt, &mr);
+		s_mwas[0] = mx, s_mwas[1] = mz;
+	}
 	maria_update(p, dt);
 	for (int i = 0; i < ENEMY_MAX; i++)          // walked away from a body: no more stomps on it
 		if (s_en[i].used && s_en[i].corpse_open && hypotf(s_en[i].x - p->x, s_en[i].z - p->z) > CORPSE_LEAVE)

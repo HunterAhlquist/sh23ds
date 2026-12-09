@@ -685,8 +685,9 @@ void prog_score_bump(void)
 		(*n)++;
 }
 
-// 0x539820 from Maria's damage code: enemies' blows (attack ids over 0x29) into 0x1dbebac.
-void prog_score_maria_hurt(float d) { s_damage[1] += d; }
+// 0x539820 from Maria's damage code (0x52d280): attack ids over 0x29 (the enemies') into 0x1dbebac,
+// the others (James') into 0x1dbebb0.
+void prog_score_maria_hurt(int id, float d) { s_damage[id > 0x29 ? 1 : 0] += d; }
 
 // The results screen after an ending (0x447650) and its rank (0x539bf0).
 void prog_results(ProgResults* r)
