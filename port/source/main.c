@@ -1933,9 +1933,19 @@ static void lighting_setup(void)
 
 // The stage's PreDraw (stagefog.c): the fog and clip a scene or a place sets over the record, every
 // frame before the projection, as the PC's draw loop calls gfw_func->PreDraw.
-static void stage_fog(const float eye[3])
+// watch: the camera's look-at point, for James' depth in front of it (0x47cc50's view transform)
+static void stage_fog(const float eye[3], const float watch[3])
 {
-	if (stagefog_frame(&s_env, ev_stage(), demo_number(), demo_timer(), eye, ev_flag(251)))
+	float james[3] = { s_px, s_py, s_pz }, f[3], fl = 0.0f, depth = 0.0f;
+	for (int i = 0; i < 3; i++)
+		f[i] = watch[i] - eye[i], fl += f[i] * f[i];
+	if (fl > 0.0f) {
+		fl = 1.0f / sqrtf(fl);
+		for (int i = 0; i < 3; i++)
+			depth += (james[i] - eye[i]) * f[i] * fl;
+	}
+	StageFogIn in = { ev_stage(), demo_number(), demo_timer(), eye, james, depth, s_env.dark, ev_glb_crd() };
+	if (stagefog_frame(&s_env, &in))
 		s_env_dirty = true;
 }
 
@@ -6257,7 +6267,7 @@ int main(void)
 			u64 tb = svcGetSystemTick();
 			bgm_update(ev_stage(), ev_glb_crd(), feet, real_dt);       // real time: see below
 			perf_part("bgm", tb);
-			stage_fog(eye);
+			stage_fog(eye, feet);
 			float near, far;
 			env_clip(&near, &far);
 			Mtx_PerspTilt(&proj, fovy, C3D_AspectRatioTop, near, far, false);
@@ -6342,7 +6352,7 @@ int main(void)
 			// the item screen, which freeze dt
 			bgm_update(gp.stage, gp.glb_crd, gp.pos, real_dt);
 			perf_part("bgm", tb);
-			stage_fog(view_eye());
+			stage_fog(view_eye(), tp ? tpcam_watch() : gamecam_watch());
 			float near, far;
 			env_clip(&near, &far);
 			Mtx_PerspTilt(&proj, fovy, C3D_AspectRatioTop, near, far, false);

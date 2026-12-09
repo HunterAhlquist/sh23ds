@@ -84,6 +84,7 @@ void p_game_end(int ending);
 void p_damage(float fraction);
 float* p_damage_stats(void);                        // PC 0x1dbebb0, 0x1dbebac, gDamagePointsTaken
 u8* p_flag_bytes(int pc_addr);                      // the game flag block at a PC address 0x1f7d5e0..
+void p_mark_maria_met(void);                        // 0x1f7d9dc = gInGameTime (EvProgMariaMeeting)
 
 void p_item_get_now(int item);                      // ItemGet 0x49e310
 void p_item_lose(int item);                         // ItemLose 0x49e4e0

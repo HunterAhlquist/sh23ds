@@ -511,6 +511,7 @@ static int s14_maria_meeting(Prog* p)
 		p_set(1505);                    // FLAGW_1504 |= 2
 		p_clear(525);
 		p_clear(519);
+		p_mark_maria_met();             // 0x1f7d9dc = gInGameTime (stage 16's fog colour, 0x5914a0)
 		p_bgm_page(0xb);
 		p_lock(p, false);
 	PROG_END(p)

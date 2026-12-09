@@ -19,8 +19,17 @@ void stagefog_record(const RoomEnv* rec);
 // the fog (a scan of every call to 0x47cc10..0x47cc40 and 0x5a0480).
 void stagefog_event_forest(float dist, float add);
 
-// Once per frame before the projection is built. stage: the PC stage number; demo: the running
-// scene's number (demo_number(), -1 when none); timer: the scene frame (gCutsceneTimer); cam: the
-// camera position (0x51f950); flag251: game flag 251. Writes the PC globals' counterparts in e and
+typedef struct {
+	int stage;              // the PC stage number
+	int demo;               // the running scene's number (demo_number(), -1 when none)
+	float timer;            // the scene frame (gCutsceneTimer)
+	const float* cam;       // the camera position (0x51f950)
+	const float* james;     // James' position (DAT_01fba880 +0x1c)
+	float james_depth;      // James' depth in front of the camera (his position through the view matrix)
+	bool dark;              // a dark room (0x47b1f0: gFlashlightAvailable != 1)
+	int glb;                // Stage_Data.glb_crd
+} StageFogIn;
+
+// Once per frame before the projection is built. Writes the PC globals' counterparts in e and
 // returns true when a fog or clip value changed.
-bool stagefog_frame(RoomEnv* e, int stage, int demo, float timer, const float cam[3], bool flag251);
+bool stagefog_frame(RoomEnv* e, const StageFogIn* in);

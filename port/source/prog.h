@@ -236,6 +236,8 @@ void prog_stage_tick(int stage, float dt);
 void prog_score_frame(float dt, float hp, float maria_dist);
 void prog_score_examine(int item);     // inventory examine (the photo / letter of Mary count)
 void prog_score_overheal(float part);  // health items used over the maximum (0x49e7e0)
+float prog_game_time(void);            // gInGameTime (0x1dbeb94), seconds of play
+float prog_maria_met_time(void);       // 0x1f7d9dc: gInGameTime when Maria joined (0x5928e0), 0 before
 void prog_score_kill(void);
 // The results screen's counters (PC 0x1dbeb8a..0x1dbebb0): moving (per frame, the distance and
 // whether James runs), saves, items picked up (counted by ItemGet and the pickups) and kills by

@@ -309,17 +309,14 @@ Ordered by weight. Each line names where the work starts.
 ### 3. PC logic not ported or approximated
 
 - The stages' PreDraw functions (`stagefog.c`; Stage_Data +0x34, PS2 `gfw_func`): only their fog
-  and clip writes are ported, for stages 3, 4, 5, 14, 27, 37 and 38, and EvProgAngelaInGrave's
-  (0x5a0740, the graveyard scene). A scan of every call to 0x47cc10..0x47cc40 and every write to the
-  fog and clip globals finds, besides the record (0x47be40) and the unported writers listed below,
-  only 0x47cc50 (the town at night outside scenes: the fog start by the camera's height, not ported). Not ported: their light
-  overrides (0x47b6c0, 0x47ad10, the ambient writes; stages 3, 4, 5, 7, 9, 14, 16, 34..36, 47..51),
-  stage 16's fog (0x5914a0), the near-clip-only writes of stages 9, 12 and 51 (0x5996e0, 0x596830,
-  0x5750a0), the screen effects some of them draw, the branches that test 0x48c9d0 (the stage state
-  Ghidra names RadioNoise: stage 4's distance fog, stage 5's fog that closes on a point), the town's
-  play branch (fog by James' height, the fades of 0x595170) and its demo 0x15 (0x5945d0, fog by the
-  scene's camera cuts); where the port has no play branch the record comes back when a scene ends.
-  SpecDraw, PostDraw and CharaDraw_Hook are not run at all.
+  and clip writes are ported (stages 3, 4, 5, 12, 14, 16, 27, 37, 38, stage 51's SpecDraw), with
+  EvProgAngelaInGrave's (0x5a0740) and the town's night fog start (0x47cc50). A scan of every call to
+  0x47cc10..0x47cc40 and every write to the fog and clip globals finds no other writer except
+  0x5996e0 (near 100, stage 9's code, never called). Not ported: their light overrides (0x47b6c0,
+  0x47ad10, the ambient writes; stages 3, 4, 5, 7, 9, 12, 14, 16, 34..36, 47..51), the screen
+  effects some of them draw, and stage 14 demo 0x17's factor at end (0x1d86658, set elsewhere).
+  The stage state 0x48c9d0 (Ghidra's "RadioNoise") is ported in `stagefog.c` for them. SpecDraw
+  (except stage 51's clip), PostDraw and CharaDraw_Hook are not run.
 - Which indoor tile is primary, and so whose light record is used (`main.c` `room_encloses`): the
   PC lights by byte 0 of the room's map list at 0x88e210 (FUN_00494ef0, room id from FUN_00494db0),
   which the pack does not carry. The port goes by the tile James stands in, and never makes primary

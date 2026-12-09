@@ -256,6 +256,7 @@ static struct {
 	int loaded;                // integer frame "next" holds (-1 before the first record)
 	int rec_frame;             // frame of the next unread record, 0xffff at the end
 	bool cut;                  // "next" is a cut: show "last" until it is reached
+	int cuts;                  // cuts read so far in this scene (demo_cuts)
 	KeyState last, next;
 	float cam_base[2][3];      // last raw camera position and interest (gCutscenePos ...)
 	float chr_base[DEMO_MAX_CHARS][3];
@@ -616,7 +617,7 @@ static void dds_record(void)
 		obj = *S.p++;
 	}
 	if (S.flags & 2)
-		S.cut = true;
+		S.cut = true, S.cuts++;
 	if (S.flags & 4) {
 		motions_start(frame);
 		S.flags &= ~4u;
@@ -808,6 +809,7 @@ static bool scene_start(const char* pack_dir, const char* key)
 	dds_advance(0);
 	S.last = S.next;
 	S.cut = false;
+	S.cuts = 0;
 	S.active = true;
 	return true;
 }
@@ -1256,6 +1258,7 @@ bool demo_camera(C3D_Mtx* view, float* fovy, float eye_out[3], float* focus)
 }
 
 int demo_number(void) { return S.active ? S.h->demo_no : -1; }
+int demo_cuts(void) { return S.active ? S.cuts : 0; }
 float demo_timer(void) { return S.active ? S.cur - 1.0f : 0.0f; }
 
 static void (*s_light_hook)(float);

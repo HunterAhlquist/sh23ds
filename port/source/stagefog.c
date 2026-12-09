@@ -3,6 +3,10 @@
 // out. The PC's demo number is 0 when no scene runs (FUN_0049fe20), its timer gCutsceneTimer.
 #include "stagefog.h"
 #include "fog.h"
+#include "events.h"
+#include "bgm.h"
+#include "prog.h"
+#include "demo.h"
 #include <math.h>
 #include <string.h>
 
@@ -44,6 +48,53 @@ static void fog_colours(Out* o, u32 fog_rgb, u32 particles)
 	fog_set_color(particles & 0xff, particles >> 8 & 0xff, particles >> 16 & 0xff, particles >> 24);
 }
 
+// 0x48c9d0 (event.c; Ghidra's "RadioNoise" is a wrong name): the stage state that the town's and
+// the forest's PreDraw functions branch on, from Stage_Data.glb_crd, James' position, the PC room
+// id (FUN_00495220, the port's bgm_room_id) and story flags (flag n is bit n of the block at
+// 0x1f7d5e0).
+static int stage_state(const StageFogIn* in)
+{
+	int glb = in->glb;
+	if (glb == 6 && !ev_flag(32))
+		return 1;
+	if (glb == 1 && !ev_flag(36) && in->james[0] > -20000.0f && in->james[2] > -20000.0f)   // 0x6a91d8
+		return 2;
+	if (glb == 2 && !ev_flag(43))
+		return 3;
+	bool f69 = ev_flag(69);
+	if (f69 && !ev_flag(70))
+		return 4;
+	if (f69 && bgm_room_id(glb, in->james[0], in->james[2]) == 0x18)
+		return 5;
+	bool no150 = !ev_flag(150);
+	if (glb == 3 && no150)
+		return 6;
+	if (!no150 && !ev_flag(152))
+		return 7;
+	if (glb == 3) {
+		if (ev_flag(152) && !ev_flag(157))
+			return 8;
+		if (ev_flag(162) && !ev_flag(163))
+			return 9;
+	}
+	if (ev_flag(379) && !ev_flag(380))
+		return 10;
+	return 0;
+}
+
+// 0x47cc50, from 0x476ff0's frame setup (0x47d050) after the room record: in a dark room of the
+// town (map group 2 or 3, 0x47def0) at night (flag 251) and outside scenes, the fog starts from
+// 3000 to 6500 as James stands 2000 to 6500 in front of the camera (0x80640c..0x806414).
+static void night_town(Out* o, const StageFogIn* in, int demo)
+{
+	int g = o->e->map_id >> 16;
+	if (!in->dark || !(g == 2 || g == 3) || !ev_flag(251) || demo != 0)
+		return;
+	float z = in->james_depth;
+	z = z < 2000.0f ? 2000.0f : z > 6500.0f ? 6500.0f : z;
+	fog_start(o, (z - 2000.0f) * (6500.0f - 3000.0f) / (6500.0f - 2000.0f) + 3000.0f);
+}
+
 // ---------------------------------------------------------------- stage 3, the observation deck
 
 // 0x5a1590: the Maria ending's last scene (demo 0x5d, 0x8ea8c0..0x8ea8d4). The PC also calls
@@ -78,10 +129,10 @@ static void forest_fog(Out* o, float dist, float add)
 
 // 0x5a05a0 (not a function in Ghidra; read from the disassembly): nothing in demos 3 and 4 (the
 // graveyard scene's fog is EvProgAngelaInGrave's, stagefog_event_forest); the
-// Leave ending's road (demo 0x5a) has its own fog (0x8ea540..0x8ea560); otherwise 0x5a0480 at its
-// base. When 0x48c9d0 (the stage state test Ghidra calls RadioNoise) gives 2 the PC passes the
-// distance from a point (0x483840) instead of 10000; the port does not have that state.
-static void stage4(Out* o, int demo)
+// Leave ending's road (demo 0x5a) has its own fog (0x8ea540..0x8ea560); otherwise 0x5a0480(10000,
+// 2000), and in stage state 2 (the forest path before flag 36) the camera's distance from the
+// origin on x and z (0x483840 of the camera and a zero vector) in place of 10000.
+static void stage4(Out* o, int demo, const StageFogIn* in)
 {
 	if (demo == 3 || demo == 4)
 		return;
@@ -92,7 +143,11 @@ static void stage4(Out* o, int demo)
 		fog_colours(o, 0x005a5d69, 0xc8657585);   // 0x8ea54c, 0x8ea550
 		return;
 	}
-	forest_fog(o, 10000.0f, 500.0f);
+	if (stage_state(in) == 2) {
+		forest_fog(o, sqrtf(in->cam[0] * in->cam[0] + in->cam[2] * in->cam[2]), 2000.0f);
+		return;
+	}
+	forest_fog(o, 10000.0f, 2000.0f);
 }
 
 void stagefog_event_forest(float dist, float add)
@@ -104,10 +159,10 @@ void stagefog_event_forest(float dist, float add)
 // ---------------------------------------------------------------- stage 5
 
 // 0x59ec80: demo 5 widens the fog over its first 115 frames; demos 6..8 open it while the camera is
-// short of z 50000 and x 48000; otherwise the default 5500 / 3000 / 7500, which flag 251 (the
-// town at night) leaves alone. Not ported: 0x48c9d0 == 3, where the fog closes in on the point at
-// 0x8e9ad8 by the camera's distance.
-static void stage5(Out* o, int demo, float timer, const float cam[3], bool flag251)
+// short of z 50000 and x 48000; in stage state 3 (0x48c9d0) the fog closes in on the point at
+// 0x8e9ad8 by the camera's distance, far clip 8100; otherwise the default 5500 / 3000 / 7500, which
+// flag 251 (the town at night) leaves alone.
+static void stage5(Out* o, int demo, float timer, const float cam[3], bool flag251, const StageFogIn* in)
 {
 	if (demo == 5) {
 		float t = timer <= 115.0f ? timer : 115.0f;
@@ -122,8 +177,20 @@ static void stage5(Out* o, int demo, float timer, const float cam[3], bool flag2
 			clip_far(o, 12000.0f);
 			return;
 		}
-	} else if (flag251)
-		return;
+	} else {
+		if (stage_state(in) == 3) {
+			float dx = cam[0] - 1750.0f, dy = cam[1] + 1378.0f, dz = cam[2] + 38222.0f;   // 0x8e9ad8
+			float d = sqrtf(dx * dx + dy * dy + dz * dz);
+			if (d > 3500.0f)                                  // 0x6bb33c
+				d = 3500.0f;
+			clip_far(o, 8100.0f);
+			fog_end(o, 6900.0f - d * 0.4f);                   // 0x749dfc, 0x69db44
+			fog_start(o, 3500.0f - d * 0.14285715f);          // 0x6315f0
+			return;
+		}
+		if (flag251)
+			return;
+	}
 	fog_end(o, 5500.0f);
 	fog_start(o, 3000.0f);
 	clip_far(o, 7500.0f);
@@ -131,24 +198,91 @@ static void stage5(Out* o, int demo, float timer, const float cam[3], bool flag2
 
 // ---------------------------------------------------------------- stage 14, the town's west side
 
-// 0x595170's fog part: the town's own fog (0x8e11bc..0x8e11c8) and the default far clip. Its
-// light and colour fade by the time since nightfall is not ported.
-static void town_base(Out* o)
+// 0x595170: the town's own fog (0x8e11bc..0x8e11c8), far clip 7500, and with the part f of the
+// 300 s after Maria joined (t / 300) the fog colour from grey 125 towards 89.6 / 76.8 / 64
+// (0x8e126c..0x8e1274) and the particles from 128 towards 133 / 117 / 101 / 154 (0x8e125c..). The
+// light direction and colour it fades with f are not ported.
+static void town_base(Out* o, float t)
 {
 	fog_end(o, 5525.0f);
 	fog_start(o, 1675.0f);
 	fac_end(o, 23.0f);
 	fac_start(o, 240.0f);
 	clip_far(o, 7500.0f);
+	float f = t * (1.0f / 300.0f);                          // 0x6a78f8
+	static const float part[4] = { 133.0f, 117.0f, 101.0f, 154.0f }, fog[3] = { 89.6f, 76.8f, 64.0f };
+	int p[4];
+	for (int i = 0; i < 4; i++)
+		p[i] = (int)((part[i] - 128.0f) * f + 128.0f);     // 0x56e3b0 truncates
+	fog_set_color(p[0], p[1], p[2], p[3]);
+	for (int i = 0; i < 3; i++) {
+		float c = (float)(int)((fog[i] - 125.0f) * f + 125.0f);
+		set(o, &o->e->fog_rgb[i], c);
+		set(o, &o->e->clear_rgb[i], c);
+	}
 }
 
-// 0x5954b0's scene branches. Not ported: the play branch (the fog start by James' height on the
-// stairs and 0x595170's fades; the room record stays outside scenes) and demo 0x15, 0x5945d0, which
-// steps its fog by the scene's camera cuts. Demo 0x17's factor at end is a value set elsewhere
-// (0x1d86658); 0x595170's 23 stays.
-static void stage14(Out* o, int demo, float timer)
+// 0x5945d0, demo 0x15 (Maria's meeting, EvProgMariaMeeting 0x5928e0):
+// counts the scene's camera cuts (bit 0 of 0x1f7d3a4) and steps the fog by them, the count held at
+// 1 before frame 294 (0x73c764) and raised to 2 from it; the factor at end 0 (table 0x8e12a0).
+static int s_cut_count, s_cuts_seen;
+static void town_cuts(Out* o, float timer)
 {
+	int cuts = demo_cuts();
+	for (; s_cuts_seen < cuts; s_cuts_seen++) {
+		s_cut_count++;
+		if (timer >= 294.0f) {
+			if (s_cut_count < 2)
+				s_cut_count = 2;
+		} else if (s_cut_count > 1)
+			s_cut_count = 1;
+	}
+	fac_end(o, 0.0f);
+	switch (s_cut_count) {
+	case 0:
+	case 1: fog_end(o, 10000.0f); fog_start(o, 3000.0f); clip_far(o, 10000.0f); break;
+	case 2: fog_end(o, 15000.0f); fog_start(o, 3000.0f); clip_far(o, 15000.0f); break;
+	case 3: fog_end(o, 17000.0f); fog_start(o, 1000.0f); clip_far(o, 17000.0f); break;
+	default: fog_end(o, 12000.0f); fog_start(o, 2000.0f); clip_far(o, 17000.0f); break;   // 13000 - 1000
+	}
+}
+
+// 0x5954b0. t: the time since Maria joined for 0x595170's fade: 300 with flag 162 or past 300 s,
+// the time itself once flag 152 is set, else 0 (0 too before she joins). Outside scenes, on the
+// stairs north of the park (James at x 21000..25000, z 40000..45500, flag 150 not set) the fog
+// opens as he climbs (0x73c78c..0x73c794, end towards 6000, start towards 3500); elsewhere
+// 0x595170 unless at night (flag 251). Demo 0x17's factor at end is a value set elsewhere
+// (0x1d86658); 0x595170's 23 stays.
+static void stage14(Out* o, int demo, float timer, const StageFogIn* in)
+{
+	float t = 0.0f, met = prog_maria_met_time();
+	if (met > 0.0001f) {
+		float d = prog_game_time() - met;
+		if (ev_flag(162) || d > 300.0f)
+			t = 300.0f;
+		else if (ev_flag(152))
+			t = d;
+	}
+	if (demo != 0x15)
+		s_cut_count = 0, s_cuts_seen = 0;
+	const float* j = in->james;
 	switch (demo) {
+	case 0:
+		if (j[0] >= 21000.0f && j[0] < 25000.0f && !ev_flag(150)) {
+			if (j[2] >= 40000.0f && j[2] < 45500.0f) {
+				float k = (j[2] - 40000.0f) * (1.0f / 5500.0f);   // 0x73c788
+				fog_end(o, (6000.0f - 5525.0f) * k + 5525.0f);
+				fog_start(o, (3500.0f - 1675.0f) * k + 1675.0f);
+			}
+			return;
+		}
+		if (!ev_flag(251))
+			town_base(o, t);
+		return;
+	case 0x15:
+		if (in->cam[0] <= 12000.0f && j[0] <= 12000.0f)        // 0x721cdc
+			town_cuts(o, timer);
+		return;
 	case 0x16:   // 0x594750, table 0x8e12a0..0x8e12bc
 		fac_end(o, 0.0f);
 		clip_far(o, 17000.0f);
@@ -161,17 +295,17 @@ static void stage14(Out* o, int demo, float timer)
 		fog_start(o, 2000.0f);
 		return;
 	case 0x17:
-		town_base(o);
+		town_base(o, t);
 		fac_start(o, 255.0f);     // 0x8e129c
 		fog_end(o, 7000.0f);
 		fog_start(o, 2500.0f);
 		return;
 	case 0x18:
 	case 0x1c:
-		town_base(o);
+		town_base(o, t);
 		return;
 	case 0x1b:
-		town_base(o);
+		town_base(o, t);
 		clip_far(o, 10000.0f);
 		if (timer >= 64.0f) {     // 0x69f374
 			fac_end(o, 80.0f);
@@ -192,6 +326,49 @@ static void stage14(Out* o, int demo, float timer)
 			set(o, &o->e->clear_rgb[i], 125.0f);
 		}
 		return;
+	}
+}
+
+// ---------------------------------------------------------------- stage 12
+
+// 0x596890 (not a function in Ghidra): in map 0x9000a the near plane at 50 (0x596ab4); its other
+// branches are lights only.
+static void stage12(Out* o)
+{
+	if (o->e->map_id == 0x9000a)
+		clip_near(o, 50.0f);
+}
+
+// ---------------------------------------------------------------- stage 16, the town's east side
+
+// 0x5914a0 (not a function in Ghidra): the town's fog (0x8dd538..0x8dd544, the far clip left as it
+// is), and its colour from grey 125 towards 89.6 / 76.8 / 64 (0x8dd598..0x8dd5a0) over the 300 s
+// after Maria joined (0x1f7d9dc): at once with flag 162, by the time in stage state 8 and up, not at
+// all otherwise. The particle colour is fixed (0x8dd588..0x8dd594). Nothing at night (flag 251).
+// The light direction and colour it fades with the same part are not ported.
+static void stage16(Out* o, const StageFogIn* in)
+{
+	if (ev_flag(251))
+		return;
+	float t = 0.0f, met = prog_maria_met_time();
+	if (met > 0.0001f) {                                   // 0x6bc09c
+		float d = prog_game_time() - met;
+		if (ev_flag(162) || d > 300.0f)
+			t = 300.0f;
+		else if (stage_state(in) >= 8)
+			t = d;
+	}
+	fog_end(o, 5525.0f);
+	fog_start(o, 1675.0f);
+	fac_end(o, 23.0f);
+	fac_start(o, 240.0f);
+	float f = t * (1.0f / 300.0f);
+	fog_set_color(133, 117, 101, 154);
+	static const float to[3] = { 89.6f, 76.8f, 64.0f };
+	for (int i = 0; i < 3; i++) {
+		float c = (float)(int)((to[i] - 125.0f) * f + 125.0f);   // 0x56e3b0 truncates
+		set(o, &o->e->fog_rgb[i], c);
+		set(o, &o->e->clear_rgb[i], c);
 	}
 }
 
@@ -252,6 +429,18 @@ static void stage38(Out* o, int demo, float timer)
 	}
 }
 
+// ---------------------------------------------------------------- stage 51
+
+// 0x5750a0, the stage's SpecDraw: in demo 0x60 past frame 1220 (0x7098b0) the near plane at 10
+// (0x8c9824); after that, a near plane still at 10 goes back to 100.
+static void stage51(Out* o, int demo, float timer)
+{
+	if (demo == 0x60 && timer > 1220.0f)
+		clip_near(o, 10.0f);
+	else if (o->e->clip_near == 10.0f)
+		clip_near(o, 100.0f);
+}
+
 // ----------------------------------------------------------------
 
 void stagefog_record(const RoomEnv* rec)
@@ -260,10 +449,13 @@ void stagefog_record(const RoomEnv* rec)
 	s_have_rec = true;
 }
 
-bool stagefog_frame(RoomEnv* e, int stage, int demo, float timer, const float cam[3], bool flag251)
+bool stagefog_frame(RoomEnv* e, const StageFogIn* in)
 {
 	Out o = { e, false };
-	int d = demo < 0 ? 0 : demo;
+	int d = in->demo < 0 ? 0 : in->demo, stage = in->stage;
+	float timer = in->timer;
+	const float* cam = in->cam;
+	bool flag251 = ev_flag(251);
 	// A scene that ends leaves its values on the PC until the next write. Where the port does not
 	// have a stage's play branch, the record comes back instead (and the stages that do write in
 	// play overwrite it below).
@@ -282,18 +474,22 @@ bool stagefog_frame(RoomEnv* e, int stage, int demo, float timer, const float ca
 			fog_set_color(s_rec.fogp[0], s_rec.fogp[1], s_rec.fogp[2], s_rec.fogp[3]);
 	}
 	s_last_demo = d;
+	night_town(&o, in, d);           // the frame setup's, ahead of the stage's PreDraw
 	if (s_forest_req) {
 		s_forest_req = false;
 		forest_fog(&o, s_forest_dist, s_forest_add);
 	}
 	switch (stage) {
 	case 3: stage3(&o, d); break;
-	case 4: stage4(&o, d); break;
-	case 5: stage5(&o, d, timer, cam, flag251); break;
-	case 14: stage14(&o, d, timer); break;
+	case 4: stage4(&o, d, in); break;
+	case 5: stage5(&o, d, timer, cam, flag251, in); break;
+	case 12: stage12(&o); break;
+	case 16: stage16(&o, in); break;
+	case 14: stage14(&o, d, timer, in); break;
 	case 27: stage27(&o, d); break;
 	case 37: stage37(&o, d); break;
 	case 38: stage38(&o, d, timer); break;
+	case 51: stage51(&o, d, timer); break;
 	}
 	return o.changed;
 }

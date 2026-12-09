@@ -44,6 +44,9 @@ void demo_set_lighting(C3D_LightEnv* game_env, const float ambient[3], float bri
 // environment must be bound; uModelView / uBones are the skin shader's uniform locations.
 void demo_draw(const C3D_Mtx* view, int uModelView, int uBones);
 
+// Camera cuts read so far in the running scene (key 0x10, the bit 0 of DAT_01f7d3a4 that the town's
+// demo 0x15 fog counts, 0x5945d0).
+int demo_cuts(void);
 // Scene number of the running scene (DramaDemo_PlayInfo.demo_no, the PC's cutscene id), -1 when none.
 int demo_number(void);
 // gCutsceneTimer (0x1f7d3b8): the scene frame minus one, as the stage code and the Enhanced Edition

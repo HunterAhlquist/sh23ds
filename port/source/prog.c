@@ -636,6 +636,9 @@ void prog_score_examine(int item)
 }
 
 void prog_score_overheal(float part) { SCORE(0x1f7d9d4) += part; }
+float prog_game_time(void) { return s_time; }
+float prog_maria_met_time(void) { return SCORE(0x1f7d9dc); }
+void p_mark_maria_met(void) { SCORE(0x1f7d9dc) = s_time; }
 
 void prog_stat_move(float dist, bool running)
 {
