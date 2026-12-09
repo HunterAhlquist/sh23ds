@@ -1,3 +1,4 @@
+#include "stagefog.h"
 #include "prog_int.h"
 #include "radio.h"
 #include <stddef.h>
@@ -181,6 +182,16 @@ static int s04_first_save_well(Prog* p)
 // Angela talks: FUN_00448810() & 1 picks which reply the next talk gets (flag 37).
 static void angela_next_talk(void) { ev_flag_set(37, (svcGetSystemTick() >> 4) & 1); }
 
+// 0x5a0740 EvProgAngelaInGrave, step 0x16: while the scene plays, 0x5a0480(0, 0) every frame, the
+// forest's fog at its far end (fog 10000..17635, far clip 18000).
+static int angela_scene(Prog* p)
+{
+	int done = p_demo(p, DEMO_HAKABA);
+	if (!done)
+		stagefog_event_forest(0.0f, 0.0f);
+	return done;
+}
+
 // 0x5a0740 EvProgAngelaInGrave: movie hakaba.sfd and the graveyard demo, over BGM page 2
 // (forest/bgm_022.adx); page 3 afterwards.
 static int s04_angela_in_grave(Prog* p)
@@ -188,7 +199,7 @@ static int s04_angela_in_grave(Prog* p)
 	p_demo_number(3);                   // DAT_01f7d3c4 = 3 every frame: the stage's bgm_control page 4
 	PROG_BEGIN(p)
 		p_bgm_page(2);
-	PROG_STEP(p, 0x16, p_demo(p, DEMO_HAKABA))
+	PROG_STEP(p, 0x16, angela_scene(p))
 		p_bgm_page(3);
 		p_place(330.845f, 2473.03f, -1332.315f, -2.3561945f);
 		if ((svcGetSystemTick() >> 4) & 1)

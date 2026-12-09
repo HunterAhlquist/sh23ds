@@ -9,6 +9,8 @@
 static RoomEnv s_rec;            // the room record as loaded (fog, clip, colours)
 static bool s_have_rec;
 static int s_last_demo = -2;
+static bool s_forest_req;        // stagefog_event_forest this frame
+static float s_forest_dist, s_forest_add;
 
 // What a PreDraw function writes; the fields mirror the PC globals.
 typedef struct {
@@ -74,7 +76,8 @@ static void forest_fog(Out* o, float dist, float add)
 	clip_far(o, 7500.0f - (18000.0f - 7500.0f) * k + add);
 }
 
-// 0x5a05a0 (not a function in Ghidra; read from the disassembly): nothing in demos 3 and 4; the
+// 0x5a05a0 (not a function in Ghidra; read from the disassembly): nothing in demos 3 and 4 (the
+// graveyard scene's fog is EvProgAngelaInGrave's, stagefog_event_forest); the
 // Leave ending's road (demo 0x5a) has its own fog (0x8ea540..0x8ea560); otherwise 0x5a0480 at its
 // base. When 0x48c9d0 (the stage state test Ghidra calls RadioNoise) gives 2 the PC passes the
 // distance from a point (0x483840) instead of 10000; the port does not have that state.
@@ -90,6 +93,12 @@ static void stage4(Out* o, int demo)
 		return;
 	}
 	forest_fog(o, 10000.0f, 500.0f);
+}
+
+void stagefog_event_forest(float dist, float add)
+{
+	s_forest_req = true;
+	s_forest_dist = dist, s_forest_add = add;
 }
 
 // ---------------------------------------------------------------- stage 5
@@ -273,6 +282,10 @@ bool stagefog_frame(RoomEnv* e, int stage, int demo, float timer, const float ca
 			fog_set_color(s_rec.fogp[0], s_rec.fogp[1], s_rec.fogp[2], s_rec.fogp[3]);
 	}
 	s_last_demo = d;
+	if (s_forest_req) {
+		s_forest_req = false;
+		forest_fog(&o, s_forest_dist, s_forest_add);
+	}
 	switch (stage) {
 	case 3: stage3(&o, d); break;
 	case 4: stage4(&o, d); break;

@@ -309,7 +309,10 @@ Ordered by weight. Each line names where the work starts.
 ### 3. PC logic not ported or approximated
 
 - The stages' PreDraw functions (`stagefog.c`; Stage_Data +0x34, PS2 `gfw_func`): only their fog
-  and clip writes are ported, for stages 3, 4, 5, 14, 27, 37 and 38. Not ported: their light
+  and clip writes are ported, for stages 3, 4, 5, 14, 27, 37 and 38, and EvProgAngelaInGrave's
+  (0x5a0740, the graveyard scene). A scan of every call to 0x47cc10..0x47cc40 and every write to the
+  fog and clip globals finds, besides the record (0x47be40) and the unported writers listed below,
+  only 0x47cc50 (the town at night outside scenes: the fog start by the camera's height, not ported). Not ported: their light
   overrides (0x47b6c0, 0x47ad10, the ambient writes; stages 3, 4, 5, 7, 9, 14, 16, 34..36, 47..51),
   stage 16's fog (0x5914a0), the near-clip-only writes of stages 9, 12 and 51 (0x5996e0, 0x596830,
   0x5750a0), the screen effects some of them draw, the branches that test 0x48c9d0 (the stage state

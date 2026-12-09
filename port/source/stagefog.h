@@ -13,6 +13,12 @@
 // After the room record is loaded: the values a stage falls back to when a scene ends.
 void stagefog_record(const RoomEnv* rec);
 
+// EvProgAngelaInGrave (0x5a0740) calls the forest's fog function 0x5a0480(dist, add) every frame its
+// scene plays (dist 0: the far view of the graves); the next stagefog_frame applies it, ahead of the
+// stage's PreDraw as the event runs ahead of the draw on the PC. The only event program that sets
+// the fog (a scan of every call to 0x47cc10..0x47cc40 and 0x5a0480).
+void stagefog_event_forest(float dist, float add);
+
 // Once per frame before the projection is built. stage: the PC stage number; demo: the running
 // scene's number (demo_number(), -1 when none); timer: the scene frame (gCutsceneTimer); cam: the
 // camera position (0x51f950); flag251: game flag 251. Writes the PC globals' counterparts in e and
