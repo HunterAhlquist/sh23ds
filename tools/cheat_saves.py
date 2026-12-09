@@ -26,6 +26,7 @@ POINTS = [
     ('c02', 'Wood Side Gate', 'The town east done, at the apartments\' gate.'),
     ('c03a', 'Wood Side Apartments', 'Before the fire escape to Blue Creek.'),
     ('c04', 'Town West', 'After the stairwell, on the streets west of the apartments.'),
+    ('c05p', 'Pete\'s Bowl-O-Rama', 'At the bowling alley\'s door, before the pizza scene.'),
     ('c05', 'Brookhaven Hospital', 'At the hospital\'s front door.'),
     ('c06', 'Otherworld Hospital', 'After the roof, as the hospital changes.'),
     ('c07', 'Town Again', 'Out of the hospital, back on the streets.'),

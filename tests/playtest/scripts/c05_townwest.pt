@@ -25,6 +25,10 @@ pt expect stage 15
 pt ev 0
 pt idle
 pt expect flag 159 1
+pt goto bw01 19000 0 13750 -48
+pt wait 2
+pt expect flag 548 0
+pt save c05p
 pt ev 2
 pt expect flag 162 1
 pt ev 9

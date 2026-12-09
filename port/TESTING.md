@@ -70,7 +70,8 @@ Each chapter loads the save the previous one made (`pt save` / `pt load`, kept o
 (an APFS clone, `cp -c -R`, costs no space) and the saves its scripts load. The logs and
 `walk_summary.txt` are shared by every slot, so a run on another slot overwrites them.
 
-The Cheats tab's story points (`UI.md` "Cheats") are the chain's saves `c01`..`c10`. After a change to
+The Cheats tab's story points (`UI.md` "Cheats") are the chain's saves `c01`..`c10` and `c05p`
+(the bowling alley's door, made partway through `c05_townwest`). After a change to
 the save layout (`main.c` `SaveFile`) or to the chain's scripts, run the chain with `SLOT=chain`
 (`.lr3ds/savechain` as the SD card) and then `tools/cheat_saves.py`, which writes
 `port/source/cheatsaves.c` from them; the game refuses story points of another save size.
