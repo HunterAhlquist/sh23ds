@@ -48,7 +48,8 @@ PC's 512 px, mipmaps), `area.idx`; `chr/<folder>/<model>.s3c` + `.s3a` + `tex/`;
   primary tile follows James, and the area-wide `<area>GB.cam` roads load first, as on the PC.
 - Lighting as on the PC (`envlight.c`, `tools/sh2conv/LIGHTING.md`): the per-room DrawEnvData record,
   three directional lights per vertex, the material modes, the fog curve, clip planes, clear colour,
-  James' flashlight as a fragment spotlight, brightness 1..7.
+  James' flashlight as a fragment spotlight. The Brightness Level is the PC's gamma ramp (0x47cb30,
+  0x47ca50): the finished top screen times k / 128, level 3 unchanged (`main.c` draw_brightness).
 - The stages' PreDraw fog and clip (`stagefog.c`): the scenes that see further or closer than the
   room record (the hotel from the boat, demo 0x4d, at 20000 then 35000; the Leave ending's road; the
   Maria ending's deck; Eddie's fight; the hospital passage), set every frame before the projection.
@@ -461,6 +462,9 @@ Ordered by weight. Each line names where the work starts.
   boat mask (classes 22 and 23, 0x4e0640 / 0x4e02b0) is drawn just before the lake; the order of
   the PC's Effect2 list between the two is not traced. In the boat scenes (boat1, boat2) it follows
   the scene's own boat, character 0x10b.
+- The lights' gain of 1.2 over the PC's shader output (`main.c` bright_scale) is the port's, from
+  0.1.2, at every Brightness Level. Movies (`movie.c`) do not get the brightness pass, which the
+  PC's gamma ramp also covers.
 - Shadows only from the flashlight and only for characters: none from event lights or in cutscenes.
   Besides characters (16 a frame, sh2shd_add_char 0x5a5c70) the PC casts from up to four loaded maps'
   shadow models, the `.kg2` next to each map (0x512e40, sh2shd_add_map 0x5a4ed0, 0x5a8630), with

@@ -1715,13 +1715,12 @@ static u32 s_gdown;                 // this frame's game keys going down (contro
 // Enhanced Edition options kept in options.txt, all on by default as in the EE (combat.c, sh2cam.c, demo.c)
 static bool s_hold_stomp = true, s_swap_attack = true, s_ps2_camera = true, s_cutscene_fov = true;
 static int s_bright = 3;             // Brightness Level 0..7 (Advanced Options)
-// The PC's brightness is a gamma ramp with the slope k / 128 (0x47cb30); here it scales the light,
-// level 3 keeping the port's 1.2.
-static float bright_scale(void)
-{
-	static const u8 k[8] = { 0x4b, 0x5a, 0x6e, 0x80, 0x8c, 0x9b, 0xb4, 0xdc };
-	return 1.2f * k[s_bright & 7] / 128.0f;
-}
+// The PC's brightness levels (0x47cb30): the gamma ramp's slope k / 128 that 0x47ca50 gives
+// SetGammaRamp, every channel out = min(in * k / 128, 255); level 3 leaves the picture alone.
+static const u8 BRIGHT_RAMP[8] = { 0x4b, 0x5a, 0x6e, 0x80, 0x8c, 0x9b, 0xb4, 0xdc };
+// The lights' own gain: the port's 1.2 over the PC's shader output at every level (a stand-in from
+// 0.1.2, when characters came out too dark on the console); the level itself is draw_brightness's.
+static float bright_scale(void) { return 1.2f; }
 static RoomEnv s_env;
 
 // The room is lit, or the flashlight is on (events with the "needs light" bit want this).
@@ -2970,8 +2969,8 @@ static void draw_texture_test(const C3D_Mtx* ortho)
 	C3D_DrawArrays(GPU_TRIANGLES, 0, 6);
 }
 
-// Full-screen black overlay for door transitions.
-static void draw_fade(const C3D_Mtx* ortho, float alpha)
+// The full-screen quad of draw_fade and draw_brightness, made on first use.
+static bool fadequad_ready(void)
 {
 	typedef struct { float x, y, z, u, v; u8 c[4]; s8 n[4]; } V;
 	static const V quad[6] = {
@@ -2981,8 +2980,17 @@ static void draw_fade(const C3D_Mtx* ortho, float alpha)
 	};
 	if (!s_fadequad) {
 		s_fadequad = linearAlloc(sizeof quad);
-		memcpy(s_fadequad, quad, sizeof quad);
+		if (s_fadequad)
+			memcpy(s_fadequad, quad, sizeof quad);
 	}
+	return s_fadequad != NULL;
+}
+
+// Full-screen black overlay for door transitions.
+static void draw_fade(const C3D_Mtx* ortho, float alpha)
+{
+	if (!fadequad_ready())
+		return;
 	C3D_Mtx id;
 	Mtx_Identity(&id);
 	use_world_program();
@@ -3003,6 +3011,46 @@ static void draw_fade(const C3D_Mtx* ortho, float alpha)
 	BufInfo_Add(bi, s_fadequad, ROOM_VERTEX_SIZE, 4, 0x3210);
 	C3D_DrawArrays(GPU_TRIANGLES, 0, 6);
 	gpucost_px(GC_FULL, 400.0f * 240.0f, 6);
+}
+
+// The Brightness Level as the PC applies it: its gamma ramp (0x47ca50, SetGammaRamp) scales the
+// whole picture, the HUD and the text included, by k / 128 and clips at white. Here one quad over
+// the finished top screen multiplies it: dst * (1 + (k - 1)) above level 3, dst * k below.
+static void draw_brightness(const C3D_Mtx* ortho)
+{
+	int k = BRIGHT_RAMP[s_bright & 7];
+	if (k == 0x80 || !fadequad_ready())
+		return;
+	C3D_Mtx id;
+	Mtx_Identity(&id);
+	use_world_program();
+	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uProjection, ortho);
+	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uModelView, &id);
+	C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
+	C3D_AlphaTest(false, GPU_ALWAYS, 0);
+	u32 c;
+	if (k > 0x80) {
+		u32 v = (u32)((k - 0x80) * 255 / 0x80);
+		c = v | v << 8 | v << 16;
+		C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_DST_COLOR, GPU_ONE, GPU_ZERO, GPU_ONE);
+	} else {
+		u32 v = (u32)(k * 255 / 0x80);
+		c = v | v << 8 | v << 16;
+		C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ZERO, GPU_SRC_COLOR, GPU_ZERO, GPU_ONE);
+	}
+	C3D_TexEnv* env = C3D_GetTexEnv(0);
+	C3D_TexEnvInit(env);
+	C3D_TexEnvSrc(env, C3D_Both, GPU_CONSTANT, 0, 0);
+	C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
+	C3D_TexEnvColor(env, 0xff000000 | c);
+	C3D_TexEnvInit(C3D_GetTexEnv(1));
+	C3D_BufInfo* bi = C3D_GetBufInfo();
+	BufInfo_Init(bi);
+	BufInfo_Add(bi, s_fadequad, ROOM_VERTEX_SIZE, 4, 0x3210);
+	C3D_DrawArrays(GPU_TRIANGLES, 0, 6);
+	gpucost_px(GC_FULL, 400.0f * 240.0f, 6);
+	C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_SRC_ALPHA,
+	               GPU_ONE_MINUS_SRC_ALPHA);
 }
 
 // One group of one room's batches (the vertex buffer is bound per room: indices are room-local).
@@ -5572,6 +5620,7 @@ static u32 draw_top(const PictureTarget* t, const C3D_Mtx* proj, const C3D_Mtx* 
 		draw_test_name(dt);
 		savescreen_draw_top();       // a save point's files over the room
 		font_flush();
+		draw_brightness(ortho);      // last: the PC's gamma ramp covers the whole display
 		perf_part("r_ui", tr);
 	}
 	return calls;
