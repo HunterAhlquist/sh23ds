@@ -13,6 +13,7 @@
 #include "combat.h"
 #include "collide.h"
 #include "stagemdl.h"
+#include "npc.h"
 #include "sfx.h"
 #include <math.h>
 
@@ -30,7 +31,7 @@ static int ring_inner(void) { return p_flag(319) | p_flag(320) << 1; }
 // doors are open (table 0x8d41a4: 325 the south one, 326 the north one, as EvProgControlCube does);
 // the lift room (0x78) starts its timers again, or shows the lift at the bottom once it has gone down
 // (flag 605); the room behind the bars (0x89) has Maria there once she is found alive (327, until
-// 368; flag 328; the PC places character 0x106, which the port does not draw).
+// 368; flag 328; and character 0x106 behind the bars, room_npcs).
 static void labyrinth_room(int room)
 {
 	static const u8 table[16] = { 2, 1, 2, 0, 1, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 0 };
@@ -185,9 +186,88 @@ static void frame_sounds(int stage, int room, const float* me)
 
 // ---------------------------------------------------------------- room functions
 
+// The characters the room functions place (CharaWorkCreate 0x48fcc0, then the kind's motion setter;
+// npc.c). Each faces pi (the rotation (0, pi, 0) they pass, 0x40490fdb).
+static void room_npcs(int stage, int room)
+{
+	static const float pi = 3.1415927f;
+	switch (stage) {
+	case 4:
+		// 0x59fd30: Angela at the graves until the stage is left for good (512), before the mirror
+		// scene (36) by the grave she kneels at (0x8ea24c, motion 0xf3d), after it at 0x8ea26c (0xf3e)
+		if (!p_flag(512)) {
+			static const float a[3] = { 2430.61646f, 2636.63135f, -1708.84473f }, b[3] = { 781.121277f, 2505.67407f, -394.283203f };
+			if (p_flag(36))
+				npc_place(0x107, 0xf3e, b, pi);
+			else
+				npc_place(0x107, 0xf3d, a, pi);
+		}
+		break;
+	case 6:
+		// 0x59d120: Eddie in Wood Side's room 0x1e (motion 0x12c1, 0x8e6614) once 85 is set, until 88
+		if (room == 0x1e && !p_flag(88) && p_flag(85)) {
+			static const float e[3] = { 19376.4316f, 357.80011f, 101908.867f };
+			npc_place(0x108, 0x12c1, e, pi);
+		}
+		break;
+	case 14:
+		// 0x593d70: Laura (motion 0xb55, 0x8e1048) until 150, unless 510. Her doll (0x408, 0x8e1068,
+		// motion 0x282b) is not placed (port/STATUS.md).
+		if (!p_flag(510) && !p_flag(150)) {
+			static const float l[3] = { 21431.5254f, 639.424255f, 49436.8984f };
+			npc_place(0x104, 0xb55, l, pi);
+		}
+		break;
+	case 15:
+		// 0x591dd0: Eddie in room 0xb (motion 0x12c2, 0x8dd8f4) once 159 is set, until 251. The pizza
+		// (0x42e, 0x8dd934, motion 0x282d) is not placed (port/STATUS.md).
+		if (room == 0xb && p_flag(159) && !p_flag(251)) {
+			static const float e[3] = { 15148.0098f, 167.173523f, 17269.3691f };
+			npc_place(0x108, 0x12c2, e, pi);
+		}
+		break;
+	case 20:
+		// 0x58ef90: Maria lying in the day room S3's bed (0x8db2cc, motion 0xd49)
+		if (room == 0x41) {
+			static const float m[3] = { 99742.5625f, 203.282562f, 58623.1211f };
+			npc_place(0x106, 0xd49, m, pi);
+		}
+		break;
+	case 34:
+		// 0x582bd0: Maria behind the bars in room 0x89 (motion 0xd4b, 0x8d43a8), 327 until 368
+		if (room == 0x89 && p_flag(327) && !p_flag(368)) {
+			static const float m[3] = { 19558.5098f, 161.695007f, 21320.5f };
+			npc_place(0x106, 0xd4b, m, pi);
+		}
+		break;
+	case 37:
+		// 0x57f480: Eddie lying in room 0x90 after the fight (378; motion 0x12c3, 0x8cfd0c). His
+		// gun (0x42a, 0x8cfd2c) is not placed (port/STATUS.md).
+		if (room == 0x90 && p_flag(378)) {
+			static const float e[3] = { 140814.766f, 424.165009f, -100284.82f };
+			npc_place(0x108, 0x12c3, e, pi);
+		}
+		break;
+	case 48: case 50: case 51:
+		// 0x440350, 0x43f500, 0x574c80: Mary at the window (motion 0xffb, 0x7b4024) until 505
+		if (!p_flag(505)) {
+			static const float m[3] = { 56532.3242f, -15972.3398f, 57998.4766f };
+			npc_place(0x109, 0xffb, m, pi);
+		}
+		break;
+	case 49:
+		// 0x4410d0: Mary on the bed (motion 0xffc, 0x7b4c34) until 505
+		if (!p_flag(505)) {
+			static const float m[3] = { 59175.082f, -15822.8672f, 59013.1367f };
+			npc_place(0x109, 0xffc, m, pi);
+		}
+		break;
+	}
+}
+
 static void room_enter(int stage, int room)
 {
-	stagemdl_maria_bed(stage == 20 && room == 0x41);   // 0x58ef90 places her there (character 0x106)
+	room_npcs(stage, room);
 	s_armed = false;
 	if (s_after_load_sfx) {             // the PC's keep sounds belong to the room that started them
 		sfx_stop(s_after_load_sfx);
@@ -447,6 +527,13 @@ static void end_stairs_tick(const float* me, float dt)
 		p_set(504);
 	if (!p_flag(503))
 		s_fall_t[0] = s_fall_t[1] = s_fall_y[0] = s_fall_y[1] = 0.0f;
+}
+
+// A save loaded: the PC loads the stage again, so its stage and room functions run again
+void prog_stagefn_reload(void)
+{
+	s_room_stage = -1;
+	npc_clear();
 }
 
 void prog_stagefn_tick(int stage, float dt)

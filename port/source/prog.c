@@ -198,6 +198,7 @@ void prog_state_set(const void* buf)
 	s_last_hp = -1.0f;
 	s_running = false;
 	s_boat_time = s_boat_speed = 0.0f;   // a save older than version 7 has none (prog_boat_set)
+	prog_stagefn_reload();
 }
 
 void prog_boat_get(float out[2]) { out[0] = s_boat_time, out[1] = s_boat_speed; }

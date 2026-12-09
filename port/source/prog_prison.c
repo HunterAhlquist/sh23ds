@@ -1,3 +1,4 @@
+#include "npc.h"
 #include "prog_int.h"
 #include "i18n.h"
 #include <stdio.h>
@@ -447,6 +448,10 @@ static int s34_maria_is_alive(Prog* p)
 	PROG_BEGIN(p)
 	PROG_STEP(p, 0x17, p_demo(p, DEMO_MARIA_ALIVE))
 		p_place(20000.0f, 0.0f, 18600.0f, 3.1415927f);
+		{   // step 0xd: Maria behind the bars, motion 0xd4a (once) at 0x8d4184 facing pi
+			static const float at[3] = { 19985.1699f, 236.209991f, 20228.7012f };
+			npc_place(0x106, 0xd4a, at, 3.1415927f);
+		}
 		p_lock(p, false);
 	PROG_END(p)
 }
@@ -493,6 +498,10 @@ static int s35_angela_attack_papa(Prog* p)
 	PROG_BEGIN(p)
 	PROG_STEP(p, 0x16, p_demo(p, DEMO_PAPA_ATTACK))
 		p_place(20071.975f, 0.0f, 59529.0f, 0.579536f);
+		{   // step 0xd: Angela stays, motion 0xf3f at 0x8d3028 facing pi (0x8d30a8)
+			static const float at[3] = { 20925.5352f, 425.188263f, 60553.9375f };
+			npc_place(0x107, 0xf3f, at, 3.1415927f);
+		}
 		p_lock(p, false);
 	PROG_END(p)
 }
@@ -503,6 +512,7 @@ static int s35_after_papa(Prog* p)
 	PROG_BEGIN(p)
 	PROG_STEP(p, 0x16, p_demo(p, DEMO_ANGELA_ATTACK))
 		p_place(20007.475f, 0.0f, 60215.0f, -1.9300585f);
+		npc_delete(0x107);              // step 0xd: 0x4917b0(0x107), she has gone
 		p_lock(p, false);
 	PROG_END(p)
 }
@@ -659,7 +669,8 @@ static const ProgFn s_stage36[10] = {
 
 // ================================================================ stage 37 Stg_eddie_boss (0x8cfa5c)
 
-// 0x57ef10 .. 0x57f2c0 EvProgEddieMurderer1st..4th: the fight with Eddie's scenes.
+// 0x57ef10, 0x57f060, 0x57f150, 0x57f2c0: the fight with Eddie's scenes, in the stage's program
+// table's order (0x8cfa60). Ghidra calls the last one EvProgEddieMurderer1st.
 static int s37_eddie_1(Prog* p)
 {
 	PROG_BEGIN(p)
@@ -691,6 +702,10 @@ static int s37_eddie_4(Prog* p)
 	PROG_BEGIN(p)
 	PROG_STEP(p, 0x16, p_demo(p, DEMO_EDDIE_BOSS_4))
 		p_place(140215.55f, 0.0f, -100404.25f, 0.9993049f);
+		{   // 0x57f2c0 step 0xd: Eddie lying, motion 0x12c3 at 0x8cfd0c facing pi (his gun, 0x42a, not placed)
+			static const float at[3] = { 140814.766f, 424.165009f, -100284.82f };
+			npc_place(0x108, 0x12c3, at, 3.1415927f);
+		}
 		p_set(626);                     // FLAGW_608 |= 0x40000
 		p_lock(p, false);
 	PROG_END(p)

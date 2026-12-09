@@ -1,3 +1,4 @@
+#include "npc.h"
 #include "prog_int.h"
 #include "i18n.h"
 #include <stdio.h>
@@ -19,6 +20,14 @@ static int s15_eddie_and_laura(Prog* p)
 	PROG_END(p)
 }
 
+// After both pizza scenes Eddie sits on at 0x8dd8f4 (motion 0x12c2, facing pi; 0x591a40 and 0x591c10
+// step 0xd). The pizza box and the other props (0x42e, 0x431, 0x42f) are not placed (port/STATUS.md).
+static void eddie_at_pizza(void)
+{
+	static const float at[3] = { 15148.0098f, 167.173523f, 17269.3691f };
+	npc_place(0x108, 0x12c2, at, 3.1415927f);
+}
+
 // 0x591a40 EvProgEddieEatPizza
 static int s15_eddie_pizza(Prog* p)
 {
@@ -26,6 +35,7 @@ static int s15_eddie_pizza(Prog* p)
 		p_set(548);                     // FLAGW_544 |= 0x10
 	PROG_STEP(p, 0x16, p_demo(p, DEMO_EDDIE_PIZZA))
 		p_place(15918.216f, 0.0f, 16339.526f, 2.4103518f);
+		eddie_at_pizza();
 		p_lock(p, false);
 	PROG_END(p)
 }
@@ -36,6 +46,7 @@ static int s15_eddie_pizza_after(Prog* p)
 	PROG_BEGIN(p)
 	PROG_STEP(p, 0x16, p_demo(p, DEMO_EDDIE_PIZZA_AFTER))
 		p_place(15700.0f, 0.0f, 16650.0f, -0.4526857f);
+		eddie_at_pizza();
 		p_lock(p, false);
 	PROG_END(p)
 }

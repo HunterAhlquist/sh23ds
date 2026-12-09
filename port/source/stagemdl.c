@@ -1,4 +1,5 @@
 #include "stagemdl.h"
+#include "npc.h"
 #include "shadow.h"
 #include "chr.h"
 #include "chrlight.h"
@@ -62,26 +63,6 @@ static int s_stage = -1;
 static u32 s_frame;
 static float s_play = -1.0f;      // seconds into the music box's tune, < 0 when it is not playing
 
-// Maria lying in the day room S3 (stage 20, 0x58ef90): the PC places character 0x106 (hhh Maria) at
-// 0x8db2cc facing pi with motion 0xd49 (72 frames, looping), pack/chr/mar/hhh_mar_s3.s3a (motion.py).
-static struct {
-	bool on, loaded, failed;
-	Character chr;
-	Anim anim;
-	float t;
-} s_bed;
-
-static void bed_free(void)
-{
-	if (s_bed.loaded) {
-		chr_free(&s_bed.chr);
-		anim_free(&s_bed.anim);
-	}
-	s_bed.loaded = s_bed.failed = false;
-}
-
-void stagemdl_maria_bed(bool on) { s_bed.on = on; }
-
 // Bones the stage code moves (the labyrinth lift's gates, 0x5831aa; the endings' falling stairs,
 // 0x440470): added to the bone's place.
 static struct { int kind, bone; float d[3]; } s_bone[12];
@@ -104,7 +85,6 @@ static void free_models(void)
 		}
 	memset(s_models, 0, sizeof s_models);
 	s_nmodels = 0;
-	bed_free();
 }
 
 static Line* s_all;
@@ -365,41 +345,6 @@ static void pose(Character* c, int kind, float t)
 	}
 }
 
-static void bed_draw(const C3D_Mtx* view, int uModelView, int uBones)
-{
-	if (!s_bed.on || ev_stage() != 20 || s_bed.failed)
-		return;
-	if (!s_bed.loaded) {
-		char err[64];
-		if (!chr_load(&s_bed.chr, PACK_DIR "/chr/mar", "hhh_mar", err, sizeof err)) {
-			s_bed.failed = true;
-			return;
-		}
-		if (!anim_load(&s_bed.anim, PACK_DIR "/chr/mar/hhh_mar_s3.s3a")) {
-			chr_free(&s_bed.chr);
-			s_bed.failed = true;
-			return;
-		}
-		s_bed.loaded = true;
-		s_bed.t = 0.0f;
-		if (playtest_active())
-			playtest_log("S3: Maria in the bed (%lu frames)", (unsigned long)s_bed.anim.frames);
-	}
-	static const float pos[3] = { 99742.5625f, 203.282562f, 58623.1211f };   // 0x8db2cc
-	if (!stereo_eye())               // once a frame, not once an eye (stereo.h)
-		s_bed.t += 1.0f / 30.0f;
-	float frame = fmodf(s_bed.t * 30.0f, (float)(s_bed.anim.frames ? s_bed.anim.frames : 1));
-	C3D_Mtx model, mv;
-	Mtx_Identity(&model);
-	Mtx_Translate(&model, pos[0], pos[1], pos[2], true);
-	Mtx_RotateY(&model, 3.1415927f, true);
-	Mtx_Multiply(&mv, view, &model);
-	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, uModelView, &mv);
-	chr_pose_loop(&s_bed.chr, &s_bed.anim, frame, 0, (int)s_bed.anim.frames - 1);
-	chrlight_at(pos, false);
-	chr_draw(&s_bed.chr, uBones);
-}
-
 // The PC sets placed models up as "stay objects" (0x537cf0 picks the handler by kind): the 0x3xx and
 // 0x5xx kinds (0x555120), the 0x4xx ones but for 0x421 and the mirrored copies 0x443, 0x444 and 0x460
 // (0x53b780), and the items, 0x7xx (0x554840), go through 0x554710, which multiplies every bone's bind
@@ -468,7 +413,7 @@ void stagemdl_draw(const C3D_Mtx* view, int uModelView, int uBones)
 	bool second = stereo_eye() != 0;
 	if (!second)
 		stagemdl_update(ev_stage());
-	bed_draw(view, uModelView, uBones);
+	npc_draw(view, uModelView, uBones);   // the characters placed in play (npc.c)
 	if (!s_nplaces)
 		return;
 	if (!second)

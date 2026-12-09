@@ -1,4 +1,5 @@
 #include "stagefog.h"
+#include "npc.h"
 #include "prog_int.h"
 #include "radio.h"
 #include <stddef.h>
@@ -182,6 +183,14 @@ static int s04_first_save_well(Prog* p)
 // Angela talks: FUN_00448810() & 1 picks which reply the next talk gets (flag 37).
 static void angela_next_talk(void) { ev_flag_set(37, (svcGetSystemTick() >> 4) & 1); }
 
+// After the graveyard scenes Angela stays by the grave, motion 0xf3e at 0x8ea26c facing pi (0x5a0740,
+// 0x59f670 and 0x59f790: 0x5407c0, then 0x539310)
+static void angela_at_grave(void)
+{
+	static const float at[3] = { 781.121277f, 2505.67407f, -394.283203f };
+	npc_place(0x107, 0xf3e, at, 3.1415927f);
+}
+
 // 0x5a0740 EvProgAngelaInGrave, step 0x16: while the scene plays, 0x5a0480(0, 0) every frame, the
 // forest's fog at its far end (fog 10000..17635, far clip 18000).
 static int angela_scene(Prog* p)
@@ -202,6 +211,7 @@ static int s04_angela_in_grave(Prog* p)
 	PROG_STEP(p, 0x16, angela_scene(p))
 		p_bgm_page(3);
 		p_place(330.845f, 2473.03f, -1332.315f, -2.3561945f);
+		angela_at_grave();
 		if ((svcGetSystemTick() >> 4) & 1)
 			p_set(37);
 		p_lock(p, false);
@@ -214,6 +224,7 @@ static int s04_grave_sure_quiet(Prog* p)
 	PROG_BEGIN(p)
 	PROG_STEP(p, 0x16, p_demo(p, DEMO_ANGELA_GRAVE_2))
 		p_place(-179.005f, 2487.65f, -1286.69f, -1.3210f);
+		angela_at_grave();
 		angela_next_talk();
 		p_lock(p, false);
 	PROG_END(p)
@@ -224,6 +235,7 @@ static int s04_grave_looking_for(Prog* p)
 	PROG_BEGIN(p)
 	PROG_STEP(p, 0x16, p_demo(p, DEMO_ANGELA_GRAVE_3))
 		p_place(-493.0f, 2510.19f, -1093.55f, -1.7277f);
+		angela_at_grave();
 		angela_next_talk();
 		p_lock(p, false);
 	PROG_END(p)

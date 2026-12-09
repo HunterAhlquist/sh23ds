@@ -1,3 +1,4 @@
+#include "npc.h"
 #include "prog_int.h"
 #include "i18n.h"
 #include "bgm.h"
@@ -1061,6 +1062,10 @@ static int s47_angela_in_fire(Prog* p)
 {
 	PROG_BEGIN(p)
 	PROG_STEP(p, 0x16, p_demo(p, DEMO_ANGELA_FIRE))
+		{   // step 0xd: Angela goes on up the stairs, motion 0xf41 (once) at 0x8c9b80 facing pi
+			static const float at[3] = { -100233.477f, -2562.90601f, -75598.5781f };
+			npc_place(0x107, 0xf41, at, 3.1415927f);
+		}
 		p_lock(p, false);
 	PROG_END(p)
 }
@@ -1082,6 +1087,7 @@ static int end_before_battle(Prog* p)
 	PROG_BEGIN(p)
 		p_set(531);                     // FLAGW_512 |= 0x80000
 	PROG_STEP(p, 0x16, p_demo(p, DEMO_MARY_BEFORE_BATTLE))
+		npc_delete(0x109);              // step 0xd: 0x4917b0(0x109), Mary becomes the boss
 		p_lock(p, false);
 	PROG_END(p)
 }
