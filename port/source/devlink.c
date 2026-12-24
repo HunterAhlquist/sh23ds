@@ -29,6 +29,7 @@
 #include <errno.h>
 #include <malloc.h>
 #include <netinet/in.h>
+#include <fcntl.h>
 #include <poll.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -410,30 +411,39 @@ static void rescue_thread(void* arg)
 
 // ---------------------------------------------------------------- the connection
 
-typedef struct { int fd; u32 at, n; char in[4096]; } Conn;
+typedef struct { int fd, listener; bool known; u32 at, n; char in[4096]; } Conn;
 static Conn C;
 
-static bool wait_fd(int fd, short events, u32 ms)
+// Waits for the client. A console does not always hear that one has gone (a killed console.py left it
+// deaf for minutes), so a silent client is dropped once another waits at the door.
+static bool wait_fd(short events)
 {
 	u32 t = now_ms();
 	while (!D.stop && !D.leave) {
-		struct pollfd p = { fd, events, 0 };
-		int r = poll(&p, 1, 250);
-		if (r < 0)
+		struct pollfd p[2] = { { C.fd, events, 0 }, { C.listener, POLLIN, 0 } };
+		if (poll(p, 2, 250) < 0)
 			return false;
-		if (r > 0)
-			return (p.revents & events) != 0;
-		if (now_ms() - t >= ms)
+		if (p[0].revents)
+			return (p[0].revents & events) != 0;
+		u32 silent = now_ms() - t;
+		if (silent >= (C.known ? IDLE_MS : 5000) || (p[1].revents && silent >= (C.known ? 5000 : 1000)))
 			return false;
+		if (p[1].revents)
+			svcSleepThread(50 * 1000 * 1000LL);
 	}
 	return false;
 }
 
+static bool would_block(int r) { return r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK); }
+
 static bool fill(void)
 {
-	if (!wait_fd(C.fd, POLLIN, IDLE_MS))
-		return false;
-	int r = recv(C.fd, C.in, sizeof C.in, 0);
+	int r;
+	do {
+		if (!wait_fd(POLLIN))
+			return false;
+		r = recv(C.fd, C.in, sizeof C.in, 0);
+	} while (would_block(r));
 	if (r <= 0)
 		return false;
 	C.at = 0;
@@ -469,9 +479,11 @@ static bool read_bytes(u8* out, u32 n)
 			n -= k;
 			continue;
 		}
-		if (!wait_fd(C.fd, POLLIN, IDLE_MS))
+		if (!wait_fd(POLLIN))
 			return false;
 		int r = recv(C.fd, out, n, 0);
+		if (would_block(r))
+			continue;
 		if (r <= 0)
 			return false;
 		out += r;
@@ -484,9 +496,11 @@ static bool send_bytes(const void* data, u32 n)
 {
 	const u8* p = data;
 	while (n) {
-		if (!wait_fd(C.fd, POLLOUT, IDLE_MS))
+		if (!wait_fd(POLLOUT))
 			return false;
 		int r = send(C.fd, p, n > 0x8000 ? 0x8000 : n, 0);
+		if (would_block(r))
+			continue;
 		if (r <= 0)
 			return false;
 		p += r;
@@ -925,6 +939,7 @@ static void serve(void)
 		sayf("err wrong key");
 		return;
 	}
+	C.known = true;
 	if (!sayf("ok %s", D.role))
 		return;
 	while (!D.stop && !D.leave && read_line(line, sizeof line))
@@ -1004,6 +1019,9 @@ static void server_thread(void* arg)
 				C.fd = accept(fd, NULL, NULL);
 				if (C.fd < 0)
 					break;
+				C.listener = fd;
+				C.known = false;
+				fcntl(C.fd, F_SETFL, fcntl(C.fd, F_GETFL, 0) | O_NONBLOCK);
 				serve();
 				if (C.fd >= 0)
 					close(C.fd);

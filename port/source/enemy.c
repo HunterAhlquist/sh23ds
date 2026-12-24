@@ -3943,7 +3943,7 @@ static int oni_sense(const Enemy* e, const EnPlayer* p)
 	if (p->busy) return 1;              // 0x4a5fc0: James is busy
 	if (e->type == 2) {
 		const Enemy* o = oni_partner(e);
-		if (o && (o->mlv == ONI_THRUST || o->mlv == ONI_SWINGS)) return 1;
+		if (o && (o->mlv == ONI_THRUST || o->mlv == ONI_SWINGS || (o->mlv == ONI_CORNER && o->slv == 4))) return 1;
 	}
 	// 4, the run of swings: the hotel pair with James within 1100, the partner further than that
 	// from it, and itself inside x -22100..-17900, z 19500..24500 (whichever way it faces)
@@ -4135,21 +4135,26 @@ static void oni_flank(Enemy* e, const EnPlayer* p, float dt)
 
 // Guarding a corner: the corner James is in (x -17200 or -22800, z 25200 or 18800), and of its two
 // walls the one on the other side from the partner; it walks to the spot 1000 out along that wall
-// and waits there facing him, and thrusts once he is within 1250 (normal and up). Back to the chase
-// when he is out of the corners and more than 1250 away.
+// and waits there facing him, and thrusts once he is within 1250 (normal and up) and not busy with
+// the last blow (0x4bd780, 0x4a5fc0), whatever the partner does; the thrust is part of this state
+// (sub 4), so it goes on guarding after it. Back to the chase when he is out of the corners and more
+// than 1250 away.
 static void oni_corner(Enemy* e, const EnPlayer* p, float dt)
 {
 	Enemy* o = oni_partner(e);
-	if (!oni_cornered(p) && e->p_dist > 1250.0f) { go_raw(e, ONI_CHASE); return; }
-	bool partner_busy = o && (o->mlv == ONI_THRUST || o->mlv == ONI_SWINGS);
-	if (e->p_dist < 1250.0f && s_diff > 1 && !partner_busy) {
+	if (e->slv == 4) {
+		oni_attack_hit(e, p);
+		face(e, p->x, p->z, oni_turn(), dt);
+		if (!e->anim_end) return;
+		e->attacking = false;
+		e->slv = 0;
+	}
+	if (e->p_dist < 1250.0f && s_diff > 1 && !p->busy) {
 		oni_start_thrust(e);
-		go_raw(e, ONI_THRUST);
-		e->slv = 1;
+		e->slv = 4;
 		return;
 	}
-	oni_attack_or(e, o, oni_sense(e, p));
-	if (e->mlv != ONI_CORNER) return;
+	if (!oni_cornered(p) && e->p_dist > 1250.0f) { go_raw(e, ONI_CHASE); return; }
 	bool hz = p->z >= 22000.0f, hx = p->x >= -20000.0f;
 	float cx = hx ? -17200.0f : -22800.0f, cz = hz ? 25200.0f : 18800.0f;
 	int k = hx ? 3 - hz : hz;
