@@ -102,9 +102,17 @@ counts with the D-Pad (0x52e110).
 ## Directional Style
 
 Directional Style is the PC's 2D type (0x547bf0, 0x546760, 0x548bf0): the direction is taken from the
-camera James saw when the stick was pushed and held across camera cuts until the stick turns more
-than 30 degrees or is let go, he turns towards it at 20 x 0.3235 of the gap a second, and he walks
-or runs along the way he faces as fast as the stick is tilted. The camera behaves as the PC's does
+camera James saw when the stick was pushed and held across camera cuts, he turns towards it at
+20 x 0.3235 of the gap a second, and he walks or runs along the way he faces as fast as the stick is
+tilted. How the held camera is let go is the Controls tab's **Camera Cuts** row (`cuthold` in
+`options.txt`). **PC** is the PC's rule: the new camera once the stick turns 30 degrees or is let go,
+which turned James round half way when the player turned the stick to the new screen's way of going
+on. **Keep Heading**, the default, is the port's own (3DS-only, `move.c`): turning the stick towards
+the new camera's way of James' heading keeps him on that heading, and the new camera takes over when
+the stick gets there; turning it the other way steers him against the held camera. After a cut close
+to a reversal either way round counts, and the held camera outlasts a let-go stick by 0.25 s, so a
+flick across the middle or from one D-Pad key to the opposite one keeps him going the same way. The
+row is dimmed with Rotational Style and with the Behind camera, which does not cut. The camera behaves as the PC's does
 for that type. (The port's earlier camera-relative mode is gone: it turned at a fixed 7 rad/s to the
 current camera's direction and spun James round at camera cuts, which Directional Style is built
 to avoid, so it added nothing.)

@@ -340,7 +340,10 @@ Ordered by weight. Each line names where the work starts.
   (0x535a90); the swing lunges (0x558830 per-frame speeds) and the combo window (0x544ac0);
   0x1fba908/0x1fba904 bit 0x40 freeing the gait mid-attack (the port keeps it for the whole attack);
   the lock-run animation speed (0x538e00 0x200); the 2D type's turn toward the last stick direction
-  after release (0x546760 runs every frame); the auto-ready distance uses the feet (the PC uses James'
+  after release (0x546760 runs every frame); the 2D type's Camera Cuts option defaults to the port's own
+  Keep Heading (0x547bf0 takes the new camera once the stick turns 30 degrees or is let go, the
+  option's "PC" value; Keep Heading keeps the heading while the stick turns towards the new camera's
+  way of it, and holds the old camera 0.25 s after release: `move.c`); the auto-ready distance uses the feet (the PC uses James'
   0xa0); the back-off turn reversal option (0x1dbec01). The camera's slots hold enemies only (no Maria or items) and drop dying ones at once (dead_timer 1.5 s);
   every live enemy counts as active (status bit 0x400); the look line (0x527850) is `col_clamp_ray`
   at chest height. The behind camera's rates and distances are the port's own.

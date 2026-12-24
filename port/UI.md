@@ -135,8 +135,8 @@ The PC's settings in five tabs (`optmenu.c`): Controls, Game, Display, Sound and
 order, L and R or a tap on a tab to switch. Every setting sits one step from the tab; only
 Brightness Level (the PC's screen) and Buttons (`controls.c`) open a screen of their own. Most
 played first: Camera and Control Type head Controls. A row another setting overrides is dim but can
-still be changed (Control Type, Camera Speed and View Control with the Behind camera; Shadows on Low
-quality). Rows show `< value >`, the PC's fifteen blocks for the volumes, or a small arrow for a
+still be changed (Control Type, Camera Speed and View Control with the Behind camera; Camera Cuts
+with the Behind camera or Rotational Style; Shadows on Low quality). Rows show `< value >`, the PC's fifteen blocks for the volumes, or a small arrow for a
 row that opens a screen. The tab and row last chosen are kept while the game runs.
 
 One table in `optmenu.c` (`SETTINGS`) holds each setting: tab, field, values, what it does, what
