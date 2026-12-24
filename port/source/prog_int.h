@@ -44,6 +44,7 @@ void prog_stagefn_reload(void);                 // a save was loaded: the stage 
 void prog_stagefn_tick(int stage, float dt);      // prog_stagefn.c: the stages' room and per-frame code
 void prog_stagefn_scene_tick(int stage, float dt);   // its map part switches and sounds, during a scene
 // prog_stagesnd.c: the rooms' own sounds (Stage_Data +0x3c and what +0x20 plays now and then)
+void prog_maria_standby(void);            // 0x592830 (prog_town.c): Maria waits in the park
 void prog_stagesnd_enter(int stage, int room);
 void prog_stagesnd_tick(int stage, int room, const float* me, float yaw, float dt);
 void prog_stagesnd_scene(int stage, float dt);  // the sounds some programs play over their scenes

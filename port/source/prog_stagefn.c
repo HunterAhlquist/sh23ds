@@ -216,6 +216,29 @@ static void labyrinth_room(int room)
 	}
 }
 
+// Room 0x89 after EvProgMariaIsAlive (0x582750): Maria's motion there (0xd4a) plays once, with eight
+// steps heard at the frames of 0x540b10 (0x4a57 at 0.5; the PC's list ends after them and its next
+// read is past it). When it is over 0x583960 puts her at 0x8d43e8 with 0xd4b and sets 328.
+static int s_cell_step;
+
+static void cell_maria_tick(void)
+{
+	static const s8 at[8] = { 0x24, 0x2a, 0x2e, 0x32, 0x37, 0x3c, 0x41, 0x46 };
+	static const float where[3] = { 19985.1699f, 236.209991f, 20228.7012f };   // 0x8d4184
+	static const float m[3] = { 19558.5098f, 161.695007f, 21320.5f };          // 0x8d43e8
+	int f = npc_frame(0x106, 0xd4a);
+	if (f < 0)
+		s_cell_step = 0;
+	else if (s_cell_step < 8 && f >= at[s_cell_step]) {
+		sfx_play_at(0x4a57, 0.5f, where);
+		s_cell_step++;
+	}
+	if (p_flag(327) && !p_flag(328) && npc_ended(0x106)) {
+		npc_place(0x106, 0xd4b, m, 3.1415927f);
+		p_set(328);                     // FLAGW_320 |= 0x100
+	}
+}
+
 // 0x583960 case 0x87: the cube room's collision. The doors the rings leave shut get a wall
 // (0x5228e0 with 0x8d3a28, the south door, while 325 is clear, and 0x8d3ac8, the north one, while
 // 326 is), and of the cube's four arms only those the rings line up are open: the others get a
@@ -384,19 +407,29 @@ static void room_npcs(int stage, int room)
 		}
 		break;
 	case 14:
-		// 0x593d70: Laura (motion 0xb55, 0x8e1048) until 150, unless 510. Her doll (0x408, 0x8e1068,
-		// motion 0x282b) is not placed (port/STATUS.md).
+		// 0x593d70: Laura (motion 0xb55, 0x8e1048) until 150, unless 510, with the letter she reads
+		// (0x408, 0x8e1068, motion 0x282b)
 		if (!p_flag(510) && !p_flag(150)) {
 			static const float l[3] = { 21431.5254f, 639.424255f, 49436.8984f };
 			npc_place(0x104, 0xb55, l, pi);
+			static const float letter[3] = { 21570.7109f, 600.974976f, 49437.6016f };
+			npc_place(0x408, 0x282b, letter, 0.0f);
 		}
+		// 0x594e10: once Laura has gone (150) and until Maria joins (152), the stage's first frame runs
+		// EvProgMariaMeetingStandby, so she waits in the park after a load too. (0x593fa0 would put a
+		// missing 0x106 back at 0x1d86630, which nothing writes.)
+		if (p_flag(150) && !p_flag(152))
+			prog_maria_standby();
 		break;
 	case 15:
-		// 0x591dd0: Eddie in room 0xb (motion 0x12c2, 0x8dd8f4) once 159 is set, until 251. The pizza
-		// (0x42e, 0x8dd934, motion 0x282d) is not placed (port/STATUS.md).
+		// 0x591dd0: Eddie in room 0xb (motion 0x12c2, 0x8dd8f4) once 159 is set, until 251, and
+		// the pizza (0x42e, 0x8dd934, motion 0x282d). The table and the ball (0x431, 0x42f) are in the
+		// stage's own list (stagemdl.c)
 		if (room == 0xb && p_flag(159) && !p_flag(251)) {
 			static const float e[3] = { 15148.0098f, 167.173523f, 17269.3691f };
 			npc_place(0x108, 0x12c2, e, pi);
+			static const float pizza[3] = { 15094.127f, -441.493835f, 17609.9648f };
+			npc_place(0x42e, 0x282d, pizza, pi);
 		}
 		break;
 	case 20:
@@ -414,11 +447,13 @@ static void room_npcs(int stage, int room)
 		}
 		break;
 	case 37:
-		// 0x57f480: Eddie lying in room 0x90 after the fight (378; motion 0x12c3, 0x8cfd0c). His
-		// gun (0x42a, 0x8cfd2c) is not placed (port/STATUS.md).
+		// 0x57f480: Eddie lying in room 0x90 after the fight (378; motion 0x12c3, 0x8cfd0c) and his
+		// gun (0x42a, 0x8cfd2c)
 		if (room == 0x90 && p_flag(378)) {
 			static const float e[3] = { 140814.766f, 424.165009f, -100284.82f };
 			npc_place(0x108, 0x12c3, e, pi);
+			static const float gun[3] = { 140490.766f, -7.185046f, -100389.664f };
+			npc_place(0x42a, 0, gun, 0.0f);
 		}
 		break;
 	case 48: case 50: case 51:
@@ -788,6 +823,7 @@ void prog_stagefn_scene_tick(int stage, float dt)
 	p_player(pos, &yaw);
 	if (dt > 0.0f) {
 		stageparts_tick(stage, bgm_room_id(ev_glb_crd(), pos[0], pos[2]), dt);
+		npc_tick(dt);
 		prog_stagesnd_scene(stage, dt);
 	}
 }
@@ -816,6 +852,7 @@ void prog_stagefn_tick(int stage, float dt)
 	for (int i = 0; i < 4; i++)
 		if (s_keep[i].id)
 			s_keep[i].t += dt;
+	npc_tick(dt);
 	prog_stagesnd_tick(stage, room, pos, yaw, dt);
 	switch (stage) {
 	case 12:
@@ -888,6 +925,8 @@ void prog_stagefn_tick(int stage, float dt)
 		} else if (room == 0x84 && !p_flag(330)) {
 			// the wire across the way until the cutter takes it (0x8d3de8)
 			stagewalls_add(0x8d3de8);
+		} else if (room == 0x89) {
+			cell_maria_tick();
 		} else if (room == 0x87) {
 			cube_room_collision();
 		}

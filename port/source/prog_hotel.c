@@ -1117,6 +1117,7 @@ static int end_before_battle_maria(Prog* p)
 {
 	PROG_BEGIN(p)
 	PROG_STEP(p, 0x16, p_demo(p, DEMO_MARY_BEFORE_BATTLE))
+		npc_delete(0x109);              // 0x4917b0(0x109)
 		p_bgm_hold(false);              // state 0xd: DAT_01f837d0 = 0
 		p_set(33);                      // FLAGW_32 |= 2
 		p_lock(p, false);

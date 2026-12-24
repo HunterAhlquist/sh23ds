@@ -12,6 +12,13 @@
 #include <stdio.h>
 #include <string.h>
 
+// Each kind's own per-frame code (0x5406d0 Angela, 0x540560 Eddie, 0x5409c0 Laura, 0x540bd0 Maria,
+// 0x53a8c0 Mary) starts the kind's first motion and does nothing more: it sets no push column
+// (clSetCharaHitColumn 0x5278c0) and turns no head, so on the PC too James is kept off them only by
+// the room's collision and the walls the stage code adds (0x8e63a0 before Eddie in Wood Side,
+// stagewalls.c), and walks through Angela at the graves and Eddie's body. Only Maria's has more,
+// in the cell room (0x540b10, prog_stagefn.c cell_maria_tick).
+
 #define PACK_DIR "sdmc:/3ds/sh23ds"
 #define NPC_MAX 4
 
@@ -22,10 +29,13 @@ static const struct { int kind; const char* folder; const char* model; } s_kinds
 	{ 0x107, "agl", "agl" },          // Angela
 	{ 0x108, "edi", "hhh_edi" },      // Eddie (hhh)
 	{ 0x109, "mry", "mry" },          // Mary
+	{ 0x408, "item", "i_letter" },    // Mary's letter in Laura's hands
+	{ 0x42a, "item", "i_colt" },      // Eddie's revolver
+	{ 0x42e, "item", "b_piz" },       // Eddie's pizza
 };
 
 // The motions: the setters' tables (Laura 0x540ab0 at 0x6e696c, Maria 0x540cf0 at 0x6e7728, Angela
-// 0x5407c0 at 0x6e5c20, Eddie 0x540650 at 0x6e4f58, Mary 0x53a990 at 0x6d50cc). speed is the record's,
+// 0x5407c0 at 0x6e5c20, Eddie 0x540650 at 0x6e4f58, Mary 0x53a990 at 0x6d50cc, the props 0x53b8a0 at 0x6db230). speed is the record's,
 // played as demo.c plays them (speed / 2048 frames a 30 fps frame); loop 0 holds the last frame.
 // stage is set where the same id comes from each stage's own file list (Mary's endings).
 static const struct { int kind, motion, stage; const char* file; short speed; bool loop; } s_motions[] = {
@@ -33,6 +43,7 @@ static const struct { int kind, motion, stage; const char* file; short speed; bo
 	{ 0x106, 0xd49, 0, "hhh_mar_s3", 2048, true },     // 0x58ef90, demo/mar_hagureru: the day room bed
 	{ 0x106, 0xd4a, 0, "hhh_mar_d4a", 384, false },    // 0x582750, demo/mar_ikiteruka
 	{ 0x106, 0xd4b, 0, "hhh_mar_d4b", 768, true },     // 0x582bd0, demo/mar_ikiteruka: the cell
+	{ 0x106, 0xd4d, 0, "hhh_mar_d4d", 2048, true },    // 0x592830, demo/mar_deai: waiting in the park
 	{ 0x107, 0xf3d, 0, "agl_f3d", 2048, true },        // 0x59fd30, demo/haka_agl: before the mirror
 	{ 0x107, 0xf3e, 0, "agl_f3e", 2048, true },        // 0x59fd30, 0x59f670: at the grave
 	{ 0x107, 0xf3f, 0, "agl_f3f", 2048, true },        // 0x580e30, demo/papa_agl
@@ -44,6 +55,9 @@ static const struct { int kind, motion, stage; const char* file; short speed; bo
 	{ 0x109, 0xffc, 49, "mry_ffc_49", 2048, true },    // 0x4410d0, demo/mar_isho_a
 	{ 0x109, 0xffb, 50, "mry_ffb_50", 2048, true },    // 0x43f500, demo/jisatsu_a
 	{ 0x109, 0xffb, 51, "mry_ffb_51", 2048, true },    // 0x574c80, demo/fukatsu_a
+	{ 0x408, 0x282b, 0, "i_letter_282b", 2048, true }, // 0x593d70, demo/hei_lau: moves with Laura's hands
+	{ 0x42e, 0x282d, 0, "b_piz_282d", 512, true },     // 0x591dd0, demo/bp_edi_2: moves with Eddie's
+	{ 0x42a, 0, 0, NULL, 0, false },                   // 0x57f480: no motion, a stay object (0x53b780)
 };
 
 typedef struct {
@@ -91,6 +105,23 @@ void npc_clear(void)
 
 bool npc_here(int kind) { return find(kind) != NULL; }
 
+static float frame_of(const Npc* n)
+{
+	return n->t * (float)s_motions[n->m].speed / 2048.0f;
+}
+
+int npc_frame(int kind, int motion)
+{
+	const Npc* n = find(kind);
+	return n && n->loaded && n->motion == motion ? (int)frame_of(n) : -1;
+}
+
+bool npc_ended(int kind)
+{
+	const Npc* n = find(kind);
+	return n && n->loaded && !s_motions[n->m].loop && frame_of(n) >= (float)n->anim.frames - 1.0f;
+}
+
 void npc_delete(int kind)
 {
 	Npc* n = find(kind);
@@ -133,6 +164,13 @@ void npc_place(int kind, int motion, const float pos[3], float yaw)
 		playtest_log("npc: %#x motion %#x at %.0f %.0f %.0f", kind, motion, pos[0], pos[1], pos[2]);
 }
 
+void npc_tick(float dt)
+{
+	for (int i = 0; i < NPC_MAX; i++)
+		if (s_npc[i].on && s_npc[i].loaded)
+			s_npc[i].t += dt * 30.0f;
+}
+
 static bool load(Npc* n)
 {
 	const char* folder = NULL;
@@ -146,6 +184,13 @@ static bool load(Npc* n)
 	snprintf(dir, sizeof dir, PACK_DIR "/chr/%s", folder);
 	if (!chr_load(&n->chr, dir, model, err, sizeof err))
 		return false;
+	if (!s_motions[n->m].file) {       // the bind pose: every bone's skin matrix is the unit one
+		for (u32 b = 0; b < n->chr.n_bones; b++)
+			for (int r = 0; r < 3; r++)
+				for (int c = 0; c < 4; c++)
+					n->chr.skin[b].m[r][c] = r == c ? 1.0f : 0.0f;
+		return true;
+	}
 	snprintf(path, sizeof path, "%s/%s.s3a", dir, s_motions[n->m].file);
 	if (!anim_load(&n->anim, path)) {
 		chr_free(&n->chr);
@@ -177,17 +222,18 @@ void npc_draw(const C3D_Mtx* view, int uModelView, int uBones)
 			n->loaded = true;
 		}
 		int frames = n->anim.frames ? (int)n->anim.frames : 1;
-		if (first)
-			n->t += 1.0f;
-		float f = n->t * (float)s_motions[n->m].speed / 2048.0f;
+		float f = frame_of(n);
 		f = s_motions[n->m].loop ? fmodf(f, (float)frames) : fminf(f, (float)(frames - 1));
 		C3D_Mtx model, mv;
 		Mtx_Identity(&model);
 		Mtx_Translate(&model, n->pos[0], n->pos[1], n->pos[2], true);
-		Mtx_RotateY(&model, n->yaw, true);
+		// a stay object's bones are turned by pi before its own turn (0x554710, stagemdl.c)
+		bool stay = !s_motions[n->m].file;
+		Mtx_RotateY(&model, stay ? n->yaw + (float)M_PI : n->yaw, true);
 		Mtx_Multiply(&mv, view, &model);
 		C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, uModelView, &mv);
-		chr_pose_loop(&n->chr, &n->anim, f, 0, frames - 1);
+		if (!stay)
+			chr_pose_loop(&n->chr, &n->anim, f, 0, frames - 1);
 		chrlight_at(n->pos, false);
 		chr_draw(&n->chr, uBones);
 	}

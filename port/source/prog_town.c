@@ -495,6 +495,8 @@ static int s14_laura_fence(Prog* p)
 	PROG_BEGIN(p)
 		p_set(659);                     // FLAGW_640 |= 0x80000
 	PROG_STEP(p, 0x17, p_demo(p, DEMO_LAURA_FENCE))
+		npc_delete(0x104);              // step 0xd: 0x4917b0(0x104) and (0x408), she has run off
+		npc_delete(0x408);
 		p_place(21950.0f, 1955.0f, 47284.0f, -0.9306f);
 		p_lock(p, false);
 	PROG_END(p)
@@ -502,12 +504,20 @@ static int s14_laura_fence(Prog* p)
 
 // 0x592830 EvProgMariaMeetingStandby: waits for the movie stream, puts Maria in the park, and asks
 // for BGM page 0xd held (0x1f837d0 = 1), which EvProgMariaMeeting lets start.
-static int s14_maria_standby(Prog* p)
+void prog_maria_standby(void)
 {
-	(void)p;
+	static const float at[3] = { 10726.6533f, 3024.75488f, 104300.0f };   // 0x8e09d8
+	npc_place(0x106, 0xd4d, at, 0.0f);
 	p_bgm_hold(true);
 	p_bgm_page(0xd);
 	p_set(519);                         // FLAGW_512 |= 0x80
+}
+
+static int s14_maria_standby(Prog* p)
+{
+	(void)p;
+	if (!npc_here(0x106))               // 0x1d86610: once
+		prog_maria_standby();
 	return 1;
 }
 
@@ -519,6 +529,7 @@ static int s14_maria_meeting(Prog* p)
 		p_set(525);                     // FLAGW_512 |= 0x2000 while it plays
 		p_bgm_hold(false);              // 0x592934: the standby's page 0xd starts
 	PROG_STEP(p, 0x17, p_demo(p, DEMO_MARIA_MEETING))
+		npc_delete(0x106);              // step 0xd: 0x4917b0(0x106)
 		p_set(15);                      // gGameFlag |= 0x8000
 		p_place(4580.87f, 3000.0f, 103940.0f, -1.5707964f);
 		p_set(1554);                    // FLAGW_1536 |= 0xc0000

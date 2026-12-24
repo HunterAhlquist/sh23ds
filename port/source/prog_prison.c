@@ -706,9 +706,11 @@ static int s37_eddie_4(Prog* p)
 	PROG_BEGIN(p)
 	PROG_STEP(p, 0x16, p_demo(p, DEMO_EDDIE_BOSS_4))
 		p_place(140215.55f, 0.0f, -100404.25f, 0.9993049f);
-		{   // 0x57f2c0 step 0xd: Eddie lying, motion 0x12c3 at 0x8cfd0c facing pi (his gun, 0x42a, not placed)
+		{   // 0x57f2c0 step 0xd: Eddie lying, motion 0x12c3 at 0x8cfd0c facing pi, and his gun (0x42a, 0x8cfd2c)
 			static const float at[3] = { 140814.766f, 424.165009f, -100284.82f };
 			npc_place(0x108, 0x12c3, at, 3.1415927f);
+			static const float gun[3] = { 140490.766f, -7.185046f, -100389.664f };
+			npc_place(0x42a, 0, gun, 0.0f);
 		}
 		p_set(626);                     // FLAGW_608 |= 0x40000
 		p_lock(p, false);
