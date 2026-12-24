@@ -12,6 +12,7 @@
 // e.g. 0xf3e) at pos, turned yaw about Y. Replaces the one already there, like the room functions'
 // shCharacterGetSubCharacter (0x537950) then motion setter.
 void npc_place(int kind, int motion, const float pos[3], float yaw);
+void npc_behind_fade(bool black);   // black screen: a model is read at once; else by the reader thread first
 void npc_delete(int kind);           // 0x53a350 / 0x4917b0
 bool npc_here(int kind);
 int npc_frame(int kind, int motion);  // the frame that motion is at (0x539510), -1 when it does not play

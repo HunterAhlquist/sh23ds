@@ -10,6 +10,8 @@ void stagemdl_update(int stage);                     // sets up or frees the sta
 // A door's read ahead (main.c warp_prefetch): asks the reader thread for the models placed within
 // range of where James arrives.
 void stagemdl_prefetch(int stage, float x, float z, void (*want)(const char* path));
+// The same for the pickups lying near there. False: the stage's file is not in yet, so ask again.
+bool stagemdl_prefetch_pickups(int stage, float x, float z, void (*want)(const char* path));
 // The room load, behind the fade: loads the models in range of James there, from what the read
 // ahead brought, so none has to load in a frame of play.
 void stagemdl_preload(int stage, float x, float z);

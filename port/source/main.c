@@ -35,6 +35,7 @@
 #include "savescreen.h"
 #include "nodata.h"
 #include "noise.h"
+#include "npc.h"
 #include "picture.h"
 #include "blood.h"
 #include "boat.h"
@@ -63,6 +64,7 @@
 #include "supersample.h"
 #include "gpucost.h"
 #include "quality.h"
+#include "sdio.h"
 #include "sdsim.h"
 #include "areaidx.h"
 #include "stream.h"
@@ -821,12 +823,14 @@ static int map_area(const char* map)
 }
 
 static float s_warp_wait;            // time the black screen has waited for the prefetch
+static bool s_warp_pickups;          // the items lying near the arrival are still to be asked for
 
 // ...and, when the stage changes, its event files and the enemy models it needs (they used to be
 // read in the black frame of the load, 60..120 and up to 400 ms)
 static void warp_prefetch(const char* map, int stage, const float* pos)
 {
 	s_warp_wait = 0.0f;
+	s_warp_pickups = false;
 	if (s_stream_sync)
 		return;
 	int area = map[0] ? map_area(map) : -1;
@@ -851,6 +855,14 @@ static void warp_prefetch(const char* map, int stage, const float* pos)
 	}
 	enemy_prefetch_stage(stage, stream_want_file);
 	stagemdl_prefetch(stage, pos[0], pos[2], stream_want_file);   // the models placed near the arrival
+	s_warp_pickups = !stagemdl_prefetch_pickups(stage, pos[0], pos[2], stream_want_file);
+}
+
+// While a door's fade runs: what the stage's own file names, as soon as the reader has it.
+static void warp_prefetch_more(void)
+{
+	if (s_warp_pickups && stagemdl_prefetch_pickups(s_warp.stage, s_warp.pos[0], s_warp.pos[2], stream_want_file))
+		s_warp_pickups = false;
 }
 
 // The black screen waits (frames keep coming) until the prefetch is in, at most READ_AHEAD_MAX, so the
@@ -1687,11 +1699,14 @@ static float s_fade_hold;
 
 static void fade_update(float dt)
 {
+	sd_waited = s_warp_pending || s_fade >= 1.0f;
 	if (s_warp_pending) {
+		warp_prefetch_more();
 		s_fade = s_fade + dt * 4.0f > 1.0f ? 1.0f : s_fade + dt * 4.0f;
 		if (s_fade >= 1.0f && warp_ready(dt)) {
 			s_fade = 1.0f;
 			perf_crumb("door: apply_warp");
+			sd_waited = false;       // the load's own reads come first again
 			apply_warp();
 			perf_crumb("door: room in");
 			s_warp_pending = false;
@@ -1712,6 +1727,7 @@ static void fade_update(float dt)
 		if (s_fade > s_fade_target)
 			s_fade = s_fade_target;
 	}
+	npc_behind_fade(s_fade >= 1.0f);
 }
 
 static C3D_FVec up_vec(void) { return FVec3_New(0.0f, -1.0f, 0.0f); }
@@ -6077,6 +6093,7 @@ static void compare_frames(const C3D_Mtx* proj, const C3D_Mtx* mv, const C3D_Mtx
 
 int main(void)
 {
+	sd_main = true;                  // its reads come before the reader thread's (sdturn.c)
 	profile_init(PACK_DIR "/options.txt");   // Old / New 3DS profile, clock, core 1 (profile.c)
 	s_is_new3ds = profile_console_new();
 
@@ -6195,6 +6212,7 @@ int main(void)
 			if (!strcmp(key, "vtxram")) vtxmem_enable(val != 0);
 			if (!strcmp(key, "gpuopt")) frame_opt_set(val);
 			if (!strcmp(key, "sdlegacy")) sdsim_legacy = val != 0;   // reads as before the read-ahead, for A/B tests
+			if (!strcmp(key, "sdturns")) sd_turns = val != 0;       // the main thread's reads before the reader's (sdturn.c)
 			if (!strcmp(key, "shadowdebug")) shadow_debug(val);
 			if (!strcmp(key, "fogdebug")) fog_debug(val);
 			if (!strcmp(key, "fogsprites") || !strcmp(key, "shadows") || !strcmp(key, "framecap") ||

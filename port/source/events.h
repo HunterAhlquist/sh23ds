@@ -87,6 +87,9 @@ int ev_items_lying(float (*out)[3], int max);
 // and turn; and whether it lies there now (not taken, and EventItemConditionCheck's model test).
 bool ev_pickup_place(int i, int* item, float pos[3], float* rot_y);
 bool ev_pickup_shown(int i);
+// The pickups lying in a stage, this one or one a door is about to load: false while the reader thread has
+// not brought that one's file yet (warp_prefetch).
+bool ev_peek_pickups(int stage, void (*see)(int item, const float pos[3], void* arg), void* arg);
 // Item combinations (PC 0x891858 / 0x49e900): the result id for up to three items (0 unused), 0 if
 // they do not combine; whether James has a result's parts; ItemLose of an item or a result's parts.
 int ev_combine(int a, int b, int c);

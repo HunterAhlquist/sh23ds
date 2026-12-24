@@ -8,6 +8,7 @@
 #include "events.h"
 #include "playtest.h"
 #include "stereo.h"
+#include "stream.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -64,6 +65,7 @@ typedef struct {
 	bool on, loaded, failed;
 	int kind, motion, m;              // m: s_motions index
 	float pos[3], yaw, t;             // t: 30 fps frames since the motion started
+	int waited;                       // drawn frames it has waited for the reader thread
 	Character chr;
 	Anim anim;
 } Npc;
@@ -171,13 +173,48 @@ void npc_tick(float dt)
 			s_npc[i].t += dt * 30.0f;
 }
 
+static bool s_black;                 // the screen is black: nobody sees a load
+void npc_behind_fade(bool black) { s_black = black; }
+
+static const char* folder_of(const Npc* n, const char** model)
+{
+	for (int i = 0; i < (int)(sizeof s_kinds / sizeof s_kinds[0]); i++)
+		if (s_kinds[i].kind == n->kind) {
+			*model = s_kinds[i].model;
+			return s_kinds[i].folder;
+		}
+	return NULL;
+}
+
+// One placed while James walks (Maria in the park, 0x592830) stopped the game for half a second as its
+// files were read. So the reader thread brings them first, as for an enemy (enemy.c model_files_ready);
+// the PC reads them in the frame too, from a faster disk. True when load() may go on.
+static bool files_ready(Npc* n)
+{
+	const char* model;
+	const char* folder = folder_of(n, &model);
+	if (s_black || !folder || n->waited > 180)
+		return true;
+	char path[96];
+	snprintf(path, sizeof path, PACK_DIR "/chr/%s/%s.s3c", folder, model);
+	if (!n->waited++) {
+		stream_want_file(path);          // and its textures
+		bool in = stream_file_state(path) >= 0;
+		snprintf(path, sizeof path, PACK_DIR "/chr/%s/%s.kg1", folder, model);
+		stream_want_file(path);
+		if (s_motions[n->m].file) {
+			snprintf(path, sizeof path, PACK_DIR "/chr/%s/%s.s3a", folder, s_motions[n->m].file);
+			stream_want_file(path);
+		}
+		return !in;                      // no reader thread, or its list is full: read here
+	}
+	return stream_file_state(path) != 0 && !stream_files_busy();
+}
+
 static bool load(Npc* n)
 {
-	const char* folder = NULL;
-	const char* model = NULL;
-	for (int i = 0; i < (int)(sizeof s_kinds / sizeof s_kinds[0]); i++)
-		if (s_kinds[i].kind == n->kind)
-			folder = s_kinds[i].folder, model = s_kinds[i].model;
+	const char* model;
+	const char* folder = folder_of(n, &model);
 	if (!folder)
 		return false;
 	char dir[64], path[96], err[64];
@@ -213,7 +250,7 @@ void npc_draw(const C3D_Mtx* view, int uModelView, int uBones)
 		if (demo_has_kind(n->kind))       // the running scene draws its own copy
 			continue;
 		if (!n->loaded) {
-			if (!first)
+			if (!first || !files_ready(n))
 				continue;
 			if (!load(n)) {
 				n->failed = true;

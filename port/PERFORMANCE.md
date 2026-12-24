@@ -34,6 +34,7 @@ Switches in `debug.txt` on the SD card (`sdmc:/3ds/sh23ds/debug.txt`):
 | `fogsprites N`, `shadows 0/1`, `framecap 0/30/60`, `tiledist N`, `fogfill N` | override one `quality.h` knob (see Frame rate) for a test; `fogfill` in tenths of a screen, 0 for no limit |
 | `framekick 0` | hands the GPU the whole frame at its end, as before the early starts (`source/framegpu.c`), for comparison |
 | `gpuopt <bits>` | which of the GPU shortcuts are on, 95 for all (the default): 1 the map without the fragment light unit while no flashlight shines (the same picture), 2 the Picture's soft pass in one draw instead of five (`picture.c`: a pixel's four corners weigh a little differently), 4 the fog sprites' fade from a small texture instead of the procedural one (within 4 of 255), 8 the fog sprites without the rim whose alpha comes to less than 1.5 of 255 (24 to 31 % of their area in the streets), 16 each pass has the GPU read and write only the buffers it needs (`frame_access`); 64 the map's triangles ordered by place as a room loads (`room.c` `space_order`: half the vertices and half the draws in the forest and the streets, the same picture). Tried and taken out: the early depth test over the map's solid parts (0 to 0.6 ms saved, and rubbish on a console's screen that Azahar does not show), and the solid parts from near to far (nothing saved: the GPU tests the depth after the texturing). TESTING.md, "Do the GPU shortcuts change the picture?", is the check for any of these |
+| `sdturns 0` | the SD card serves the main thread and the reader thread in the order they ask (`sdturn.c`) |
 | `vtxram 0` | draws every vertex from the main memory, without the copies in VRAM (`vtxmem.h`) |
 | `gputest <bits>` | draws a pass into a corner of 8 x 8 pixels only, so `gputime` shows what it costs without its pixels: 1 the map, 2 the characters, 4 the fog |
 | `gputime 1` | the GPU's own time for each pass, on a console: the frame stops after each and waits for the GPU. The `parts` lines get `g_map`, `g_chr`, `g_decal`, `g_shadow`, `g_water` (with blood and spray), `g_fog`, `g_soft`, `g_ui` and `g_touch`; the frame as a whole is slower for it |
@@ -251,6 +252,18 @@ black for half a second longer. What is left in an area change's frame, 50 to 90
 work on the main thread: converting the camera roads (10..30 ms), the GPU side of the room (5..15
 ms), the enemy models' GPU side the first time (10 ms for ap06) and the rest of the stage setup.
 Debug spawns (`spawn` in debug.txt) still load everything in their first frame.
+
+### Who reads first
+
+A console serves one SD request at a time, in the order they come. In the first 40 seconds of a room the reader thread
+fetches the full textures in pieces of 64 KB, about 30 ms each, and every request of the main thread queued behind one of
+them. `sdturn.c` lets the reader stand aside while the main thread reads and for 12 ms after, except behind a black
+screen, where the reader's files are the ones that matter. On a New 3DS XL (`sdturns 0` / on): the coin table's picture
+870 to 1,210 / 280 to 350 ms, `knife_agl` after a skipped movie 2.5 / 1.5 s, 15 doors 37.0 / 37.3 s of black in all.
+
+The models of the pickups lying near a door's arrival are read during the fade as the stage's other models are
+(`stagemdl_prefetch_pickups`), each 200 to 290 ms in the load before, and a character a program places while James walks
+(Maria in the park, 510 ms) comes from the reader thread (`npc.c files_ready`).
 
 ### Cutscene loads
 

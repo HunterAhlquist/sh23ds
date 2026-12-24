@@ -11,6 +11,10 @@
 // 8 ms in the way of the movie's own reads.
 extern volatile bool sd_movie;
 extern __thread bool sd_reader;
+// The main thread's requests come before the reader's (sdturn.c); sd_main is set on the main thread only.
+extern __thread bool sd_main;
+extern volatile bool sd_waited;      // but not while a door waits for what the reader brings (main.c)
+extern bool sd_turns;                // debug.txt "sdturns 0": in the order they come, as before
 
 static inline size_t sd_fread(void* dst, size_t n, FILE* f)
 {

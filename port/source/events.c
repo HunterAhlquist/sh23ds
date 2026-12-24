@@ -495,6 +495,28 @@ static const char* msg_get(const MsgFile* m, u32 i)
 	return m->data + m->offs[i];
 }
 
+bool ev_peek_pickups(int stage, void (*see)(int item, const float pos[3], void* arg), void* arg)
+{
+	const ItemRec* items = s_items;
+	u32 n = s_nitems;
+	if (stage != s_stage) {
+		char path[96];
+		snprintf(path, sizeof path, PACK_DIR "/events/s%02d.s3e", stage);
+		long size = 0;
+		const u8* d = stream_peek_file(path, &size);
+		const u32* h = (const u32*)d;
+		if (!d || size < 48 || memcmp(d, "S3E1", 4) || h[1] != 2 ||
+		    48 + h[3] * sizeof(EvRec) + h[4] * sizeof(ItemRec) > (u32)size)
+			return false;
+		items = (const ItemRec*)(d + 48 + h[3] * sizeof(EvRec));
+		n = h[4];
+	}
+	for (u32 i = 0; i < n; i++)
+		if (item_lying(&items[i], false))
+			see(items[i].gives_item, items[i].pos, arg);
+	return true;
+}
+
 bool ev_load_stage(int stage)
 {
 	char path[96];

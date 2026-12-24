@@ -253,27 +253,46 @@ void stagemdl_update(int stage)
 	}
 }
 
+// One model for the reader thread, unless it is loaded already.
+static void want_model(int stage, const char* folder, const char* name, void (*want)(const char* path))
+{
+	if (stage == s_stage)
+		for (int m = 0; m < s_nmodels; m++)
+			if (s_models[m].chr && !strcmp(s_models[m].folder, folder) && !strcmp(s_models[m].name, name))
+				return;
+	char path[96];
+	model_path(folder, name, path, sizeof path);
+	want(path);                          // the reader skips one it has queued already
+	memcpy(path + strlen(path) - 4, ".kg1", 4);   // the shadow model chr_load also reads
+	want(path);
+}
+
 void stagemdl_prefetch(int stage, float x, float z, void (*want)(const char* path))
 {
 	read_list();
-	char path[96];
 	for (int i = 0; i < s_nall; i++) {
 		const Line* l = &s_all[i];
 		float dx = l->pos[0] - x, dz = l->pos[2] - z;
-		if (l->stage != stage || dx * dx + dz * dz > SM_RANGE * SM_RANGE)
-			continue;
-		if (stage == s_stage) {          // loaded already?
-			bool have = false;
-			for (int m = 0; m < s_nmodels && !have; m++)
-				have = s_models[m].chr && !strcmp(s_models[m].folder, l->folder) && !strcmp(s_models[m].name, l->name);
-			if (have)
-				continue;
-		}
-		model_path(l->folder, l->name, path, sizeof path);
-		want(path);                      // the reader skips one it has queued already
-		memcpy(path + strlen(path) - 4, ".kg1", 4);   // the shadow model chr_load also reads
-		want(path);
+		if (l->stage == stage && dx * dx + dz * dz <= SM_RANGE * SM_RANGE)
+			want_model(stage, l->folder, l->name, want);
 	}
+}
+
+typedef struct { int stage; float x, z; void (*want)(const char* path); } PickupAsk;
+
+static void see_pickup(int item, const float pos[3], void* arg)
+{
+	const PickupAsk* a = arg;
+	float dx = pos[0] - a->x, dz = pos[2] - a->z;
+	int k = dx * dx + dz * dz <= SM_RANGE * SM_RANGE ? item_model(item) : -1;
+	if (k >= 0)
+		want_model(a->stage, s_itemmdl[k].folder, s_itemmdl[k].name, a->want);
+}
+
+bool stagemdl_prefetch_pickups(int stage, float x, float z, void (*want)(const char* path))
+{
+	PickupAsk a = { stage, x, z, want };
+	return ev_peek_pickups(stage, see_pickup, &a);
 }
 
 void stagemdl_music_box(float seconds) { s_play = seconds; }
