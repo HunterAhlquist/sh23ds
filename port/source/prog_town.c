@@ -263,7 +263,9 @@ static int s04_last_scene(Prog* p)
 	PROG_END(p)
 }
 
-// Index 7 (0x59fcd0, DC) switches the game mode (gEventIndex 0xc); not ported.
+// Index 7 (0x59fcd0, DC) shows data/pic/etc/comingsoon.tex and goes back to the title (gEventIndex
+// 0xc, 0x496ac0): the end of a trial version. Its event asks for flag 662, which nothing in the exe
+// and no event sets, so it cannot run in the retail game and is left out.
 static const ProgFn s_stage04[8] = { NULL, s04_first_save_well, s04_angela_in_grave, s04_grave_sure_quiet,
                                      s04_grave_looking_for, s04_get_chainsaw, s04_last_scene, NULL };
 

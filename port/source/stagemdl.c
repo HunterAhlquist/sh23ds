@@ -95,6 +95,36 @@ static float lift_of(const Place* p)
 	return 0.0f;
 }
 
+// The screens showing static: room 208's (0x557, flag 69) and the hotel's room 312's (0x558, flag
+// 476). The room functions set the model's bit 1 (0x59bc50 and 0x578900 with 0x50b340), and
+// 0x50d680 then draws it with the static picture in place of its own textures. 0x478520 makes that
+// one, 128 x 128, anew each frame: DXT1 blocks of the colours 0xde99 and 0 with random indices, so
+// every pixel is one of the two or a third or two thirds of the way.
+static C3D_Tex s_static;
+static bool s_static_ok;
+
+static bool shows_static(int kind) { return kind == 0x557 || kind == 0x558; }
+
+static void static_picture(void)
+{
+	static const u16 level[4] = { 0xde99, 0x0000, 0x9471, 0x4a28 };   // c0, c1, 2/3 and 1/3 of c0
+	static u32 seed = 0x75bd924;
+	if (!s_static_ok) {
+		if (!C3D_TexInit(&s_static, 128, 128, GPU_RGB565))
+			return;
+		C3D_TexSetFilter(&s_static, GPU_LINEAR, GPU_LINEAR);
+		C3D_TexSetWrap(&s_static, GPU_REPEAT, GPU_REPEAT);
+		s_static_ok = true;
+	}
+	u32* px = s_static.data;
+	for (int i = 0; i < 128 * 128 / 2; i += 8) {
+		seed ^= seed << 13, seed ^= seed >> 17, seed ^= seed << 5;
+		for (int k = 0; k < 8; k++)
+			px[i + k] = level[seed >> (4 * k) & 3] | (u32)level[seed >> (4 * k + 2) & 3] << 16;
+	}
+	C3D_TexFlush(&s_static);
+}
+
 static void free_models(void)
 {
 	for (int i = 0; i < s_nmodels; i++)
@@ -104,6 +134,9 @@ static void free_models(void)
 		}
 	memset(s_models, 0, sizeof s_models);
 	s_nmodels = 0;
+	if (s_static_ok)
+		C3D_TexDelete(&s_static);
+	s_static_ok = false;
 }
 
 static Line* s_all;
@@ -413,6 +446,10 @@ static bool shown(const Place* p, float x, float z, float* d2)
 	bool tune = s_play >= 0.0f && p->kind >= 0x718 && p->kind <= 0x71a;
 	if ((p->flag_off && ev_flag(p->flag_off) && !tune) || (p->flag_on && !ev_flag(p->flag_on)))
 		return false;
+	// EvProgVideoReplay (0x577fa0 state 6) puts room 312's screen up between the tape's movie and the
+	// scene after it, with flag 475; the list's own flag (476) is set as the program starts
+	if (p->kind == 0x558 && !ev_flag(475) && demo_number() != 0x52)
+		return false;
 	// the cutscene moves its own copy; EvProgHangRope (0x57f950) hides the pulled rope only
 	if (demo_has_kind(p->kind) && (p->kind != 0x41c || ev_flag(349 + p->nth)))
 		return false;
@@ -505,6 +542,17 @@ void stagemdl_draw(const C3D_Mtx* view, int uModelView, int uBones)
 		pose(m->chr, p->kind, s_play);
 		shadow_cast_placed(m->chr, &model, p->kind);   // its .kg1's shadow, as the PC's characters (shadow.c)
 		chrlight_at(p->pos, false);
-		chr_draw(m->chr, uBones);
+		bool fuzz = shows_static(p->kind) && m->chr->n_textures;
+		if (fuzz && !second)
+			static_picture();
+		if (fuzz && s_static_ok) {
+			C3D_Tex own = m->chr->tex[0];
+			bool own_ok = m->chr->tex_ok[0];
+			m->chr->tex[0] = s_static, m->chr->tex_ok[0] = true;
+			chr_draw(m->chr, uBones);
+			m->chr->tex[0] = own, m->chr->tex_ok[0] = own_ok;
+		} else {
+			chr_draw(m->chr, uBones);
+		}
 	}
 }
