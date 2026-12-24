@@ -1,4 +1,6 @@
 #include "framegpu.h"
+#include "gpufree.h"
+#include "gpusync.h"
 #include "perf.h"
 #include <stdio.h>
 
@@ -8,7 +10,7 @@ void __real_gxCmdQueueRun(gxCmdQueue_s* queue);
 static gxCmdQueue_s* s_queue;
 static void (*s_c3d_done)(gxCmdQueue_s*);
 
-static bool s_enabled = true, s_kicked, s_parts;
+static bool s_enabled = true, s_kicked, s_parts, s_in_frame;
 static volatile bool s_busy;
 static volatile u64 s_busy_from, s_busy_sum, s_done_at;
 static u64 s_begin, s_first;
@@ -73,6 +75,8 @@ Result __wrap_GX_ProcessCommandList(u32* list, u32 size, u8 flags)
 void frame_begin(void)
 {
 	C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
+	gpufree_reap();                  // the GPU has done the last frame
+	s_in_frame = true;
 	const float k = 1000.0f / (float)SYSCLOCK_ARM11;
 	s_gpu_ms = (float)s_busy_sum * k;
 	s_span_ms = s_begin && s_done_at > s_begin ? (float)(s_done_at - s_begin) * k : 0.0f;
@@ -140,6 +144,24 @@ void frame_end(void)
 	gpu_starts();
 	perf_part("r_first", svcGetSystemTick() - (s_first - s_begin));   // how long the GPU stood still for the frame's first list
 	C3D_FrameEnd(s_kicked ? GX_CMDLIST_FLUSH : 0);
+	s_in_frame = false;
+}
+
+// Whether the GPU may still read what has been drawn: always inside a frame, and after it until the queue
+// has run empty.
+bool frame_gpu_reads(void)
+{
+	return s_in_frame || (s_queue && s_queue->lastEntry < s_queue->numEntries);
+}
+
+void frame_wait_gpu(void)
+{
+	if (!s_in_frame) {
+		gpu_sync();
+	} else if (s_queue) {
+		kick();
+		gxCmdQueueWait(s_queue, -1);
+	}
 }
 
 // For a console freeze (perf.c's watchdog): what the GPU's queue was at, and where in the list

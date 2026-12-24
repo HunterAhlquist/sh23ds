@@ -120,6 +120,13 @@ command list without flushing it, and after an early start (`frame_kick`) the GP
 cache has not reached. `frame_split()` flushes first and belongs before every transfer inside a frame. `vtxmem.c` makes at
 most four copies a frame, as citro3d's queue holds 32 commands and panics when it is full.
 
+**Freed memory.** The GPU draws a frame while the CPU is in the next one's update, so memory freed there may still be read.
+Giving it straight to a new texture turns a model's indices into picture data, and a GPU that gets those can hang. A walk
+froze a New 3DS as the lift scene `hp_ele` ended, most likely for that: `scene_end` freed its models while the room's full
+textures were arriving (a console run with the fix is pending). It did so once in 14 plays of the scene, and every time once the touch screen was made to wait 9 ms.
+`gpufree.c` now sits between every `linearFree` and `vramFree` and the allocator (the linker's `--wrap`) and holds the
+memory until `frame_begin` has waited for the GPU. New code needs no `gpu_sync()` before it frees something.
+
 A vertex program that leaves a component of an output register unwritten (`mov outview.xyz, r1`) draws in Azahar and
 hangs a console's GPU; `tools/check_shaders.py` finds it.
 

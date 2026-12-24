@@ -66,7 +66,7 @@ CFLAGS	:=	-g -Wall -O2 -mword-relocations \
 CFLAGS	+=	$(INCLUDE) -D__3DS__
 
 # framegpu.c takes citro3d's command queue from its call to this
-WRAP_LDFLAGS	:=	-Wl,--wrap=fopen,--wrap=gxCmdQueueRun,--wrap=GX_ProcessCommandList,--wrap=FSUSER_OpenFile,--wrap=FSFILE_Read,--wrap=FSFILE_Close
+WRAP_LDFLAGS	:=	-Wl,--wrap=fopen,--wrap=gxCmdQueueRun,--wrap=GX_ProcessCommandList,--wrap=linearAlloc,--wrap=linearMemAlign,--wrap=linearFree,--wrap=vramAlloc,--wrap=vramAllocAt,--wrap=vramFree,--wrap=FSUSER_OpenFile,--wrap=FSFILE_Read,--wrap=FSFILE_Close
 
 ifeq ($(DEVLINK),1)
 CFLAGS	+=	-DSH23DS_DEVLINK

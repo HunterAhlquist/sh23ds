@@ -51,7 +51,7 @@ import netload  # noqa: E402
 
 PORT = int(os.environ.get('N3DS_LINK_PORT', 17492))
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
-BUILD = os.path.join(ROOT, 'port', 'sh23ds-dev.3dsx')
+BUILD = os.environ.get('N3DS_BUILD') or os.path.join(ROOT, 'port', 'sh23ds-dev.3dsx')   # N3DS_BUILD: another build
 AGENT = os.path.join(ROOT, 'tools', 'console', 'agent', 'devagent.3dsx')
 PACK = '/3ds/sh23ds'
 APP = '/3ds/sh23ds-dev.3dsx'

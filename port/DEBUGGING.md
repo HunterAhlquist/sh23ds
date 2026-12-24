@@ -103,7 +103,8 @@ With `perflog 1` a watchdog thread watches the main loop. When the loop stops fo
 to `stall.txt` in the pack folder: how long, the frame, the last second's timings and memory, and
 the loop's last 32 steps (the frame's parts, each door step, frame begin and end) with their time
 before the last one. The last step names where the main thread stopped: `frame begin: waits for the
-GPU` is a GPU hang, a door step is the room load. No `stall.txt` after a freeze means the whole
+GPU` is a GPU hang, a door step is the room load. Below the steps is the GPU's
+queue with a `>` at the job it stands at; if that is a command list, `stalllist.bin` holds it. No `stall.txt` after a freeze means the whole
 process stopped (`svcBreak` or a fault, which Luma may dump to `/luma/dumps/arm11`). A development
 build (`tools/console/build.sh`) writes those, and a loop that stands for 30 seconds, to `crash.txt` with
 the registers and callers and then restarts the console; `tools/console/console.py crash` prints it with

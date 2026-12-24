@@ -1,6 +1,7 @@
 #include "vtxmem.h"
 #include <citro3d.h>
 #include "framegpu.h"
+#include "gpufree.h"
 #include "perf.h"
 
 #define COPIES 64
@@ -87,12 +88,18 @@ const void* vtxmem(const void* src, u32 size, VtxKind kind)
 	if (!place || s_made >= A_FRAME || (s_full[kind] && now() + 1 - s_full[kind] < RETRY))
 		return src;
 	const u32 bytes = (size + 127) & ~127u, leave = kind == VTX_MAP ? MAP_LEAVES : 0;
-	void* copy;
-	while (vramSpaceFree() < bytes + leave || !(copy = vramAlloc(bytes)))
+	while (vramSpaceFree() + gpufree_vram_held() < bytes + leave)
 		if (!make_room(kind)) {
 			s_full[kind] = now() + 1;
 			return src;
 		}
+	// what make_room dropped is free from the next frame on (gpufree.h), and so is the copy's place
+	void* copy = vramSpaceFree() < bytes ? NULL : gpufree_vram_try(bytes);
+	if (!copy) {
+		if (!gpufree_vram_held() && !make_room(kind))   // enough in all, but in pieces
+			s_full[kind] = now() + 1;
+		return src;
+	}
 	if (!frame_split()) {
 		vramFree(copy);
 		return src;
