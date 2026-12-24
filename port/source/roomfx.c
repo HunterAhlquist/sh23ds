@@ -172,7 +172,7 @@ static int s_room = -1;
 static bool s_reload = true;
 static u32 s_seed = 1;
 
-static void gunshot_update(float dt);
+static void gunshot_tick(void);
 
 // the MSVC rand() the PC calls (0x4483b0)
 static int pc_rand(void)
@@ -703,12 +703,12 @@ void roomfx_update(float dt, int room)
 	}
 	if (dt <= 0.0f)
 		return;
-	gunshot_update(dt);
 	s_acc += dt;
 	int steps = 0;
 	while (s_acc >= TICK * 0.999f && steps < 4) {
 		s_acc -= TICK;
 		steps++;
+		gunshot_tick();
 		for (int i = 0; i < MAX_INST; i++) {
 			Inst* in = &s_inst[i];
 			if (!in->on)
@@ -783,28 +783,36 @@ static V vert(const float p[3], float u, float v, const float rgba[4])
 // The gunshot (0x543600) calls 0x4efd70 with the muzzle and the barrel's direction, which posts effect type 4 once
 // (0x4efb60; 0x4f32a0(4) = 1) and type 5 three times (0x4efc00; 0x4f32a0(5) = 3). Both draw from
 // effect texture 0 (0x4ef1a0 -> 0x4c9b20(0), file id 0x52e3, playable0.tbn2: pack/effect/smoke.t3x),
-// alpha blended through the draw queue (0x5af850, flushed by 0x5b0130: SRCALPHA, INVSRCALPHA).
+// alpha blended through the draw queue (0x5af850, flushed by 0x5b0130: SRCALPHA, INVSRCALPHA, fog
+// off, no depth write). Their colour op is SELECTARG2 (0x8f1e68[0]): the texture's own colour; the
+// vertex colour (0x28 or 0x2a grey, 0x4f3790 / 0x4f33e0) only brings its alpha.
 // Each counts steps of its own length (0x4eec20) on the frame time (0x4ef790): type 4 three of
-// 0.025 s, type 5 eight of 0.1 s; past the last it is removed.
+// 0.025 s, type 5 eight of 0.1 s; the frame that ends the last step still draws (0x4f36b0, 0x4f3720).
 //   type 4 (0x4f3790, 0x4f3550 / 0x4f2f30 / 0x4f3150): six quads around the aim, each from the
 //     muzzle (x -w/2..w/2) out to w/2 off the axis at the length, turned 60 degrees apart plus up to
 //     15 either way (0x4ef310(2 pi, 6, i, 30)), with the flame cell of the sheet (u .25-.375,
 //     v .75-.875, its base at the muzzle). Sizes by gWeaponHandGrip: shotgun 288 wide 96 long,
-//     rifle 72 / 180, the handgun 96 / 144.
+//     rifle 72 / 180, the handgun 96 / 144. 0x4f2fd0 turns each quad about the aim: angles from
+//     0x520e60 (pitch atan2(-y, xz), yaw atan2(x, z)) and the spoke's roll, as Z x X x Y (0x4f2e80).
+//     The alpha is 0x40 at the muzzle and 0 at the far edge; every frame past the first step
+//     0x4f3390(0.5) halves it (0x56e3b0 is _ftol), so 64, 32, 16, 8 over four frames. The 24
+//     corners go out as one strip of 22 triangles (0x4ef870), the joins between the quads included.
 //   type 5 (0x4f33e0, 0x4f31d0, 0x4f30f0): a camera-facing puff (0x4eeee0) at the muzzle, turned at
 //     random (-180..180 degrees), one of three smoke cells (0x4f31d0: 2,7 / 3,6 / 3,7 of the 8x8
-//     grid), offset by 0x448910(-size / 10, size / 20) each way, colour (0x2a, 0x2a, 0x2a, 0x40);
-//     130 across (shotgun 180, rifle 160), growing 1.25 * 130 a second.
-// The alphas each frame come from 0x56e3b0, one of the functions SecuROM keeps encrypted in the
-// Director's Cut: the flame's spokes get a random 0x40..0x80 each frame here and the puffs fade
-// evenly from 0x40 over their life (port/STATUS.md section 3).
-#define MAX_BURST 2
+//     grid), offset by 0x448910(-size / 10, size / 20) along the world's x and y; 130 across
+//     (shotgun 180, rifle 160), growing 1.25 * 130 a second. Its alpha starts at 0x40 and loses
+//     0x4f3300's rate times the frame time, an integer, every frame: 150 a second from 0x30 up,
+//     120 from 0x20, 60 from 10, 30 below.
+// Both run in the effects' 1/30 s ticks, the PC's frame, since the halving is by the frame.
+#define MAX_BURST 4                      // two shots, and their copies in a mirror
 #define MAX_PUFF  12
-typedef struct { bool on, started; int step; float t, pos[3], ax[3][3], w, len, ang[6]; u8 a[6]; } Burst;
-typedef struct { bool on, started; int step; float t, pos[3], size, off[2], rot; int cell; } Puff;
+typedef struct { bool on, fresh, last; int step; float t, pos[3], ax[3][3], w, len, ang[6]; u8 a; } Burst;
+typedef struct { bool on, fresh, last; int step; float t, pos[3], size, off[2], rot; int cell; u8 a; } Puff;
 static Burst s_burst[MAX_BURST];
 static Puff s_puff[MAX_PUFF];
 static int s_next_burst, s_next_puff;
+static float s_gun_flash;                // 0x8a2b88
+static bool s_gun_new;                   // posted since the last tick: the first frame shows the start values
 
 // 0x448910: from 0 to a (a random sign when a < 0), most often near 0; b the spread
 static float pc_spread(float a, float b)
@@ -816,15 +824,27 @@ static float pc_spread(float a, float b)
 	return (((b + 1.0f) * b) / (r + b) - b) * m;
 }
 
-void roomfx_gunshot(const float muzzle[3], const float aim[3], int grip)
+// 0x4f3300: what a puff's alpha loses in one frame
+static u8 puff_fade(u8 a)
+{
+	float rate = a == 0 ? 0.0f : a < 0x0a ? 30.0f : a < 0x20 ? 60.0f : a < 0x30 ? 120.0f : 150.0f;
+	return (u8)(int)(rate * TICK + 1e-4f);
+}
+
+// 0x4f30f0: a puff's growth in one frame (_DAT_006bcdc4 * _DAT_006bcdc0)
+#define PUFF_GROW (TICK * 1.25f * 130.0f)
+
+// 0x4efd70
+static void gunshot_post(const float muzzle[3], const float aim[3], int grip)
 {
 	Burst* b = &s_burst[s_next_burst++ % MAX_BURST];
 	memset(b, 0, sizeof *b);
-	b->on = true;
+	b->on = b->fresh = true;
+	b->a = 0x40;
 	memcpy(b->pos, muzzle, sizeof b->pos);
 	b->w = grip == 2 ? 288.0f : grip == 3 ? 72.0f : 96.0f;       // _DAT_006bcdf0 / f4 / f8
 	b->len = grip == 2 ? 96.0f : grip == 3 ? 180.0f : 144.0f;
-	// the barrel is the spokes' axis
+	// 0x4f2fd0: the rows of X(atan2(-y, xz)) x Y(atan2(x, z)); the barrel is the spokes' axis
 	float n = sqrtf(aim[0] * aim[0] + aim[1] * aim[1] + aim[2] * aim[2]);
 	float z[3] = { 0.0f, 0.0f, 1.0f };
 	if (n > 1e-4f)
@@ -842,26 +862,41 @@ void roomfx_gunshot(const float muzzle[3], const float aim[3], int grip)
 	for (int k = 0; k < 3; k++) {
 		Puff* p = &s_puff[s_next_puff++ % MAX_PUFF];
 		memset(p, 0, sizeof *p);
-		p->on = true;
+		p->on = p->fresh = true;
 		memcpy(p->pos, muzzle, sizeof p->pos);
-		p->size = size;
 		p->off[0] = pc_spread(-size * 0.1f, size * 0.1f * 0.5f);
 		p->off[1] = pc_spread(-size * 0.1f, size * 0.1f * 0.5f);
 		p->rot = (float)(pc_rand() % 361 - 180) * 0.017453292f;
 		p->cell = pc_rand() % 3;
+		// 0x4f3720 grows and fades it before its first draw too
+		p->size = size + PUFF_GROW;
+		p->a = (u8)(0x40 - puff_fade(0x40));
 	}
 }
 
-// 0x4ef790: the first frame starts the count; then a step ends each time its length has passed,
-// and after the last the effect is over (false)
-static bool count_steps(bool* started, int* step, float* t, float dt, int steps, float len)
+void roomfx_gunshot(const float muzzle[3], const float aim[3], int grip)
 {
-	if (!*started) {
-		*started = true, *step = 0, *t = 0.0f;
-		return true;
-	}
-	*t += dt;
-	if (*t < len)
+	gunshot_post(muzzle, aim, grip);
+	s_gun_flash = 0.75f;                 // 0x509f40
+	s_gun_new = true;
+	// 0x543560: in the two rooms with a mirror the shot goes off behind the glass as well, the place
+	// and the aim turned over the mirror's plane (0x6ed2bc, 0x6ed2c0, 0x6ed2c4). The PC does it for the
+	// handgun and the rifle; the shotgun's 0x543810 has no such post.
+	float plane = s_room == 0x24 ? -99995.0f : s_room == 0xd5 ? 20750.0f : 0.0f;
+	if (plane != 0.0f && grip != 2)
+		gunshot_post((float[3]){ muzzle[0], muzzle[1], 2.0f * plane - muzzle[2] },
+		             (float[3]){ aim[0], aim[1], -aim[2] }, grip);
+}
+
+// 0x509f80: what the shot adds to the light, 0.75 and 0.15 less every frame (0x509ef0, 0x69f3c8)
+float roomfx_gun_flash(void) { return s_gun_flash; }
+
+// 0x4ef790 after the first frame: a step ends each time its length has passed; false once the last
+// has ended, which is that effect's last frame
+static bool count_steps(int* step, float* t, int steps, float len)
+{
+	*t += TICK;
+	if (*t < len - 1e-5f)
 		return true;
 	*t = 0.0f;
 	if (*step == steps - 1)
@@ -870,69 +905,81 @@ static bool count_steps(bool* started, int* step, float* t, float dt, int steps,
 	return true;
 }
 
-static void gunshot_update(float dt)
+static void gunshot_tick(void)
 {
+	if (!s_gun_new)                      // 0x509ef0 and its flag 0x8a2b68
+		s_gun_flash = s_gun_flash > 0.15f ? s_gun_flash - 0.15f : 0.0f;
+	s_gun_new = false;
 	for (int i = 0; i < MAX_BURST; i++) {
 		Burst* b = &s_burst[i];
 		if (!b->on)
 			continue;
-		b->on = count_steps(&b->started, &b->step, &b->t, dt, 3, 0.025f);
-		for (int k = 0; k < 6; k++)
-			b->a[k] = (u8)(0x40 + pc_rand() % 0x41);   // stand-in for 0x56e3b0 (0x4f3390)
+		if (b->fresh || b->last) {
+			b->on = b->fresh;
+			b->fresh = false;
+			continue;
+		}
+		b->last = !count_steps(&b->step, &b->t, 3, 0.025f);
+		if (b->step != 0)                // 0x4f3390(0.5)
+			b->a = (u8)(int)((float)b->a * 0.5f);
 	}
 	for (int i = 0; i < MAX_PUFF; i++) {
 		Puff* p = &s_puff[i];
 		if (!p->on)
 			continue;
-		p->on = count_steps(&p->started, &p->step, &p->t, dt, 8, 0.1f);
-		p->size += dt * 1.25f * 130.0f;                 // 0x4f30f0: _DAT_006bcdc4 * _DAT_006bcdc0
+		if (p->fresh || p->last) {
+			p->on = p->fresh;
+			p->fresh = false;
+			continue;
+		}
+		p->last = !count_steps(&p->step, &p->t, 8, 0.1f);
+		p->size += PUFF_GROW;
+		p->a = (u8)(p->a - puff_fade(p->a));
 	}
 }
 
 // the gunshot's quads into the smoke texture's batch: the flames, then the puffs
 static V* gunshot_quads(V* v, V* end, const float rt[3], const float dn[3])
 {
+	// begin() doubles the vertex colour as the room effects' states do: 127.5 leaves the texture's own
+	static const float uv[4][2] = { { 0.25f, 0.875f }, { 0.375f, 0.875f }, { 0.25f, 0.75f }, { 0.375f, 0.75f } };
 	for (int i = 0; i < MAX_BURST; i++) {
 		const Burst* b = &s_burst[i];
-		if (!b->on)
+		if (!b->on || v + 66 > end)
 			continue;
 		// 0x4f2f30: the spoke before its turn, and 0x4f3150's corners of the flame cell
-		static const float uv[4][2] = { { 0.25f, 0.875f }, { 0.375f, 0.875f }, { 0.25f, 0.75f }, { 0.375f, 0.75f } };
-		float loc[4][3] = { { -b->w * 0.5f, 0, 0 }, { b->w * 0.5f, 0, 0 },
-		                    { -b->w * 0.5f, b->w * 0.5f, b->len }, { b->w * 0.5f, b->w * 0.5f, b->len } };
-		for (int k = 0; k < 6 && v + 6 <= end; k++) {
-			float c = cosf(b->ang[k]), sn = sinf(b->ang[k]), q[4][3];
+		const float loc[4][3] = { { -b->w * 0.5f, 0, 0 }, { b->w * 0.5f, 0, 0 },
+		                          { -b->w * 0.5f, b->w * 0.5f, b->len }, { b->w * 0.5f, b->w * 0.5f, b->len } };
+		V strip[24];
+		for (int k = 0; k < 6; k++) {
+			float c = cosf(b->ang[k]), sn = sinf(b->ang[k]);
 			for (int n = 0; n < 4; n++) {
-				float lx = loc[n][0] * c - loc[n][1] * sn, ly = loc[n][0] * sn + loc[n][1] * c, lz = loc[n][2];
+				float lx = loc[n][0] * c - loc[n][1] * sn, ly = loc[n][0] * sn + loc[n][1] * c, lz = loc[n][2], q[3];
 				for (int j = 0; j < 3; j++)
-					q[n][j] = b->pos[j] + b->ax[0][j] * lx + b->ax[1][j] * ly + b->ax[2][j] * lz;
+					q[j] = b->pos[j] + b->ax[0][j] * lx + b->ax[1][j] * ly + b->ax[2][j] * lz;
+				const float rgba[4] = { 128.0f, 128.0f, 128.0f, n < 2 ? (float)b->a : 0.0f };
+				strip[k * 4 + n] = vert(q, uv[n][0], uv[n][1], rgba);
 			}
-			float rgba[4] = { 128.0f, 128.0f, 128.0f, (float)b->a[k] };
-			v[0] = vert(q[0], uv[0][0], uv[0][1], rgba);
-			v[1] = vert(q[1], uv[1][0], uv[1][1], rgba);
-			v[2] = vert(q[3], uv[3][0], uv[3][1], rgba);
-			v[3] = v[0];
-			v[4] = v[2];
-			v[5] = vert(q[2], uv[2][0], uv[2][1], rgba);
-			v += 6;
 		}
+		for (int k = 0; k < 22; k++)     // 0x4ef870: a strip of 24 corners
+			for (int n = 0; n < 3; n++)
+				*v++ = strip[k + n];
 	}
 	static const u8 cell[3][2] = { { 2, 7 }, { 3, 6 }, { 3, 7 } };
 	for (int i = 0; i < MAX_PUFF && v + 6 <= end; i++) {
 		const Puff* p = &s_puff[i];
-		if (!p->on)
+		if (!p->on || !p->a)
 			continue;
-		float life = ((float)p->step + p->t / 0.1f) / 8.0f;
-		float rgba[4] = { 42.0f, 42.0f, 42.0f, 64.0f * (1.0f - (life > 1.0f ? 1.0f : life)) };
+		const float rgba[4] = { 128.0f, 128.0f, 128.0f, (float)p->a };
 		float u0 = cell[p->cell][0] * 0.125f, v0 = cell[p->cell][1] * 0.125f, h = p->size * 0.5f;
 		float c = cosf(p->rot), sn = sinf(p->rot);
 		static const float corner[4][2] = { { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 } };
 		float q[4][3];
 		for (int n = 0; n < 4; n++) {
 			float cx = corner[n][0] * h, cy = corner[n][1] * h;
-			float sx = cx * c - cy * sn + p->off[0], sy = cx * sn + cy * c + p->off[1];
-			for (int j = 0; j < 3; j++)
-				q[n][j] = p->pos[j] + rt[j] * sx + dn[j] * sy;
+			float sx = cx * c - cy * sn, sy = cx * sn + cy * c;
+			for (int j = 0; j < 3; j++)      // 0x4eeee0: the offset is the world's
+				q[n][j] = p->pos[j] + (j < 2 ? p->off[j] : 0.0f) + rt[j] * sx + dn[j] * sy;
 		}
 		v[0] = vert(q[0], u0, v0, rgba);
 		v[1] = vert(q[1], u0 + 0.125f, v0, rgba);

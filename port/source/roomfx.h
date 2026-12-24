@@ -42,6 +42,10 @@ void roomfx_glow(const float at[3], float half_w, float half_h, const float rgba
 // A gunshot (0x543600 -> 0x4efd70): the flame around the muzzle along the aim and three smoke puffs,
 // drawn by roomfx_draw. grip is gWeaponHandGrip (1 handgun, 2 shotgun, 3 rifle).
 void roomfx_gunshot(const float muzzle[3], const float aim[3], int grip);
+// The gunshot's flash on the lights (0x509f40, 0x509f80): 0.75 in the frame of the shot, 0.15 less in
+// each 1/30 s after it, 0 otherwise. 0x47a540 adds twice this to the map's Ambient x 4 and to its
+// BaseAmbient, before the shader's 1/8 and 1/16: c19 + 0.25 x, c21 + 0.125 x.
+float roomfx_gun_flash(void);
 // The lake's light, drawn in front of everything (the PC puts it at screen depth 0.01).
 void roomfx_draw_flare(const C3D_Mtx* proj, const C3D_Mtx* view);
 const char* roomfx_status(void);         // debug HUD line
