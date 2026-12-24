@@ -316,9 +316,10 @@ enum {
 // through the kind's setter (0x892740, the Lying Figure's 0x53de20) into 0x538920 with mode 4, an
 // 8-frame crossfade from the pose shown (as James' clips, move.c), or mode 2, a cut: while the
 // enemy is younger than 10 anime steps (+0xb), or with the +0x10 bit 0x8000 set, which the Lying
-// Figure's crawl (0x4c4620, enSCUCtrlCrawl) and the mannequin's drop (0x4c1cd0, 0x4c20f0) set round
-// anime 0x1c. The other kinds' 0x8000 cases (the death entries of 0x4b5190, 0x4b9460, 0x4c00a0)
-// are not ported: those clips blend too.
+// Figure's crawl (0x4c4620, enSCUCtrlCrawl) sets round anime 0x1c and the mannequin's drop
+// (0x4c1cd0, 0x4c20f0) from the drop to the landing. The other kinds' 0x8000 cases (the death
+// entries of 0x4b5190, 0x4b9460, 0x4c00a0) are not ported: those clips blend too.
+#define EF_CUT 0x8000u
 static void anim_set(Enemy* e, int a)
 {
 	// 0x4a9920 always starts the anime over; the port keeps one that is playing (callers ask again
@@ -330,8 +331,7 @@ static void anim_set(Enemy* e, int a)
 		e->anim = a;
 		e->frame = anim_tab(e)[a].start;
 		e->anim_new = true;
-		e->anim_cut = e->anim_age < 10.0f / 30.0f ||
-		              (a == 0x1c && (e->kind == EN_KIND_SCU || e->kind == EN_KIND_MKN));
+		e->anim_cut = e->anim_age < 10.0f / 30.0f || (e->flags & EF_CUT) || (a == 0x1c && e->kind == EN_KIND_SCU);
 	}
 	e->rate = 1.0f;
 	e->loops = 0;
@@ -1613,6 +1613,10 @@ static bool push_column(const Enemy* e, float* r, int* weight)
 		break;
 	default: return false;
 	}
+	// +0x10 bit 1, set while a Mannequin waits to drop and falls: its column gets the empty callback
+	// 0x4a6f50 (0x4a91f0), so it pushes no one
+	if (e->kind == EN_KIND_MKN && (e->mlv == MKN_FALL || e->mlv == MKN_FALL2) && e->slv <= 1)
+		return false;
 	if (e->size <= 0.0f)
 		return false;
 	if (r) *r = e->size;
@@ -1621,6 +1625,9 @@ static bool push_column(const Enemy* e, float* r, int* weight)
 }
 
 // enMoveExec 0x4a9e60: size easing, root motion, crawl velocity, hit-back and the room.
+static bool mkn_airborne(const Enemy* e);
+#define mkn_vy(e) ((e)->aux[1])    // a dropping Mannequin's fall (EnLOCAL +0xcc), units a second, down positive
+
 static void move_exec(Enemy* e, float adv, float dt)
 {
 	// the size eases 25 units a PC frame (0x63887c, not scaled by the frame time). It moved 25 a
@@ -1670,6 +1677,13 @@ static void move_exec(Enemy* e, float adv, float dt)
 		mx += e->hbx * (e->hb - left);
 		mz += e->hbz * (e->hb - left);
 		e->hb = left < 1.0f ? 0.0f : left;
+	}
+	if (mkn_airborne(e)) {               // no floor to follow: 0x4a9e60 takes +0x38 into the height
+		float nx = e->x + mx, nz = e->z + mz;
+		if (s_col)
+			col_push(s_col, &nx, &nz, e->y, e->tall, e->size);
+		e->x = nx, e->z = nz, e->y += mkn_vy(e) * dt;
+		return;
 	}
 	if (mx == 0.0f && mz == 0.0f)
 		return;
@@ -1972,6 +1986,120 @@ static void mkn_event(Enemy* e, const EnPlayer* p, float dt)
 	}
 }
 
+// The drops from above. Status 10 (type 2, state 2, 0x4c1cd0) waits high up (stage 5's two at
+// y -1700) and falls on a point 1000 ahead of James, or as far behind him when a wall is in the way
+// (0x4a71a0). Status 11 (type 3, state 3, 0x4c20f0) waits behind the fences of the town at night
+// (stage 14), where there is no floor, and leaps over them: 7500 a second up, 2000 ahead. Both go
+// once James is within 4000 and fall at 9800 a second a second. They land, lie half a second and get
+// up face up into the chase.
+#define MKN_GRAVITY 9800.0f        // 0x6bb344
+#define MKN_LEAP 7500.0f           // 0xc5ea6000
+#define MKN_LEAP_AHEAD 2000.0f     // 0x44fa0000
+
+static bool mkn_airborne(const Enemy* e)
+{
+	return e->kind == EN_KIND_MKN && (e->mlv == MKN_FALL || e->mlv == MKN_FALL2) && e->slv == 1;
+}
+
+// Where a status 11 mannequin's leap comes down on the level it left.
+static void mkn_leap_end(float x, float z, float yaw, float* lx, float* lz)
+{
+	const float d = MKN_LEAP_AHEAD * 2.0f * MKN_LEAP / MKN_GRAVITY;
+	*lx = x + sinf(yaw) * d, *lz = z + cosf(yaw) * d;
+}
+
+// The drop's anime by the PC frames the fall down to James takes: 0x7800 / (sqrt(dy x 0.18367 +
+// 0.25) - 1), 0x1000 its own pace (0x4c1d5d and 0x4c21f7; 0x56e3b0 makes it an integer).
+static float mkn_fall_rate(const Enemy* e, const EnPlayer* p)
+{
+	float n = sqrtf(fmaxf(p->y - e->y, 0.0f) * 0.18367347f + 0.25f) - 1.0f;
+	return n > 0.5f ? 7.5f / n : 15.0f;
+}
+
+static void mkn_drop(Enemy* e, const EnPlayer* p, float dt)
+{
+	const bool leap = e->mlv == MKN_FALL2;
+	if (check_damage(e)) {               // hurt, but nothing stops it
+		reduce_hp(e);
+		set_hitback(e);
+	}
+	switch (e->slv) {
+	case 0:
+		if (e->p_dist >= 4000.0f)        // 0x6b61b0, James' floor distance (0x4a6170)
+			return;
+		e->flags |= EF_CUT;
+		anim_set(e, 28);                 // 5129 from its first frame (0x4a99a0)
+		e->frame = MKN_ANIM[28].start;
+		set_size(e, 250.0f, 200.0f, false);
+		if (!leap)
+			e->rate = mkn_fall_rate(e, p);
+		mkn_vy(e) = leap ? -MKN_LEAP : 0.0f;
+		e->slv = 1;
+		return;
+	case 1: {
+		if (leap) {
+			e->vx = sinf(e->yaw) * MKN_LEAP_AHEAD, e->vz = cosf(e->yaw) * MKN_LEAP_AHEAD;
+		} else {
+			float ox = sinf(p->yaw) * 1000.0f, oz = cosf(p->yaw) * 1000.0f;
+			float tx = p->x + ox, tz = p->z + oz;
+			if (s_col) {
+				float cx = tx, cz = tz;
+				col_clamp_ray(s_col, p->x, p->z, &cx, &cz, p->y - 500.0f);
+				if (hypotf(cx - tx, cz - tz) > 30.0f)
+					tx = p->x - ox, tz = p->z - oz;
+			}
+			// there in a second, at most 2500 a second; the length counts the height too
+			float dx = tx - e->x, dy = p->y - e->y, dz = tz - e->z;
+			if (sqrtf(dx * dx + dy * dy + dz * dz) >= 2500.0f) {
+				float a = atan2f(dx, dz);
+				dx = sinf(a) * 2500.0f, dz = cosf(a) * 2500.0f;
+			}
+			e->vx = dx, e->vz = dz;
+		}
+		float was = mkn_vy(e);
+		mkn_vy(e) += dt * MKN_GRAVITY;
+		if (leap && was < 0.0f)          // on the way up it holds the first frame
+			e->rate = mkn_vy(e) >= 0.0f ? mkn_fall_rate(e, p) : 0.0f;
+		float fy;
+		if (p->y - e->y >= 50.0f || !s_col ||
+		    !col_floor(s_col, e->x, e->z, fminf(e->y, p->y), 100.0f, &fy) || e->y < fy)
+			return;
+		// down: SE 40251 in the hospital's town at night (glb 2, flag 251), 40262 in glb 3 before it
+		// (0x4a58b0)
+		int glb = ev_glb_crd();
+		if (glb == 2 && ev_flag(251))
+			play_at(e, 40251);
+		else if (glb == 3 && !ev_flag(251))
+			play_at(e, 40262);
+		e->y = fy;
+		mkn_vy(e) = 0.0f;
+		anim_set(e, 29);                 // 5130, still a cut
+		e->flags &= ~EF_CUT;
+		e->type = 1;
+		set_timer(e, 30);
+		e->slv = 2;
+		return;
+	}
+	case 2:
+		e->vx = e->vz = 0.0f;
+		if (!e->anim_end || reduce_timer(e, ticks60(dt)) > 0)
+			return;
+		anim_set(e, 23);                 // 5121, gets up face up
+		e->radio = true;                 // 0x4a63c0
+		size_upright(e, false);
+		add_hp(e, 100.0f);
+		e->flags |= 0x10000;             // 0x4a6440: blows are ignored
+		e->slv = 3;
+		return;
+	case 3:
+		if (!e->anim_end)
+			return;
+		e->flags &= ~0x10000u;           // 0x4a6450
+		go_raw(e, MKN_CHASE);
+		return;
+	}
+}
+
 // 0x4c2420: walks to points 1500 away, keeping within 5000 of its start.
 static void mkn_wander(Enemy* e, const EnPlayer* p, float dt)
 {
@@ -2166,7 +2294,7 @@ static void mkn_update(Enemy* e, const EnPlayer* p, float dt)
 	switch (e->mlv) {
 	case MKN_STAY: mkn_stay(e, p, dt); break;
 	case MKN_EVENT: mkn_event(e, p, dt); break;
-	case MKN_FALL: case MKN_FALL2: go_raw(e, MKN_STAY); break;   // the drops from above, not ported
+	case MKN_FALL: case MKN_FALL2: mkn_drop(e, p, dt); break;
 	case MKN_WANDER: mkn_wander(e, p, dt); break;
 	case MKN_PRECAUTION: mkn_precaution(e, p, dt); break;
 	case MKN_CHASE: mkn_chase(e, p, dt); break;
@@ -2227,7 +2355,13 @@ static void mkn_init(Enemy* e, int status)
 		anim_set(e, 27);
 		scale = 0.7f;
 		break;
-	case 10: case 11: scale = 1.0f; break;   // drops from the ceiling (not ported): stands instead
+	case 10: case 11:
+		// waits to drop on James (mkn_drop), in the drop's first pose
+		e->type = status == 10 ? 2 : 3;
+		go_raw(e, status == 10 ? MKN_FALL : MKN_FALL2);
+		anim_set(e, 28);
+		e->lie = 1;
+		break;
 	default: break;
 	}
 	set_hp(e, scale * vitality[s_diff], scale * endurance[s_diff]);
@@ -6284,8 +6418,12 @@ static void spawn_list(int stage, const Collision* col)
 		}
 		if (present || slot < 0)
 			continue;
-		float fy;
-		if (!col_floor(col, (float)l->x, (float)l->z, (float)l->y, 3000.0f, &fy))
+		float fy, lx = (float)l->x, lz = (float)l->z;
+		int status = id >= 0 && id < MAX_LIST && s_regen[id] ? s_regen[id] - 1 : l->status;
+		const bool drops = m == MDL_MKN && (status == 10 || status == 11);
+		if (drops && status == 11)     // behind a fence, off the floor: where it comes down counts
+			mkn_leap_end(lx, lz, l->rot / 4096.0f, &lx, &lz);
+		if (!col_floor(col, lx, lz, (float)l->y, 3000.0f, &fy))
 			continue;                  // not in the loaded rooms
 		if (!load_model(m))
 			continue;
@@ -6296,9 +6434,8 @@ static void spawn_list(int stage, const Collision* col)
 		e->model = (u8)m;
 		e->list_id = id;
 		e->amb = -1;
-		int status = id >= 0 && id < MAX_LIST && s_regen[id] ? s_regen[id] - 1 : l->status;
 		e->status = status;
-		e->x = (float)l->x, e->y = fy, e->z = (float)l->z;
+		e->x = (float)l->x, e->y = drops ? (float)l->y : fy, e->z = (float)l->z;
 		e->yaw = wrap(l->rot / 4096.0f);   // Enemy_List rot_y: 4.12 fixed-point radians
 		if (m == MDL_TY2 || m == MDL_TY3 || m == MDL_TYU) e->aux[0] = (float)l->y;   // walls and ceilings keep their height
 		switch (e->kind) {
@@ -6347,9 +6484,12 @@ void enemy_stream_update(int stage, const Collision* col)
 		return;
 	for (int k = 0; k < ENEMY_MAX; k++) {
 		Enemy* e = &s_en[k];
-		float fy;
-		if (e->used && e->kind != EN_KIND_BOS && e->kind != EN_KIND_IKE && k != s_ev_slot &&
-		    !col_floor(col, e->x, e->z, e->y, 3000.0f, &fy))
+		float fy, x = e->x, z = e->z;
+		if (!e->used || e->kind == EN_KIND_BOS || e->kind == EN_KIND_IKE || k == s_ev_slot || mkn_airborne(e))
+			continue;
+		if (e->kind == EN_KIND_MKN && e->mlv == MKN_FALL2 && e->slv == 0)
+			mkn_leap_end(x, z, e->yaw, &x, &z);
+		if (!col_floor(col, x, z, e->y, 3000.0f, &fy))
 			e->used = false;
 	}
 	spawn_list(stage, col);
@@ -6555,9 +6695,9 @@ void enemy_update(const EnPlayer* p, float dt)
 		for (int i = 0; i < ENEMY_MAX; i++) {
 			const Enemy* e = &s_en[i];
 			if (e->used)
-				fprintf(s_log, "%lu e%d k%d s%d.%d c%d a%d f%.1f%s hp%.0f en%.0f dmg%.0f d%.0f yaw%.2f at %.0f %.0f\n", n, i,
+				fprintf(s_log, "%lu e%d k%d s%d.%d c%d a%d f%.1f%s hp%.0f en%.0f dmg%.0f d%.0f yaw%.2f at %.0f %.0f y%.0f\n", n, i,
 				        e->kind, e->mlv, e->slv, e->corpse_open, e->anim, e->frame, e->anim_end ? "e" : "", e->hp, e->endurance,
-				        e->damage, e->p_dist, e->yaw, e->x, e->z);
+				        e->damage, e->p_dist, e->yaw, e->x, e->z, e->y);
 		}
 		if (!(n & 63))
 			fflush(s_log);
