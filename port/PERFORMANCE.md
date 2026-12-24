@@ -115,6 +115,11 @@ The copies go when a target needs the room. GPU ms per frame, average over four 
 | `cc76` street | 1.8 / 1.8 | 1.8 / 1.4 | 10.7 / 9.7 |
 | `ap100` apartments | 3.5 / 3.1 | 1.0 / 0.8 | 7.1 / 6.5 |
 
+A tile that found no room used to stop every other tile from trying for a second, smaller ones too. In `cc53` one of 1,216 KB
+that showed a few triangles was asked for first each time and kept out one of 847 KB: 4,330 of the map's 11,243 triangles came
+from the main memory, 112 since. On a New 3DS XL that is 0.2 to 0.35 ms of 7.5 to 7.9 when looking that way and nothing in
+the other directions. `frame_<n>.txt` (`dumpframe`, `pt shot`) lists the tiles, what is sent of each and from where.
+
 The first version hung a console at some loads (`w04`, room `cc11`, two times of two): `C3D_SyncTextureCopy` ends the
 command list without flushing it, and after an early start (`frame_kick`) the GPU runs that list at once, from memory the
 cache has not reached. `frame_split()` flushes first and belongs before every transfer inside a frame. `vtxmem.c` makes at

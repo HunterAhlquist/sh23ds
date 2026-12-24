@@ -22,8 +22,24 @@ static Copy s_copy[COPIES];
 static bool s_off;
 static u32 s_made, s_made_in;        // copies made in frame s_made_in
 static u32 s_full[2];                // per kind: the frame VRAM had no room, + 1
+static u32 s_full_for[2];            // and the smallest size it had none for
 
 static u32 now(void) { return C3D_FrameCounter(0); }
+
+// A copy that found no room is not tried again for a second, nor is a larger one. A smaller one is: in cc53 a
+// tile of 1,216 KB that shows a few triangles used to keep out one of 847 that sends four in ten of the map's.
+static bool full(VtxKind kind, u32 bytes)
+{
+	return s_full[kind] && now() + 1 - s_full[kind] < RETRY && bytes >= s_full_for[kind];
+}
+
+static void set_full(VtxKind kind, u32 bytes)
+{
+	const bool still = s_full[kind] && now() + 1 - s_full[kind] < RETRY;
+	if (!still || bytes < s_full_for[kind])
+		s_full_for[kind] = bytes;
+	s_full[kind] = now() + 1;
+}
 
 static void drop(Copy* c)
 {
@@ -45,6 +61,14 @@ void vtxmem_clear(void)
 	for (int i = 0; i < COPIES; i++)
 		if (s_copy[i].src)
 			drop(&s_copy[i]);
+}
+
+bool vtxmem_has(const void* src)
+{
+	for (int i = 0; i < COPIES; i++)
+		if (src && s_copy[i].src == src)
+			return true;
+	return false;
 }
 
 const char* vtxmem_status(void)
@@ -100,19 +124,19 @@ const void* vtxmem(const void* src, u32 size, VtxKind kind)
 	}
 	if (s_made_in != now())
 		s_made_in = now(), s_made = 0;
-	if (!place || s_made >= A_FRAME || (s_full[kind] && now() + 1 - s_full[kind] < RETRY))
-		return src;
 	const u32 bytes = (size + 127) & ~127u, leave = kind == VTX_MAP ? MAP_LEAVES : 0;
+	if (!place || s_made >= A_FRAME || full(kind, bytes))
+		return src;
 	while (vramSpaceFree() + gpufree_vram_held() < bytes + leave)
 		if (!make_room(kind)) {
-			s_full[kind] = now() + 1;
+			set_full(kind, bytes);
 			return src;
 		}
 	// what make_room dropped is free from the next frame on (gpufree.h), and so is the copy's place
 	void* copy = vramSpaceFree() < bytes ? NULL : gpufree_vram_try(bytes);
 	if (!copy) {
 		if (!gpufree_vram_held() && !make_room(kind))   // enough in all, but in pieces
-			s_full[kind] = now() + 1;
+			set_full(kind, bytes);
 		return src;
 	}
 	if (!frame_split()) {

@@ -83,7 +83,8 @@ On a New 3DS XL (2026-12-24, 11 rooms without and with the light, 88 views): the
 start and the vertices in video memory 0 pixels, the shadow walls 12 pixels by at most 8 in one view. The order of the
 map's triangles shows there and not in Azahar: 150 to 2,000 pixels a view by 4 or 5 of 255, where the GPU rounds a
 triangle's colours by its first corner (assumed), and up to 7 on edges in the streets by up to 60. For fights and scenes, `pt compare 100` in a playtest script runs the same test on the frame it stands at and
-on every hundredth after it, in `pt fast` too. Views where `again` or `plain2` is not 0 hold something that goes on
+on every hundredth after it, in `pt fast` too. A negative number, `pt compare -100`, draws ten frames in a row as the game does
+in place of the ways one by one (`steady`). Views where `again` or `plain2` is not 0 hold something that goes on
 with every drawing (a flash, the motion blur) and say nothing. Thirteen fights and walks, 783 steady views: the shadow walls
 10 pixels at most, the map, the buffer switches, the early start and the vertices in VRAM none.
 

@@ -3419,6 +3419,8 @@ static void map_view(const float* off)
 	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uModelView, &mv);
 }
 
+static struct { u32 tris, draws; } s_tile_sent[1 + MAX_NB];   // the frame's map, tile by tile (dump_info)
+
 static void map_draw_run(const MapDraw* d, int group)
 {
 	const Room* r = d->r;
@@ -3464,6 +3466,9 @@ static void map_draw_run(const MapDraw* d, int group)
 		s_mapst.alpha = a;
 	}
 	C3D_DrawElements(GPU_TRIANGLES, d->n, C3D_UNSIGNED_SHORT, b->indices + d->i0);
+	const int tile = r == &s_cur ? 0 : (int)(r - s_nb) + 1;
+	s_tile_sent[tile].tris += d->n / 3;
+	s_tile_sent[tile].draws++;
 	if (gpucost_sampled()) {             // debug.txt gpucost (gpucost.h): the run's area on screen
 		const u8* vb = r->vertices;
 		bool shown = false;
@@ -3626,6 +3631,7 @@ static u32 draw_room(void)
 	if (!s_loaded)
 		return 0;
 	bool plain = map_plain();
+	memset(s_tile_sent, 0, sizeof s_tile_sent);
 	u32 calls = draw_room_pass(GROUP_OPAQUE);
 	if (!s_opaque_only)
 		calls += draw_room_pass(GROUP_TRANSPARENT);
@@ -5484,10 +5490,14 @@ static int s_ndump;
 // A target's last frame into buf (240 x rows BGR, as the GPU stores it: 400 rows on top, 320 below).
 static void grab_rows(C3D_RenderTarget* top, u32 transfer, u8* buf, int rows)
 {
-	gpu_sync();
+	// In a frame of its own: outside one citro3d only waits for the next event of a transfer, which the last
+	// frame's own transfers to the screens have left set, and comes back before this one is done.
 	GSPGPU_FlushDataCache(buf, 240 * rows * 3);
+	frame_begin();
 	C3D_SyncDisplayTransfer((u32*)top->frameBuf.colorBuf, GX_BUFFER_DIM(top->frameBuf.width, top->frameBuf.height),
 	                        (u32*)buf, GX_BUFFER_DIM(240, rows), transfer);
+	frame_end();
+	gpu_sync();
 	GSPGPU_InvalidateDataCache(buf, 240 * rows * 3);
 }
 
@@ -5518,6 +5528,7 @@ static void write_rows(const u8* buf, u32 n, const char* suffix, u32 rows)
 	FSFILE_Write(f, &done, 0, h, 54, 0);
 	FSFILE_Write(f, &done, 54, buf, 240 * rows * 3, FS_WRITE_FLUSH);
 	FSFILE_Close(f);
+	devlink_beat();                  // up to 3 s a picture on a console, and compare_frames writes several
 }
 
 static void write_frame(const u8* buf, u32 n, const char* suffix) { write_rows(buf, n, suffix, 400); }
@@ -5559,6 +5570,13 @@ static void dump_info(u32 n)
 		fprintf(f, "linear free %lu KB, verts %lu\n", (unsigned long)(linearSpaceFree() / 1024),
 		        (unsigned long)s_cur.n_vertices);
 		fprintf(f, "%s\n", vtxmem_status());
+		for (int k = 0; k <= s_nnb; k++) {
+			const Room* r = k ? &s_nb[k - 1] : &s_cur;
+			fprintf(f, "tile %05lx: %lu KB, %lu triangles, sent %lu in %lu draws, %s\n", (unsigned long)r->map_id,
+			        (unsigned long)(r->n_vertices * ROOM_VERTEX_SIZE >> 10), (unsigned long)(r->n_indices / 3),
+			        (unsigned long)s_tile_sent[k].tris, (unsigned long)s_tile_sent[k].draws,
+			        vtxmem_has(r->vertices) ? "from its copy" : "from the main memory");
+		}
 		fprintf(f, "fog test %d (%s), %s, demo %s\n", fog_debug_mode(), fog_debug_name(), chrlight_status(), demo_status());
 		fprintf(f, "picture %s\n", supersample_status());
 		fprintf(f, "%s, room spot %d, james flash %d\n", shadow_status(), s_chrflash.room, s_flash_james);
@@ -5810,7 +5828,7 @@ static void pt_new_game(int wish) { if (wish) new_game_wish(); else new_game(); 
 static void pt_shot(void) { s_pt_shot = true; }
 static bool s_pt_compare;                // "pt compare": the picture test on this frame, into autotest.txt
 static int s_pt_compare_every;
-static void pt_compare(int every) { s_pt_compare = true, s_pt_compare_every = every; }
+static void pt_compare(int every) { s_pt_compare = true, s_at_steady = every < 0, s_pt_compare_every = abs(every); }
 static void pt_quit(void) { s_pt_quit = true; }
 static const Collision* pt_collision(void) { return s_have_col ? &s_col : NULL; }
 static int pt_inv_index(int item)
@@ -6089,7 +6107,8 @@ static void compare_frames(const C3D_Mtx* proj, const C3D_Mtx* mv, const C3D_Mtx
 		grab_frame(shown, transfer, b);
 		if (k == 1)
 			continue;
-		const u8* a = buf[k == 3 ? 1 : 0];   // "again" against "all", the others against "plain"
+		// "again" and all of "steady" against "all", which they have to match; the others against "plain"
+		const u8* a = buf[k == 3 || (s_at_steady && P[k].opt < 0 && k > 2) ? 1 : 0];
 		int n = 0, far = 0, most = 0;
 		for (int i = 0; i < BYTES; i += 3) {
 			int d = 0;
@@ -6098,7 +6117,7 @@ static void compare_frames(const C3D_Mtx* proj, const C3D_Mtx* mv, const C3D_Mtx
 			n += d > 0, far += d > 16, most = d > most ? d : most;
 		}
 		fprintf(s_at_log, " %s %d/%d/%d", P[k].name, n, far, most);
-		if (k > 3 && far > 1000 && alone < 12) {    // a shortcut that fails alone: its picture, and the plain one
+		if (k > 3 && far > 1000 && alone < 6) {    // a shortcut that fails alone: its picture, and the plain one
 			char name[16];
 			snprintf(name, sizeof name, "_%s", P[k].name);
 			alone++;

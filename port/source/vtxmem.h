@@ -19,5 +19,6 @@ const void* vtxmem(const void* src, u32 size, VtxKind kind);
 void vtxmem_drop(const void* src);
 // Somebody is about to make a render target: all copies go, and come back with the room it leaves.
 void vtxmem_clear(void);
-const char* vtxmem_status(void);                 // how many copies there are, for a picture's text (main.c dump_info)
+const char* vtxmem_status(void);
+bool vtxmem_has(const void* src);    // it has a copy now                 // how many copies there are, for a picture's text (main.c dump_info)
 void vtxmem_enable(bool on);                    // debug.txt "vtxram 0"
