@@ -891,6 +891,7 @@ void combat_grab_james(float meter)
 }
 
 bool combat_held(void) { return s_mode == M_HELD; }
+bool combat_spraying(void) { return s_mode == M_SPRAY; }
 
 const char* combat_problem(void) { return s_wproblem[0] ? s_wproblem : NULL; }
 

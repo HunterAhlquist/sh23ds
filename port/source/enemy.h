@@ -97,7 +97,7 @@ typedef struct {
 	float detour, detour_t;  // enSetPath: the heading round an obstacle and how long to keep it
 	int ival, ival2, ival3, ival4;   // per kind (oni: route point, partner slot, catch-up stage)
 	int timer2;              // a second timer (the oni's stun)
-	float aux[4], aux2, aux3;   // per kind (Mary: the moths, her speed and climb)
+	float aux[4], aux2, aux3;   // per kind (Mary: her turn, speed and climb)
 	float clock;             // seconds left of Pyramid Head's stairwell fight (EnLOCAL +0xac)
 	u8 cnt, cnt_max;         // death throes (EnLOCAL +0xd4 / +0xd5)
 	// animation (EnSCUAnime index, frame in the .anm, playback rate 1.0 = table speed)

@@ -111,6 +111,7 @@ void combat_damage_james(int attack_id, float ap, float from_x, float from_z);
 // ENEMIES.md); the hold attack drains `ap` per PC frame (1/30 s) meanwhile.
 void combat_grab_james(float meter);
 bool combat_held(void);
+bool combat_spraying(void);              // 0x4a62f0: the hyper spray is spraying (attacks 8 and 9)
 // A weapon's motion set that could not be read (the touch screen shows it), or NULL
 const char* combat_problem(void);
 // a downed enemy in reach of a stomp (the play page's hint)

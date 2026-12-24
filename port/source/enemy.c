@@ -4830,6 +4830,7 @@ static bool bos_special_spot(const Enemy* e)                   // 0x4b4420
 
 // Hits (0x4b4900): the third plank / pipe hits count x5; the handgun never makes her flinch, other
 // weapons only while she hovers.
+static void moths_let_go(void);
 static int bos_check_damage(Enemy* e)
 {
 	if (!check_damage(e)) return 0;
@@ -4839,6 +4840,7 @@ static int bos_check_damage(Enemy* e)
 	reduce_hp(e);
 	if (is_dead(e)) {
 		e->attacking = false;
+		moths_let_go();
 		go_raw(e, BOS_DEAD);
 		return 2;
 	}
@@ -4849,25 +4851,35 @@ static int bos_check_damage(Enemy* e)
 	return 0;
 }
 
-// The moths (kind 15 under 0x4b4ec0): the port keeps them as one swarm point that flies at James
-// ({0.4, 0.6, 1.0, 1.0} x a speed growing from 500), settles on him (attack 0x44) and holds him
-// (0x45, 0.05 every 1/60 s) until he struggles free; then they flee.
+// The moths (kind 15): Mary releases a swarm (0x4b4ec0 case 0) that fills the 32 EnLOCAL slots she
+// leaves free (0x4a5690), so 31. The first hunts James and the others follow it; each steers for
+// itself with its own noise (0x4ab780) through walls (its flags 10 hold bit 8, 0x4a9e60). The states
+// (0x4ac070): 0 hunt 0x4aba30, 1 on James 0x4abc00, 2 leave 0x4abcb0, 3 follow the first 0x4abe30,
+// 4 flutter about a spot 0x4abf40 (room 202 in the apartments, 0x59bba0).
 //
-// Drawing: Mary releases 33 of them (0x4b4ec0 case 0). Each is a camera-facing quad 100 units across
-// (half size 50 from 0x4a5ec0) with a 2 x 2 sheet of wing beats, fly1.tbn2 (0x4a46f0); its frame
-// runs through the sheet at 0x400 / 0x2580 of a turn per tick (0x4ac070). Every moth steers at the
-// swarm's target with its own noise (0x4ab780), at chest height (y -16800) while it flies at James,
-// on him while it holds him, and off towards one of three exits when it flees (0x4abcb0), where the
-// PC removes them. The port gives each moth a fixed orbit around the swarm point instead of the
-// steering, with the PC's look, count, size and flap rate.
-#define MOTH_COUNT 33
+// Drawing (0x4a46f0): two camera-facing quads a moth, 100 units across (half size 50 from 0x4a5ec0),
+// one on it and one (25, 25, 25) off it, an offset that three spins turn round it and that breathes.
+// Both show the same quarter of the 2 x 2 sheet of wing beats, fly1.tbn2: the frame runs through the
+// sheet at 0x400 / 0x2580 of a turn per tick (0x4ac070).
+#define MOTH_COUNT 31
+enum { MOTH_HUNT, MOTH_ON_JAMES, MOTH_LEAVE, MOTH_FOLLOW, MOTH_FLUTTER };
+typedef struct {
+	float at[3], vel[3];
+	float yaw;               // +0x24, also the character's yaw
+	float turn;              // +0xd8
+	float v, dv, dy;         // +0xd0 speed, +0xd4 its change, +0xdc climb
+	float spin[3], dspin[3]; // +0xa8, +0xb8: the second quad's turn and its speed
+	float off, doff;         // +0xe0, +0xe4: how far off it is
+	float frame;             // +0x14
+	float home[3];           // the spot it flutters about (character +0xcc)
+} Moth;
 static struct {
-	bool on;
-	float cx, cy, cz;        // swarm centre
-	float spread;            // orbit radius
-	float flee;              // seconds since they let go, 0 while they hunt or hold
-	float idle;              // seconds since Mary last steered them
-	float t;
+	Moth m[MOTH_COUNT];
+	int n;                   // 0 none
+	int state, sub;          // of the first moth (the others follow it), or MOTH_FLUTTER for all
+	int leave;               // the exit it took
+	float pace, timer, near; // +0xcc its growing speed, its patience and the wait at James in ticks
+	float step;              // time towards the next 30 fps step
 } s_moths;
 static Character s_moth_chr;
 static bool s_moth_ok, s_moth_tried;
@@ -4887,26 +4899,216 @@ static void moths_load(void)
 		s_moth_chr.draws[i].flags |= 2;
 }
 
-static void moths_update(float dt)
+// 0x4ab0f0 (the swarm) and 0x4ab430 (the flutterers).
+static void moth_init(Moth* m, float x, float y, float z, float yaw)
 {
-	if (!s_moths.on)
+	memset(m, 0, sizeof *m);
+	m->at[0] = x, m->at[1] = y, m->at[2] = z, m->yaw = yaw;
+	m->frame = rnd() * 9600.0f;
+	for (int i = 0; i < 3; i++) {
+		m->spin[i] = (rnd() * 2.0f - 1.0f) * PI;           // 0x40490fdb
+		m->dspin[i] = (rnd() * 2.0f - 1.0f) * 4.0f * PI;   // 0x41490fdb
+	}
+	m->off = 25.0f;
+}
+
+// Mary lets the swarm go at her own place (0x4b4ec0 case 0), looking at James.
+static void moths_release(const Enemy* e, const EnPlayer* p)
+{
+	moths_load();
+	memset(&s_moths, 0, sizeof s_moths);
+	float yaw = dir_to(e->x, e->z, p->x, p->z);
+	s_moths.n = MOTH_COUNT;
+	for (int i = 0; i < s_moths.n; i++)
+		moth_init(&s_moths.m[i], e->x, e->y, e->z, yaw);
+	s_moths.m[0].v = s_moths.pace = 500.0f;                  // 0x4aba30's first call
+	static const float t[5] = { 300.0f, 300.0f, 300.0f, 400.0f, 600.0f };
+	s_moths.timer = t[s_diff], s_moths.near = 15.0f;
+	float pos[3] = { e->x, e->y, e->z };
+	sfx_play_at(18866, 1.0f, pos);
+}
+
+// The swarm gives up (Mary's 0x4b42b0, 0x4b4900 and 0x4b4ec0 set the first moth's state 2).
+static void moths_let_go(void)
+{
+	if (s_moths.n && s_moths.state < MOTH_LEAVE)
+		s_moths.state = MOTH_LEAVE, s_moths.sub = 0;
+}
+
+static void moths_clear(void)                                  // 0x4ab1c0
+{
+	if (s_moths.n && s_moths.state != MOTH_FLUTTER)
+		sfx_stop(18866);
+	s_moths.n = 0;
+}
+
+static float dist3(const float a[3], const float b[3])
+{
+	return sqrtf((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
+}
+
+// 0x4ab780, once every 1/30 s: climb, turn and speed towards a target.
+static void moth_steer(Moth* m, const float at[3], float keep, float rate, float want)
+{
+	m->dy = (rnd_signed(-250.0f, 0.1f) + m->dy - (m->at[1] - at[1]) * 0.05f) * 0.95f;
+	m->turn = keep * m->turn + wrap(dir_to(m->at[0], m->at[2], at[0], at[2]) - m->yaw) * 0.1f;
+	approach_angle(&m->yaw, m->yaw + m->turn, rate * 2.0f);  // 0x4a6d60: rate x 60 a second
+	m->dv = (rnd_signed(-250.0f, 0.1f) + m->dv - (m->v - want) * 0.1f) * 0.98f;
+	m->v += m->dv;
+	if (m->v < want * 0.5f) m->v = want * 0.5f, m->dv = 0.0f;
+	else if (m->v > want * 2.0f) m->v = want * 2.0f, m->dv = 0.0f;
+	m->vel[0] = sinf(m->yaw) * m->v;
+	m->vel[1] = m->dy;
+	m->vel[2] = cosf(m->yaw) * m->v;
+	m->doff = (rnd_signed(-5.0f, 0.1f) + m->doff - (m->off - 25.0f) * 0.05f) * 0.95f;
+	m->off += m->doff;
+}
+
+// One 30 fps step of the swarm. James' chest is taken as y -16800 whatever he does.
+static void moths_step(const EnPlayer* p)
+{
+	static const float k[5] = { 0.4f, 0.6f, 1.0f, 1.0f, 1.5f };
+	static const float exits[3][3] = {                       // 0x892840
+		{ 58600.0f, -16500.0f, 63600.0f }, { 61400.0f, -16500.0f, 63600.0f }, { 58600.0f, -16500.0f, 56400.0f } };
+	Moth* m = &s_moths.m[0];
+	float james[3] = { p->x, -16800.0f, p->z };
+	switch (s_moths.state) {
+	case MOTH_HUNT: {                                        // 0x4aba30
+		float d = hypotf(p->x - m->at[0], p->z - m->at[2]);
+		s_moths.pace += 250.0f / 30.0f;
+		moth_steer(m, james, 0.8f, 0.0872665f, k[s_diff] * sqrtf(d * 0.002f) * s_moths.pace);
+		s_moths.timer -= 2.0f;
+		if (s_moths.timer <= 0.0f) {
+			moths_let_go();
+		} else if (d < 250.0f) {
+			if (combat_spraying())                           // 0x4a62f0: the Hyper Spray keeps them off
+				moths_let_go();
+			else if ((s_moths.near -= 2.0f) < 1.0f)
+				s_moths.state = MOTH_ON_JAMES;
+		}
+		break;
+	}
+	case MOTH_ON_JAMES:                                      // 0x4abc00
+		moth_steer(m, james, 0.9f, 0.0872665f, k[s_diff] * 1500.0f);
+		break;
+	case MOTH_LEAVE: {                                       // 0x4abcb0: by the exit farthest from it
+		if (s_moths.sub == 0) {
+			float far = 0.0f;
+			for (int i = 0; i < 3; i++) {
+				float d = dist3(exits[i], m->at);
+				if (d > far) far = d, s_moths.leave = i;
+			}
+			s_moths.sub = 1;
+		}
+		float at[3] = { exits[s_moths.leave][0], exits[s_moths.leave][1], exits[s_moths.leave][2] };
+		if (s_moths.sub == 2)
+			at[1] = -15000.0f;                               // and down through the floor there
+		moth_steer(m, at, 0.8f, 0.0872665f, 2500.0f);
+		if (s_moths.sub == 1) {
+			if (dist3(at, m->at) < 1500.0f)
+				s_moths.sub = 2;
+		} else if (m->at[1] > -15500.0f) {
+			moths_clear();
+			return;
+		}
+		break;
+	}
+	}
+	for (int i = 1; i < s_moths.n; i++) {                    // 0x4abe30
+		Moth* f = &s_moths.m[i];
+		f->yaw = wrap(f->yaw + rnd_signed(-0.5235988f, 0.1f));   // state byte 3 stays 0: every call
+		f->v = 1500.0f;
+		if (s_moths.state == MOTH_ON_JAMES)
+			moth_steer(f, james, 0.8f, 0.0872665f, 1500.0f);
+		else
+			moth_steer(f, m->at, 0.8f, 0.1745329f, fmaxf(dist3(m->at, &f->at[0]) * 0.002f, 1.0f) * 1500.0f);
+	}
+}
+
+// 0x4ab5d0: a flutterer keeps 50 off the walls.
+static void moth_walls(Moth* m)
+{
+	if (s_col)
+		col_push(s_col, m->at, &m->at[2], m->at[1], 1.0f, 50.0f);
+}
+
+// One 30 fps step of the moths of room 202 (0x4abf40): about their spot, or James' lit flashlight
+// (600 ahead of him, at their own height) where one can see him.
+static void moths_flutter(const EnPlayer* p)
+{
+	for (int i = 0; i < s_moths.n; i++) {
+		Moth* m = &s_moths.m[i];
+		m->yaw = wrap(m->yaw + rnd_signed(-0.5235988f, 0.1f));
+		m->v = 500.0f;
+		bool lit = p->light && p->alive;
+		if (lit && s_col) {
+			float x = p->x, z = p->z;
+			col_clamp_ray(s_col, m->at[0], m->at[2], &x, &z, m->at[1]);
+			lit = hypotf(x - p->x, z - p->z) < 1.0f;         // 0x4aa490
+		}
+		if (lit) {
+			float at[3] = { p->x + sinf(p->yaw) * 600.0f, m->home[1], p->z + cosf(p->yaw) * 600.0f };
+			moth_steer(m, at, 0.9f, 0.1745329f, 1500.0f);
+		} else {
+			moth_steer(m, m->home, 0.9f, 0.0872665f, 500.0f);
+		}
+		m->vel[1] *= 3.0f;
+	}
+}
+
+// Room 202 of the apartments (stage 7, room id 0x16): five moths within 500 of a spot by the wall
+// (0x8e5f24), put there as James comes in and gone as he leaves (0x59bba0, 0x4ab430, 0x4ab1c0).
+static void moths_room(const EnPlayer* p)
+{
+	bool here = s_stage == 7 && bgm_room_id(ev_glb_crd(), p->x, p->z) == 0x16;
+	if (here == (s_moths.n && s_moths.state == MOTH_FLUTTER))
 		return;
-	s_moths.t += dt;
-	s_moths.idle += dt;
-	if (s_moths.flee == 0.0f && s_moths.idle > 0.1f)
-		s_moths.flee = 0.001f;      // Mary moved on (they let go, gave up, or she was hit): they flee
-	if (s_moths.flee > 0.0f) {
-		s_moths.flee += dt;
-		s_moths.cy -= 700.0f * dt;          // up and away (y points down)
-		s_moths.spread += 400.0f * dt;
-		if (s_moths.flee > 2.5f)
-			s_moths.on = false;
+	if (!here) {
+		moths_clear();
+		return;
+	}
+	moths_load();
+	memset(&s_moths, 0, sizeof s_moths);
+	s_moths.n = 5;
+	s_moths.state = MOTH_FLUTTER;
+	for (int i = 0; i < s_moths.n; i++) {
+		Moth* m = &s_moths.m[i];
+		float at[3];
+		for (int a = 0; a < 3; a++)
+			at[a] = (rnd() * 2.0f - 1.0f) * 500.0f;          // 0x448870
+		moth_init(m, -22800.0f + at[0], -700.0f + at[1], 59200.0f + at[2], 0.0f);
+		m->home[0] = -22800.0f, m->home[1] = -700.0f, m->home[2] = 59200.0f;
+	}
+}
+
+static void moths_update(const EnPlayer* p, float dt)
+{
+	if (s_stage == 7)
+		moths_room(p);
+	if (!s_moths.n)
+		return;
+	s_moths.step += dt;
+	while (s_moths.n && s_moths.step >= 1.0f / 30.0f) {
+		s_moths.step -= 1.0f / 30.0f;
+		if (s_moths.state == MOTH_FLUTTER) moths_flutter(p);
+		else moths_step(p);
+	}
+	for (int i = 0; i < s_moths.n; i++) {
+		Moth* m = &s_moths.m[i];
+		m->at[0] += m->vel[0] * dt, m->at[1] += m->vel[1] * dt, m->at[2] += m->vel[2] * dt;
+		if (s_moths.state == MOTH_FLUTTER)
+			moth_walls(m);
+		for (int a = 0; a < 3; a++)
+			m->spin[a] = wrap(m->spin[a] + m->dspin[a] * dt);
+		m->frame += 1024.0f * 60.0f * dt;                    // 0x400 a tick, 0x960 a frame, four frames
+		while (m->frame >= 9600.0f)
+			m->frame -= 9600.0f;
 	}
 }
 
 static void moths_draw(const C3D_Mtx* view, int uModelView, int uBones)
 {
-	if (!s_moths.on || !s_moth_ok)
+	if (!s_moths.n || !s_moth_ok)
 		return;
 	// the view's rotation transposed turns the quads to the camera; 100 units across
 	float rot[3][3];
@@ -4915,23 +5117,17 @@ static void moths_draw(const C3D_Mtx* view, int uModelView, int uBones)
 		rot[i][1] = view->r[1].c[3 - i] * 100.0f;
 		rot[i][2] = view->r[2].c[3 - i] * 100.0f;
 	}
-	float at[3] = { s_moths.cx, s_moths.cy, s_moths.cz };
+	float at[3] = { s_moths.m[0].at[0], s_moths.m[0].at[1], s_moths.m[0].at[2] };
 	chrlight_at(at, false);
-	for (int k = 0; k < MOTH_COUNT; k++) {
-		// a fixed pseudo-random orbit per moth
-		float a = k * 2.399963f, sp = 0.6f + (k % 7) * 0.12f, h = ((k * 37) % 11 - 5) * 0.12f;
-		float ang = a + s_moths.t * sp * (k & 1 ? 1.0f : -1.0f);
-		float r = s_moths.spread * (0.35f + ((k * 53) % 13) / 19.0f);
-		float x = s_moths.cx + cosf(ang) * r;
-		float z = s_moths.cz + sinf(ang) * r;
-		float y = s_moths.cy + h * s_moths.spread + sinf(s_moths.t * 7.0f + k) * 40.0f;
-		C3D_Mtx model, mv;
-		Mtx_Identity(&model);
-		Mtx_Translate(&model, x, y, z, true);
-		Mtx_Multiply(&mv, view, &model);
-		C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, uModelView, &mv);
-		// 0x400 per tick on a 0x2580 cycle of four frames, at 60 ticks a second
-		int frame = (int)((s_moths.t * 60.0f * 1024.0f + k * 2400.0f) / 2400.0f) & 3;
+	for (int k = 0; k < s_moths.n; k++) {
+		const Moth* o = &s_moths.m[k];
+		C3D_Mtx turn;                                        // 0x4a3640: x, y, then z
+		Mtx_Identity(&turn);
+		Mtx_RotateZ(&turn, o->spin[2], true);
+		Mtx_RotateY(&turn, o->spin[1], true);
+		Mtx_RotateX(&turn, o->spin[0], true);
+		C3D_FVec off = Mtx_MultiplyFVec3(&turn, FVec3_New(o->off, o->off, o->off));
+		int frame = (int)(o->frame / 2400.0f) & 3;
 		for (int b = 0; b < 4; b++) {
 			Mtx34* m = &s_moth_chr.skin[b];
 			memset(m, 0, sizeof *m);
@@ -4939,53 +5135,55 @@ static void moths_draw(const C3D_Mtx* view, int uModelView, int uBones)
 				for (int i = 0; i < 3; i++)
 					m->m[i][0] = rot[i][0], m->m[i][1] = rot[i][1], m->m[i][2] = rot[i][2];
 		}
-		chr_draw(&s_moth_chr, uBones);
+		for (int q = 0; q < 2; q++) {
+			C3D_Mtx model, mv;
+			Mtx_Identity(&model);
+			Mtx_Translate(&model, o->at[0] + (q ? off.x : 0.0f), o->at[1] + (q ? off.y : 0.0f), o->at[2] + (q ? off.z : 0.0f), true);
+			Mtx_Multiply(&mv, view, &model);
+			C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, uModelView, &mv);
+			chr_draw(&s_moth_chr, uBones);
+		}
 	}
 }
 
+// Mary's Generate state (0x4b4ec0): she lets the swarm go and drifts after James until it has gone.
 static void bos_moths(Enemy* e, const EnPlayer* p, float dt)
 {
-	static const float k[5] = { 0.4f, 0.6f, 1.0f, 1.0f, 1.5f };
 	static const float meter[5] = { 0.5f, 0.5f, 1.0f, 2.0f, 2.0f };
 	switch (e->slv) {
 	case 0:
-		e->aux[0] = e->x, e->aux[1] = e->z, e->aux[2] = 500.0f;
-		e->aux[3] = 0.0f;
-		moths_load();
-		s_moths.on = true, s_moths.flee = 0.0f;
-		s_moths.cx = e->x, s_moths.cy = e->y, s_moths.cz = e->z, s_moths.spread = 150.0f;
-		{ float pos[3] = { e->x, e->y, e->z }; sfx_play_at(18866, 1.0f, pos); }
+		if (e->anim != 8 && e->anim != 1) anim_set(e, 1);
+		moths_release(e, p);
 		e->slv = 1;
 		break;
-	case 1: {
-		float dx = p->x - e->aux[0], dz = p->z - e->aux[1], d = hypotf(dx, dz);
-		e->aux[2] += 250.0f * dt;
-		float v = k[s_diff] * sqrtf(d * 0.002f) * e->aux[2] * dt;
-		if (d > 1.0f) e->aux[0] += dx / d * fminf(v, d), e->aux[1] += dz / d * fminf(v, d);
-		e->aux[3] += dt;
-		s_moths.cx = e->aux[0], s_moths.cz = e->aux[1];
-		s_moths.cy += (-16800.0f - s_moths.cy) * fminf(1.0f, 2.0f * dt);   // down to chest height
-		s_moths.spread += (300.0f - s_moths.spread) * fminf(1.0f, dt);
-		if (d < 250.0f && !p->maria && p->alive) {
-			combat_damage_james(0x44, 1.0f, e->aux[0], e->aux[1]);
-			combat_grab_james(meter[s_diff]);
-			e->slv = 2;
-		} else if (e->aux[3] > (s_diff >= 3 ? 400.0f : 300.0f) / 60.0f) {
+	case 1:
+		if (s_moths.state == MOTH_ON_JAMES) {
+			if (!p->maria && p->alive) {
+				combat_damage_james(0x44, 1.0f, s_moths.m[0].at[0], s_moths.m[0].at[2]);
+				combat_grab_james(meter[s_diff]);
+				e->slv = 2;
+			}
+		} else if (s_moths.state == MOTH_LEAVE) {
 			go_raw(e, BOS_DISTANCE);
+			return;
+		}
+		break;
+	case 2:
+		combat_hold_damage(0.05f, dt);
+		if (!combat_held()) {
+			moths_let_go();
+			e->slv = 3;
+		}
+		break;
+	case 3:
+		if (bos_can_attack(e, p) == 2) {
+			go_raw(e, bos_special_spot(e) ? BOS_SWIPE : BOS_GRAB);
+			return;
 		}
 		break;
 	}
-	case 2:
-		combat_hold_damage(0.05f, dt);
-		// on James: around his body (he stands on the floor, his chest about 900 above it)
-		s_moths.cx += (p->x - s_moths.cx) * fminf(1.0f, 4.0f * dt);
-		s_moths.cz += (p->z - s_moths.cz) * fminf(1.0f, 4.0f * dt);
-		s_moths.cy += (p->y - 900.0f - s_moths.cy) * fminf(1.0f, 4.0f * dt);
-		s_moths.spread += (110.0f - s_moths.spread) * fminf(1.0f, 3.0f * dt);
-		if (!combat_held()) go_raw(e, BOS_DISTANCE);
-		break;
-	}
-	s_moths.idle = 0.0f;
+	if (!s_moths.n)
+		go_raw(e, BOS_APPROACH);
 }
 
 static void bos_move(Enemy* e, const EnPlayer* p, float dt)    // 0x4b4a10
@@ -4993,19 +5191,33 @@ static void bos_move(Enemy* e, const EnPlayer* p, float dt)    // 0x4b4a10
 	if (e->mlv != BOS_GRAB) {
 		e->aux2 = fminf(e->aux2 + 250.0f * dt, bos_speed() * (e->slv == 2 ? 1.5f : 1.0f));
 		if (e->anim == 8) e->aux2 = fmaxf(e->aux2 - 500.0f * dt, 0.0f);
-		approach_angle(&e->path_angle, e->mark_angle, 0.0349f * dt * 60.0f);
+		// +0xc8 follows the way to her mark, slowly while the moths fly (+0xcc: 0x4b4c10, 0x4b4ec0)
+		float f = pc_frames(dt), off = wrap(e->mark_angle - e->path_angle);
+		e->aux[0] = e->aux[0] * powf(0.95f, f) + off * (e->mlv == BOS_MOTHS ? 0.006f : 0.05f) * f;
+		approach_angle(&e->path_angle, e->path_angle + e->aux[0], 0.0349f * dt * 60.0f);
 		e->vx = sinf(e->path_angle) * e->aux2;
 		e->vz = cosf(e->path_angle) * e->aux2;
 	}
 	if (e->anim != 4)                  // the body turns to James at 1 degree a tick
 		approach_angle(&e->yaw, dir_to(e->x, e->z, p->x, p->z), 0.01745f * dt * 60.0f);
 	// hovering about y -17500, and a dip when James swings at her within 750 (0x4b44b0)
-	float term = e->anim == 8 ? (-17500.0f - e->y) * 0.2f : (rnd() - 0.5f) * 100.0f;
+	float term = e->anim == 8 || e->mlv == BOS_MOTHS ? (-17500.0f - e->y) * 0.2f : (rnd() - 0.5f) * 100.0f;
 	e->aux3 = (term + e->aux3 - (e->y + 17500.0f) * 0.01f) * 0.98f;
 	if (p->stomping && e->p_dist < 750.0f && e->y < -16950.0f) e->aux3 = 500.0f;
 	if ((e->y < -17700.0f && e->aux3 < 0.0f) || (e->y >= -17300.0f && e->aux3 > 0.0f)) e->aux3 *= 0.5f;
 	e->y += e->aux3 * dt;
 	if (e->y > -16300.0f) e->y = -16300.0f;
+}
+
+// 0x4b42b0: out of ammunition, the fight ends all the same after 30 s (300 on hard).
+static bool bos_out_of_ammo(Enemy* e, float dt)
+{
+	if (combat_has_ammo() || (e->clock -= dt) > 0.0f)
+		return false;
+	moths_let_go();
+	e->hp = 0.0f;
+	go_raw(e, BOS_DEAD);
+	return true;
 }
 
 static void bos_update(Enemy* e, const EnPlayer* p, float dt)
@@ -5043,6 +5255,7 @@ static void bos_update(Enemy* e, const EnPlayer* p, float dt)
 	int ticks = (int)(dt * 60.0f + 0.5f);
 	switch (e->mlv) {
 	case BOS_APPROACH: case BOS_DISTANCE: {
+		if (bos_out_of_ammo(e, dt)) break;
 		if (bos_check_damage(e) == 1 && e->mlv == BOS_DISTANCE) go_raw(e, BOS_APPROACH);
 		if (e->mlv == BOS_DEAD) break;
 		if (e->anim != 1 && e->anim != 8) anim_set(e, 1);
@@ -5065,16 +5278,12 @@ static void bos_update(Enemy* e, const EnPlayer* p, float dt)
 		else if (c == 2) go_raw(e, BOS_GRAB);
 		// the moths: 0.005 a PC call (0x4b4300), 30 calls a second (it was rolled every port frame,
 		// twice as often at 60 fps)
-		else if (e->p_dist >= 1500.0f && chance(0.005f, dt)) go_raw(e, BOS_MOTHS);
-		// out of ammunition (0x4b42b0): after 30 s (300 on hard) the fight ends all the same
-		if (!combat_has_ammo()) {
-			e->clock -= dt;
-			if (e->clock <= 0.0f) { e->hp = 0.0f; go_raw(e, BOS_DEAD); }
-		}
+		else if (e->p_dist >= 1500.0f && !s_moths.n && chance(0.005f, dt)) go_raw(e, BOS_MOTHS);
 		break;
 	}
 	case BOS_MOTHS:
-		if (bos_check_damage(e) == 2) break;
+		if (bos_check_damage(e) == 2 || bos_out_of_ammo(e, dt)) break;
+		e->mark_angle = dir_to(e->x, e->z, p->x + sinf(p->yaw) * 550.0f, p->z + cosf(p->yaw) * 550.0f);
 		bos_moths(e, p, dt);
 		break;
 	case BOS_GRAB: {
@@ -6457,7 +6666,7 @@ void enemy_exit(void)
 	if (s_moth_ok)
 		chr_free(&s_moth_chr);
 	s_moth_ok = s_moth_tried = false;
-	s_moths.on = false;
+	moths_clear();
 	for (int m = 0; m < MDL_COUNT; m++) {
 		if (s_mdl[m].loaded) {
 			chr_free(&s_mdl[m].chr);
@@ -6558,7 +6767,7 @@ void enemy_clear(void)
 	memset(s_en, 0, sizeof s_en);
 	memset(s_comm, 0, sizeof s_comm);
 	s_col = NULL;
-	s_moths.on = false;
+	moths_clear();
 }
 
 // The model of an Enemy_List kind, -1 for kinds the port does not spawn from the list
@@ -6841,10 +7050,10 @@ void enemy_update(const EnPlayer* p, float dt)
 		s_spawn_again = false;          // set again while a model's files are still on their way
 		spawn_list(s_stage, s_col);
 	}
-	moths_update(dt);
 	for (int i = 0; i < 8; i++)
 		if (s_comm[i].time > 0.0f)
 			s_comm[i].time -= pc_frames(dt);
+	moths_update(p, dt);
 	EnPlayer mp;
 	bool with_maria = maria_target(p, &mp);
 	for (int i = 0; i < ENEMY_MAX; i++) {
@@ -6890,6 +7099,15 @@ void enemy_update(const EnPlayer* p, float dt)
 				fprintf(s_log, "%lu e%d k%d s%d.%d c%d a%d f%.1f%s hp%.0f en%.0f dmg%.0f d%.0f yaw%.2f at %.0f %.0f y%.0f\n", n, i,
 				        e->kind, e->mlv, e->slv, e->corpse_open, e->anim, e->frame, e->anim_end ? "e" : "", e->hp, e->endurance,
 				        e->damage, e->p_dist, e->yaw, e->x, e->z, e->y);
+		}
+		if (s_moths.n) {                 // the swarm's middle, and its first moth
+			float c[3] = { 0.0f, 0.0f, 0.0f };
+			for (int i = 0; i < s_moths.n; i++)
+				for (int a = 0; a < 3; a++)
+					c[a] += s_moths.m[i].at[a] / s_moths.n;
+			const float* f = s_moths.m[0].at;
+			fprintf(s_log, "%lu moths %d s%d.%d first %.0f %.0f %.0f v%.0f middle %.0f %.0f %.0f\n", n, s_moths.n,
+			        s_moths.state, s_moths.sub, f[0], f[1], f[2], s_moths.m[0].v, c[0], c[1], c[2]);
 		}
 		if (!(n & 63))
 			fflush(s_log);
