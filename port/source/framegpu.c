@@ -102,7 +102,7 @@ void frame_gpu_parts_enable(bool on) { s_parts = on; }
 float frame_gpu_ms(void) { return s_gpu_ms; }
 float frame_span_ms(void) { return s_span_ms; }
 
-static int s_opt = GPUOPT_MAP | GPUOPT_SOFT | GPUOPT_FADE;
+static int s_opt = GPUOPT_MAP | GPUOPT_SOFT | GPUOPT_FADE | GPUOPT_RIM;
 bool frame_opt(int bit) { return (s_opt & bit) != 0; }
 void frame_opt_set(int bits) { s_opt = bits; }
 

@@ -1381,6 +1381,83 @@ static C3D_ProcTex s_fade;
 static C3D_ProcTexLut s_fade_map, s_fade_alpha;
 static C3D_ProcTexColorLut s_fade_col;
 
+static FogVtx vb[(FOG_MAX + BLOW_MAX) * 5];
+
+// The rim of a sprite that shows nothing: its alpha is the vertex's times the texture's times the fade,
+// so past the ring where that comes to less than 1.5 of 255 the blend changes a pixel by less than one
+// step, and the sprites (seven to ten screens of them in the streets) need not cover it. s_amax is the
+// texture's largest alpha in each 8 x 8 tile; a sprite's window is some 28 texels across.
+// 3DS-only (debug.txt gpuopt, framegpu.h).
+#define RIM_ALPHA 1.5f
+#define AMAX_TILES 64
+static u8 s_amax[AMAX_TILES][AMAX_TILES];   // by row of tiles from v 1 down
+static int s_amax_n;                        // tiles across, 0: not read
+
+static void amax_init(const C3D_Tex* t)
+{
+	s_amax_n = 0;
+	if (t->fmt != GPU_ETC1A4 || t->width != t->height || t->width / 8 > AMAX_TILES)
+		return;
+	const int n = t->width / 8;
+	const u8* p = t->data;                  // a tile: four blocks of 8 bytes of alpha and 8 of colour
+	for (int i = 0; i < n * n; i++, p += 64) {
+		int m = 0;
+		for (int b = 0; b < 4; b++)
+			for (int k = 0; k < 8; k++) {
+				int v = p[b * 16 + k];
+				m = (v & 15) > m ? v & 15 : m;
+				m = v >> 4 > m ? v >> 4 : m;
+			}
+		s_amax[i / n][i % n] = (u8)(m * 17);
+	}
+	s_amax_n = n;
+}
+
+// How far out from its centre a sprite of vb still shows, 0..1.
+static float sprite_reach(const FogVtx* s)
+{
+	const int n = s_amax_n, mask = n - 1;
+	float u0 = s[1].u, u1 = s[1].u, v0 = s[1].v, v1 = s[1].v;
+	for (int k = 2; k <= 4; k++) {
+		u0 = s[k].u < u0 ? s[k].u : u0, u1 = s[k].u > u1 ? s[k].u : u1;
+		v0 = s[k].v < v0 ? s[k].v : v0, v1 = s[k].v > v1 ? s[k].v : v1;
+	}
+	const float edge = 0.125f / (float)n;   // a texel, which the filter reaches over
+	int x0 = (int)floorf((u0 - edge) * (float)n), x1 = (int)floorf((u1 + edge) * (float)n);
+	int y0 = (int)floorf((1.0f - v1 - edge) * (float)n), y1 = (int)floorf((1.0f - v0 + edge) * (float)n);
+	int m = 0;
+	for (int y = y0; y <= y1; y++)
+		for (int x = x0; x <= x1; x++) {
+			int a = s_amax[y & mask][x & mask];
+			m = a > m ? a : m;
+		}
+	float a = (float)(s[0].c[3] * m) * (1.0f / 255.0f);
+	return a > RIM_ALPHA ? 1.0f - RIM_ALPHA / a : 0.0f;
+}
+
+// Pulls the sprites' corners in to their reach and drops the ones with none; returns how many stay.
+static int rim_cut(int n, float (*order)[2])
+{
+	int m = 0;
+	for (int i = 0; i < n; i++) {
+		FogVtx* v = &vb[(int)order[i][1] * 5];
+		float r = sprite_reach(v);
+		if (r <= 0.0f)
+			continue;
+		for (int k = 1; k <= 4; k++) {
+			v[k].x = v[0].x + (v[k].x - v[0].x) * r;
+			v[k].y = v[0].y + (v[k].y - v[0].y) * r;
+			v[k].z = v[0].z + (v[k].z - v[0].z) * r;
+			v[k].u = v[0].u + (v[k].u - v[0].u) * r;
+			v[k].v = v[0].v + (v[k].v - v[0].v) * r;
+			v[k].mx *= r, v[k].my *= r;
+		}
+		order[m][0] = order[i][0], order[m][1] = order[i][1];
+		m++;
+	}
+	return m;
+}
+
 static void fade_init(void)
 {
 	C3D_ProcTexInit(&s_fade, 0, 128);
@@ -1418,7 +1495,6 @@ static void fade_init(void)
 // post-transform vertex cache (keyed by index, kept across draws) handed some sprites vertices
 // of the last frame's sprites or of the characters drawn just before, all drawn with indices
 // from 0: the soft sprites came out as hard-edged, nearly opaque rectangles.
-static FogVtx vb[(FOG_MAX + BLOW_MAX) * 5];
 static void emit(u8* buf, const C3D_Mtx* proj, const C3D_Mtx* view, const C3D_Mtx* ortho, int n,
                  const float (*order)[2], const FogVtx* sq);
 
@@ -1712,6 +1788,8 @@ void fog_draw(const C3D_Mtx* proj, const C3D_Mtx* view, const C3D_Mtx* ortho)
 		qsort(order, n, sizeof order[0], cmp_depth);
 		if (stereo_eyes() == 2)
 			n = stereo_thin(proj, view, n, order);
+		if (s_amax_n && frame_opt(GPUOPT_RIM))
+			n = rim_cut(n, order);
 		nsprites = n;
 		static int last_n = -1;
 		if (last_n >= 0 && (n - last_n > 40 || last_n - n > 40))
@@ -1896,6 +1974,7 @@ bool fog_init(const char* pack_dir)
 	C3D_TexSetFilter(&F.tex, GPU_LINEAR, GPU_LINEAR);
 	C3D_TexSetWrap(&F.tex, GPU_REPEAT, GPU_REPEAT);
 	fade_init();
+	amax_init(&F.tex);
 	F.dvlb = DVLB_ParseFile((u32*)fog_shbin, fog_shbin_size);
 	shaderProgramInit(&F.prog);
 	shaderProgramSetVsh(&F.prog, &F.dvlb->DVLE[0]);

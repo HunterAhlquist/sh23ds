@@ -40,6 +40,7 @@ enum {
 	GPUOPT_MAP = 1,                  // no fragment light unit on the map while no flashlight shines
 	GPUOPT_SOFT = 2,                 // the Picture's soft pass in one draw, not five
 	GPUOPT_FADE = 4,                 // the fog sprites' fade from a small texture, not the procedural one
+	GPUOPT_RIM = 8,                  // the fog sprites without the rim whose alpha comes to nothing
 };
 bool frame_opt(int bit);
 void frame_opt_set(int bits);
