@@ -1,8 +1,11 @@
 #include "prog_int.h"
+#include "controls.h"
 #include "stagefog.h"
 #include "i18n.h"
 #include "sfx.h"
+#include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 // Stage programs of the Wood Side and Blue Creek apartments (stages 6..13), ported from the PC
@@ -98,34 +101,49 @@ static int s07_clock_time(Prog* p)
 	PROG_END(p)
 }
 
-// The needles on the open clock (case 8 of 0x59c4b0): left / right turn the time, B leaves. The PC
-// plays SE 0x426c when the hands stop inside the 9:10 window, a hint kept here. The hands' sound
-// 0x3e83 loops from the moment the clock is open (case 3), unheard (0x5148f0 with -960) except
-// while they turn, and is stopped on leaving. Its level while they turn comes from a table by a
-// value the encrypted 0x56e3b0 returns; the port plays it at its full level.
+// How far the stick or a direction key turns the hands this frame, forwards positive (case 8 of
+// 0x59c4b0): the longer axis of the stick, right or up forwards, as 0x4a2500 / 0x4a2560 read it (the
+// byte less 27, a hundredth each); with the stick at rest a key at 1.
+static float clock_turn(u32 held)
+{
+	circlePosition cp;
+	hidCircleRead(&cp);
+	controls_stick(&cp);
+	float v = (float)(abs(cp.dx) >= abs(cp.dy) ? cp.dx : cp.dy) * 128.0f / STICK_RIM;
+	if (v >= 27.0f)
+		return fminf((v - 27.0f) * 0.01f, 1.0f);
+	if (v <= -28.0f)
+		return fmaxf((v + 28.0f) * 0.01f, -1.0f);
+	return held & (KEY_DRIGHT | KEY_DUP) ? 1.0f : held & (KEY_DLEFT | KEY_DDOWN) ? -1.0f : 0.0f;
+}
+
+// The needles on the open clock (case 8 of 0x59c4b0): the hands turn 1920 of the clock's units (30
+// minutes) a second (0x746e84), B leaves. The PC plays SE 0x426c when the hands stop inside the 9:10
+// window, a hint kept here. The hands' sound 0x3e83 loops from the moment the clock is open (case
+// 3), unheard (0x5148f0 with -960) except while they turn, and is stopped on leaving. Its level
+// while they turn is the effects volume option's (0x8a73b8 x 127 through the 0.1 dB table 0x8a73c0),
+// so full here, where sfx.c applies the option.
 static int clock_needles(Prog* p)
 {
 	if (!sfx_playing(0x3e83))
 		sfx_play(0x3e83, 0.0f, 0.0f);
-	if (!p_flag(83)) {
-		int d = 0;
-		if (p->held & (KEY_DRIGHT | KEY_CPAD_RIGHT)) d = 32;
-		if (p->held & (KEY_DLEFT | KEY_CPAD_LEFT)) d = -32;
-		if (d) {
-			int t = CLOCK + d;
+	float turn = clock_turn(p->held);
+	if (turn != 0.0f) {
+		if (!p_flag(83)) {
+			int t = CLOCK + (int)(p->dt * turn * 1920.0f);
 			if (t < 0) t += 0xb400;
 			if (t > 0xb400) t -= 0xb400;
 			CLOCK = (u16)t;
-			if (!p->work[0]) sfx_set_volume(0x3e83, 1.0f);
-			p->work[0] = 1;
-		} else {
-			if (p->work[0]) {
-				sfx_set_volume(0x3e83, 0.0f);
-				if (CLOCK_OK)
-					p_se(0x426c);
-			}
-			p->work[0] = 0;
 		}
+		if (!p->work[0]) sfx_set_volume(0x3e83, 1.0f);
+		p->work[0] = 1;
+	} else {
+		if (p->work[0]) {
+			sfx_set_volume(0x3e83, 0.0f);
+			if (CLOCK_OK)
+				p_se(0x426c);
+		}
+		p->work[0] = 0;
 	}
 	int t = (CLOCK + 0x20) >> 6;
 	char buf[160];
