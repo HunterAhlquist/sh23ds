@@ -117,6 +117,7 @@ static struct {
 	float turned, turn_to;// the 180 turn so far, and the yaw it ends on
 	float cam_lock, stick_at_lock;   // the PC 2D type's camera yaw and stick angle, held across cuts
 	bool cam_locked;
+	float cam_grace;      // seconds the held camera survives the stick in the middle (3DS-only)
 	u32 allow;            // 0x1fba900: the states this one may change to (STATE_NEXT, then the runs)
 	const Clip* clip;
 	float frame;
@@ -138,6 +139,8 @@ void move_interrupt(void) { M.interrupted = true; }
 
 static bool s_inf_stamina;      // the Cheats page: running never tires
 void move_set_infinite_stamina(bool on) { s_inf_stamina = on; }
+static bool s_cut_hold = true;  // Options "Camera Cuts": Keep Heading (the port's) or the PC's rule
+void move_set_cut_hold(bool on) { s_cut_hold = on; }
 
 static bool running(int s) { return s >= MV_RUN1 && s <= MV_RSRUN; }
 static bool moving(int s) { return s >= MV_BACK && s <= MV_RSRUN; }
@@ -310,10 +313,23 @@ void move_update(const MoveInput* in, float* yaw, float dt, MoveOut* out)
 	float dir_yaw = 0.0f;
 	if (!tank) {
 		// Directional Style, the PC's 2D type (0x547bf0, 0x546760, 0x548bf0): the stick's direction
-		// on screen, taken from the camera James saw when he pushed it. After a camera cut that direction holds
-		// until the stick turns more than 30 degrees or comes back to the middle, so he does not
-		// spin round at the cut. He turns towards it at 20 x 0.3235 of the difference a second
-		// and walks or runs along the way he faces, as fast as the stick is tilted.
+		// on screen, taken from the camera James saw when he pushed it, so he does not spin round
+		// at a camera cut. He turns towards it at 20 x 0.3235 of the difference a second and walks
+		// or runs along the way he faces, as fast as the stick is tilted.
+		//
+		// How the held camera is let go is an option (Camera Cuts). "PC" is 0x547bf0's rule: the
+		// old camera's yaw stays in one of two slots (0x1fbac60, picked by 0x1fbac68) until the
+		// stick turns 30 degrees from where it was at the cut (0x1fbab28 against 0x1d82498) or is
+		// let go, then the new camera is taken at once. A player who turns the stick to the new
+		// screen's way of going on passes 30 degrees long before getting there, so James turned
+		// round half way and ran back through the gate he came through, and back again as the
+		// camera cut once more. "Keep Heading", the default, is the port's own (3DS-only,
+		// port/STATUS.md section 3): the stick turning towards the new camera's way of his heading
+		// (the arc from the stick at the cut to that angle) keeps him on his heading, and at the
+		// end of that arc the new camera takes over, where both give the same direction. Turning
+		// the other way steers him against the held camera. After a cut close to a reversal either
+		// way round counts as the arc, and letting the stick go keeps the held camera for 0.25 s,
+		// so a flick across the middle or from one D-Pad key to the opposite one reads the same.
 		// 0x52dd20: the tilt is the length of the two axes read as above, at most 1
 		float mx = in->x, my = in->y;
 		float mag = fminf(sqrtf(fminf(ax, 85.0f) / 85.0f * (fminf(ax, 85.0f) / 85.0f) + ty * ty), 1.0f);
@@ -324,16 +340,33 @@ void move_update(const MoveInput* in, float* yaw, float dt, MoveOut* out)
 		tx = 0.0f;
 		fwd = mag > 0.2f;
 		if (!fwd) {
-			M.cam_locked = false;
+			if (M.cam_locked && (!s_cut_hold || (M.cam_grace -= dt) <= 0.0f))
+				M.cam_locked = false;
 		} else {
 			float sa = atan2f(mx, my);
-			// the port's behind camera turns without cuts: its direction is taken every frame
-			if (!M.cam_locked || in->cam_live || fabsf(wrap(sa - M.stick_at_lock)) >= 0.5236f) {
+			M.cam_grace = 0.25f;
+			// the port's behind camera turns without cuts: its direction is taken every frame. The
+			// PC's rule (Camera Cuts "PC"): the new camera once the stick turns 30 degrees.
+			if (!M.cam_locked || in->cam_live || (!s_cut_hold && fabsf(wrap(sa - M.stick_at_lock)) >= 0.5236f)) {
 				M.cam_lock = in->camera_yaw;
 				M.stick_at_lock = sa;
 				M.cam_locked = true;
 			}
-			float want = M.cam_lock + sa, d = wrap(want - *yaw);
+			// Keep Heading: the stick angle that gives the held heading in the camera now is the held
+			// one plus delta; how far the stick has gone along that arc is taken off its angle
+			float delta = s_cut_hold ? wrap(M.cam_lock - in->camera_yaw) : 0.0f;
+			float p = wrap(sa - M.stick_at_lock), arc = 0.0f;
+			if (fabsf(delta) > 2.3561945f && (p < 0.0f) != (delta < 0.0f))
+				delta -= copysignf(2.0f * PI, delta);   // close to a reversal: the long way round too
+			if (delta != 0.0f && (p < 0.0f) == (delta < 0.0f))
+				arc = fabsf(p) < fabsf(delta) ? p : delta;
+			if (arc == delta && delta != 0.0f) {
+				// the stick is at the new camera's way of the heading or past it: that camera now
+				M.cam_lock = in->camera_yaw;
+				M.stick_at_lock = sa;
+				arc = 0.0f;
+			}
+			float want = M.cam_lock + sa - arc, d = wrap(want - *yaw);
 			ty = mag;
 			if (in->aim && in->locked) {
 				// 0x547bf0 with a target locked (0x1fbad07): the lock turns him (combat.c), and the

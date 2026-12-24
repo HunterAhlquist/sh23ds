@@ -84,7 +84,11 @@ void move_update(const MoveInput* in, float* yaw, float dt, MoveOut* out);
 const MoveOut* move_last(void);
 // Something else (combat, a scene) animated James: the next free clip blends in from there.
 void move_interrupt(void);
-void move_set_infinite_stamina(bool on);   // Cheats: running never tires (no third pace limit, no panting)
+void move_set_infinite_stamina(bool on);
+// Options "Camera Cuts": how Directional Style lets go of the camera held across a cut. Off is the
+// PC's (0x547bf0: the new camera once the stick turns 30 degrees or is let go), on the port's Keep
+// Heading (move.c).
+void move_set_cut_hold(bool on);   // Cheats: running never tires (no third pace limit, no panting)
 const char* move_status(void);
 // The weapon can come up now: the legs are in one of the states whose upper row of 0x6cf7f8 lets the
 // upper body take status 0x1a (standing, idling, turning on the spot, already holding). Walking,

@@ -4486,6 +4486,7 @@ static void options_apply(void)
 	combat_set_options(s_hold_stomp, s_swap_attack);
 	combat_set_infinite_ammo(s_opt.inf_ammo); combat_set_never_die(s_opt.never_die);
 	move_set_infinite_stamina(s_opt.inf_stamina);
+	move_set_cut_hold(s_opt.cut_hold);
 	sh2cam_set_ps2_speed(s_ps2_camera);
 	demo_set_reduce_fov(s_cutscene_fov);
 	env_set_ps2_flashlight(s_ps2_flash);

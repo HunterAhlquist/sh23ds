@@ -73,6 +73,7 @@ void opt_defaults(Options* o)
 	o->bullet = 1;
 	o->ps2_flash = o->noise_ps2 = o->ps2_camera = o->cutscene_fov = 1;
 	o->hold_stomp = o->swap_attack = 1;
+	o->cut_hold = 1;             // Keep Heading: turning the stick after a cut keeps James' course
 	o->msg_top = 1;              // messages are the top screen's (port/UI.md)
 	o->stereo = 1;               // 3D follows the slider
 	o->control_type = 1;         // Directional Style: the stick points where James goes
@@ -97,6 +98,7 @@ static const Key s_keys[] = {
 	K("swapattack", swap_attack, 0, 1), K("hwprofile", hwprofile, 0, 2), K("quality", quality, 0, 2),
 	K("framerate", framerate, 0, 2), K("ctrllayout", ctrllayout, 0, 2), K("infstamina", inf_stamina, 0, 1),
 	K("infammo", inf_ammo, 0, 1), K("neverdie", never_die, 0, 1), K("cheats", cheats, 0, 1), K("camera", camera, 0, 1), K("setup", setup, 0, 1), K("ctlseen", ctl_seen, 0, 1),
+	K("cuthold", cut_hold, 0, 1),
 };
 
 // options.txt files written before these defaults (no "optver" line) take the new defaults of the
@@ -170,6 +172,7 @@ static const char* const PC_PS2[2] = { "PC", "PS2" };
 static const char* const PICTURE[2] = { "Soft", "Sharp" };
 static const char* const FRAMING[2] = { "Full Width", "4:3" };
 static const char* const CAMERA[2] = { "Original", "Behind" };
+static const char* const CUT_HOLD[2] = { "PC", "Keep Heading" };
 static const char* const HEAVY[2] = { "PC", "Hold {ACT}" };
 static const char* const OFF_ON_TEXT[2] = { "Off", "On" };
 // the hardware profile's rows (profile.c): three values each, Auto first
@@ -181,6 +184,8 @@ static const char* const CAMERA_L[2] = { "The PC's own shots, framed for each ro
                                          "Follows James. {CAMTURN}" };
 static const char* const CONTROL_L[2] = { "Left and right turn James. Up walks ahead, down backs away.",
                                           "Push the way you want James to go. It holds through camera cuts." };
+static const char* const CUTHOLD_L[2] = { "Turn the stick past 30 degrees and the new view takes over.",
+                                         "Turn the stick to the new view and James keeps his course." };
 static const char* const CAMSPEED_L[2] = { "The PC's slower turns, which float and bounce.",
                                            "Quicker, steadier turns, as on the PS2." };
 static const char* const WEAPON_L[2] = { "Hold {AIM} to keep the weapon up. Let go to lower it.",
@@ -252,6 +257,11 @@ static int heavy_get(const Options* o) { return o->hold_stomp; }
 static void heavy_set(Options* o, int v) { o->hold_stomp = o->swap_attack = (u8)v; }
 
 static bool behind(const Options* o) { return o->camera == 1; }
+static bool no_cuts(const Options* o) { return behind(o) || o->control_type == 0; }
+static const char* cuthold_note(const Options* o)
+{
+	return behind(o) ? "The Behind camera does not cut." : o->control_type == 0 ? "Only with Directional Style." : NULL;
+}
 static bool low(const Options* o) { (void)o; return profile_quality() == QUALITY_LOW; }
 static const char* camera_note(const Options* o) { (void)o; return "Scenes and scripted shots always use the PC's camera."; }
 static const char* scripted_note(const Options* o)
@@ -307,6 +317,9 @@ static const Setting SETTINGS[] = {
 	{ .tab = TAB_CONTROLS, .label = 84, .name = "Control Type", AT(control_type), .hi = 1, .names = CONTROL_TYPE,
 	  .fig = FIG_MOVEMENT, .what = "How the Circle Pad steers James.", .lines = CONTROL_L, .dim = behind,
 	  .note = scripted_note },
+	{ .tab = TAB_CONTROLS, .label = -1, .name = "Camera Cuts", AT(cut_hold), .hi = 1, .texts = CUT_HOLD,
+	  .what = "How a held direction reads after the camera cuts.", .lines = CUTHOLD_L, .dim = no_cuts,
+	  .note = cuthold_note },
 	{ .tab = TAB_CONTROLS, .label = -1, .name = "Camera Speed", AT(ps2_camera), .hi = 1, .texts = PC_PS2,
 	  .what = "How quickly the PC camera turns and settles.", .lines = CAMSPEED_L, .dim = behind,
 	  .note = scripted_note },
