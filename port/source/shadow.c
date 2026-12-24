@@ -545,8 +545,9 @@ void shadow_cast_james(const Character* c, const float pos[3], float yaw, const 
 // event's spot, else the flashlight. By scene and frame, characters stay out (0x5aeb90), take another
 // light (0x5ad1e0), length and clip kind (0x5ac740) or leave some objects of their .kg1 out
 // (0x5ae060); the maps have their own list (0x5ac5d0, map_env_scene).
+// James casts only where his light is the parallel one (0x5acf30): 0x5a63f0 passes him over for a spot.
 // Not ported: the light James carries for himself in scenes 9, 0xb, 0xe, 0x13, 0x2f and 0x44 (0x5acf30's
-// kinds 1, 2, 3 and 8, 0x5aa4b0 and 0x5aa650): he casts nothing there. The drop shadows of scenes in
+// kinds 1, 2, 3 and 8, 0x5aa4b0 and 0x5aa650): he casts nothing there either. The drop shadows of scenes in
 // lit rooms (0x5adbf0, 0x5add90) neither: the port does not know the floor under a scene's character.
 
 void shadow_scene(int demo, float timer, bool after_letter)
@@ -637,22 +638,6 @@ static u64 scene_off(int kind, float laura_z)
 	return 0;
 }
 
-// 0x5acf30: whether James casts from the scene's own light (kind 9 and the lights of his own: no)
-static bool scene_james(float laura_z)
-{
-	float t = S.timer;
-	switch (S.demo) {
-	case 9: case 0xa: case 0xb: case 0xe: case 0x10: case 0x13: case 0x29:
-		return false;
-	case 0x2f: return !in(t, 498.0f, 559.0f);
-	case 0x44:
-		return !in(t, 136.0f, 192.0f) && !in(t, 517.0f, 593.0f) && !in(t, 715.0f, 801.0f) && !in(t, 979.0f, 1020.0f) &&
-		       !in(t, 2290.0f, 2550.0f);
-	case 0x4e: return laura_z >= 59000.0f;
-	}
-	return true;
-}
-
 void shadow_cast_demo(const Character* c, const C3D_Mtx* model, int kind)
 {
 	static float laura_z = 1e9f;         // from the frame before when she is drawn after James
@@ -665,8 +650,7 @@ void shadow_cast_demo(const Character* c, const C3D_Mtx* model, int kind)
 		laura_z = model->r[2].x * c->skin[0].m[0][3] + model->r[2].y * c->skin[0].m[1][3] +
 		          model->r[2].z * c->skin[0].m[2][3] + model->r[2].w;
 	bool james = kind >= 0x100 && kind <= 0x103;
-	if (!c->kg1 || c->kg1_size < 16 || S.casters >= MAX_CASTERS || scene_excluded(kind) ||
-	    (james && !scene_james(laura_z)))
+	if (!c->kg1 || c->kg1_size < 16 || S.casters >= MAX_CASTERS || scene_excluded(kind))
 		return;
 	u64 off = scene_off(kind, laura_z);
 	if (off == OFF_ALL)
@@ -701,6 +685,8 @@ void shadow_cast_demo(const Character* c, const C3D_Mtx* model, int kind)
 			return;
 		break;
 	}
+	if (james && !par)                   // 0x5a63f0: James casts nothing from a spot (kind 0), his own lamp
+		return;
 	switch (S.demo) {                    // 0x5ac740
 	case 0xc: clip = kind == 0x422 ? 999 : 0; break;
 	case 0xe: clip = 999, len = 6000.0f; break;
