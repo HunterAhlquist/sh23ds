@@ -41,6 +41,7 @@ it to play normally.
 | `die <frame>` / `hurt <frame> <percent>` | a blow at that main-loop frame: a killing one, or one taking that share of James' health (the death and game over, the hit flash) |
 | `mapmips 1` | sample the map textures' mipmaps (off by default: the PC makes its map textures with one level, and the mipmaps of its atlases drew lines along the ground's quad edges) |
 | `streamsync 1` | load streamed tiles on the main thread, to compare with the worker |
+| `option <key> <value>` | any setting of `options.txt` for this run only, such as `option camera 1` for the over-the-shoulder camera |
 | `autotest warps <first> <count>` | load every door and warp destination in turn and log the result |
 | `pt <command>` | a playtest script line, logged to `ptlog.txt`; the commands are listed in [`playtest.c`](source/playtest.c) |
 | `rendermode <n>` / `batch <n>` / `freeze 1` / `ambient <percent>` | renderer experiments |

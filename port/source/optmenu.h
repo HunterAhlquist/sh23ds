@@ -85,6 +85,7 @@ typedef struct {
 } OptHost;
 
 void opt_defaults(Options* o);
+bool opt_set(Options* o, const char* key, int val);   // one of options.txt's keys; false: no such key
 void opt_load(Options* o, const char* path);    // options.txt; keys it lacks keep their value
 void opt_save(const Options* o, const char* path);
 

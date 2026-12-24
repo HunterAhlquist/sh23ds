@@ -106,6 +106,16 @@ static const Key s_keys[] = {
 // Control's Switch (2026-10-31: Look moved to the D-Pad, so holding it left no thumb for the pad).
 #define OPT_VERSION 3
 
+bool opt_set(Options* o, const char* key, int val)
+{
+	for (size_t i = 0; i < sizeof s_keys / sizeof *s_keys; i++)
+		if (!strcmp(key, s_keys[i].key)) {
+			((u8*)o)[s_keys[i].off] = val < s_keys[i].lo ? s_keys[i].lo : val > s_keys[i].hi ? s_keys[i].hi : val;
+			return true;
+		}
+	return false;
+}
+
 void opt_load(Options* o, const char* path)
 {
 	FILE* f = fopen(path, "r");
@@ -117,9 +127,7 @@ void opt_load(Options* o, const char* path)
 	while (fscanf(f, "%31s %d", key, &val) == 2) {
 		if (!strcmp(key, "optver"))
 			version = val;
-		for (size_t i = 0; i < sizeof s_keys / sizeof *s_keys; i++)
-			if (!strcmp(key, s_keys[i].key))
-				((u8*)o)[s_keys[i].off] = val < s_keys[i].lo ? s_keys[i].lo : val > s_keys[i].hi ? s_keys[i].hi : val;
+		opt_set(o, key, val);
 		bgm |= !strcmp(key, "bgmvol"), se |= !strcmp(key, "sevol");
 		if (!strcmp(key, "musicvol")) music = val;          // the earlier 0..10 volumes
 		if (!strcmp(key, "soundvol")) sound = val;

@@ -5853,6 +5853,12 @@ int main(void)
 				s_at_stuck = !strcmp(mode, "stuck");
 				continue;
 			}
+			if (!strcmp(key, "option")) {      // "option camera 1": any key of options.txt, for this run
+				char name[24] = "";
+				if (sscanf(line, "%*s %23s %d", name, &val) == 2 && opt_set(&s_opt, name, val))
+					options_apply();
+				continue;
+			}
 			if (!strcmp(key, "movie")) {
 				sscanf(line, "%*s %23s", s_debug_movie);
 				continue;
