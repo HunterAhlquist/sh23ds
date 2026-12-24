@@ -48,6 +48,7 @@ typedef struct {
 	Mtx34 skin[CHR_MAX_BONES];   // current pose: world * inv_bind
 	void* kg1;                   // <name>.kg1 shadow model (shadow.c), NULL when there is none
 	u32 kg1_size;
+	struct ChrSort* sort;        // chr.c: the transparent triangles, sorted for each view; NULL: none
 	u32 parts[4];                // poses drawn, one bit each (draw flags bits 8..15); all at load
 } Character;
 
@@ -59,7 +60,8 @@ bool chr_load_kg1(Character* c, const char* path);
 // A model loaded during a door gets its textures from their 512 level (stream.h stream_set_draft),
 // so the black screen lasts no longer than it did; once the room shows, chr_refine reads each whole
 // file and swaps it in, one a frame, at the same place in the Character (main thread, between
-// frames). chr_reap frees what was swapped out, after C3D_FrameBegin.
+// frames). chr_reap frees what was swapped out, after C3D_FrameBegin, and starts the frame's store of
+// sorted indices (chr_draw).
 void chr_refine(void);
 void chr_reap(void);
 bool anim_load(Anim* a, const char* path);

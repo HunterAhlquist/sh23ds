@@ -4,6 +4,7 @@
 #include <string.h>
 #include <tex3ds.h>
 #include "demo.h"
+#include "events.h"
 #include "stereo.h"
 
 // The PC's Effect2 classes for the burning stairs and the lake (see roomfx.h), from the Director's
@@ -91,8 +92,8 @@ typedef struct {
 	float f0, f1;                // Float_Value: life time (0: none), growth time (class 48)
 	int i0;                      // Int_Value[0]: the parameter row
 	float ratio;                 // class 48's growth, 0..1
-	float scale, bright;         // class 56
-	int phase;
+	float scale, bright;         // class 56; 54 and 55: scale is when it last sprayed
+	int phase;                   // class 56; 53: the keys it has passed
 	Part part[MAX_PART];
 } Inst;
 
@@ -450,6 +451,147 @@ static void flare_main(Inst* in)
 	in->ready = true;
 }
 
+// Classes 54 (0x4e0a10, room 8) and 55 (0x4e0780, room 3): the steam of the car the steel pipe stands
+// in, until it is taken (flag 168), and the dust of the running chainsaw in the logs, there once
+// flag 12 is set and until it is taken (flag 38). With James within 9000 (0x89e0e8, 0x89e0b8) each
+// sprays class 51 every so often: n pieces of class 53.
+typedef struct { float pos[3], vec[3], turn, spread, every; int row, n; } Emitter;
+static const Emitter STEAM = { { -70900.0f, -100.0f, 61700.0f }, { 0.0f, 2000.0f, 4000.0f }, 45.0f, 0.5f, 1.5f, 0, 6 };    // 0x89e0cc..0x89e0f8
+static const Emitter DUST = { { -61150.0f, -580.0f, -630.0f }, { 0.0f, 2000.0f, 7500.0f }, 180.0f, 0.25f, 0.5f, 1, 4 };    // 0x89e098..0x89e0c8
+#define DEG 0.0174532924f                  // 0x6bc190
+static float s_james[3];
+static RoomFxFloorFn s_floor;              // NULL: nobody said where James is, nothing sprayed
+
+void roomfx_world(const float james[3], RoomFxFloorFn floor)
+{
+	memcpy(s_james, james, sizeof s_james);
+	s_floor = floor;
+}
+
+// D3DXMatrixRotationY on a row vector (0x41a520)
+static void turn_y(float v[3], float a)
+{
+	float s = sinf(a), c = cosf(a), x = v[0], z = v[2];
+	v[0] = x * c + z * s, v[2] = z * c - x * s;
+}
+
+// 0x4e0ef0 (class 51): each piece leaves 10 to 59 from the place in a direction of its own, with the
+// emitter's speed tipped up by half its fall's angle (0x4e0d90) give or take 5 degrees. The angle's
+// function 0x56e9da is kept encrypted; it takes a sine held to -1..1 and is not the acos of that
+// import table (0x56e380, by the order of the v1.0 exe's), which leaves the asin.
+static void spray(const Emitter* e)
+{
+	float v[3] = { e->vec[0], e->vec[1], e->vec[2] };
+	turn_y(v, e->turn * DEG);        // 0x447e90
+	float len = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+	float tip = fabsf(asinf(v[1] / len)) * 0.5f;
+	for (int i = 0; i < e->n; i++) {
+		float a = (float)(pc_rand() % 360 - 180) * DEG * e->spread;
+		float b = (float)(pc_rand() % 10) * DEG - 5.0f * DEG + tip;
+		float at[3] = { 0.0f, 0.0f, (float)(pc_rand() % 50) + 10.0f };
+		turn_y(at, a);
+		for (int k = 0; k < 3; k++)
+			at[k] += e->pos[k];
+		int id = post(53, at, 0.0f, 0.0f, e->row);
+		for (int j = 0; j < MAX_INST && id; j++) {
+			if (!s_inst[j].on || s_inst[j].id != id)
+				continue;
+			float* q = s_inst[j].part[0].vel;    // Vector[1]
+			float s = sinf(b), c = cosf(b);
+			q[0] = v[0], q[1] = v[1] * c - v[2] * s, q[2] = v[1] * s + v[2] * c;
+			turn_y(q, a);
+		}
+	}
+}
+
+static void emitter_main(Inst* in)
+{
+	const Emitter* e = in->cls == 54 ? &STEAM : &DUST;
+	if (in->st == 0) {
+		in->scale = 0.0f;
+		in->st = in->cls == 54 || ev_flag(12) ? 1 : 2;
+	}
+	if (ev_flag(in->cls == 54 ? 168 : 38))
+		in->st = 2;
+	if (in->st != 1) {
+		in->on = false;
+		return;
+	}
+	float d[3] = { e->pos[0] - s_james[0], e->pos[1] - s_james[1], e->pos[2] - s_james[2] };
+	if (s_floor && sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) <= 9000.0f && e->every < in->timer - in->scale) {
+		spray(e);
+		in->scale = in->timer;
+	}
+	in->timer += TICK;
+}
+
+// The pieces' size and strength over time (0x897fcc, 0x897ffc: steps of time, size, alpha) and colour
+// (0x89803c), by Int_Value
+static const float PIECE_KEY[2][4][3] = {
+	{ { 0.0f, 0.0f, 0.0f }, { 1.0f, 0.8f, 1.0f }, { 3.5f, 2.8f, -1.0f }, { 0.0f, 0.0f, 0.0f } },
+	{ { 0.0f, 0.0f, 0.0f }, { 0.3f, 0.8f, 1.0f }, { 0.9f, 2.8f, -1.0f }, { 0.0f, 0.0f, 0.0f } },
+};
+static const float PIECE_RGB[2][3] = { { 110.0f, 110.0f, 110.0f }, { 25.0f, 22.0f, 10.0f } };
+
+// 0x4da630 (class 53): a puff that flies off, falls, and where it meets the floor spreads along it.
+// Its clock runs at half the speed of the others' (1/60 a frame, 0x6b34e8). Stand-in: the PC scales
+// the alpha by the flashlight's beam in a dark room (0x4da200, 0x4ca200); both rooms are lit when the
+// puffs are there, so the port always draws them whole.
+static void piece_main(Inst* in)
+{
+	Part* p = &in->part[0];
+	if (in->st == 0) {               // 0x4d9ef0
+		p->kind = pc_rand() & 1;
+		p->vel[0] *= 0.05494505f, p->vel[1] *= 0.164835155f, p->vel[2] *= 0.05494505f;   // 0x6bc1b4, 0x6bc1b0
+		p->grav = 134.615372f;
+		p->time = 0.5f * TICK;
+		in->phase = 0;
+		in->st = 1;
+		return;
+	}
+	if (in->st > 2) {
+		in->on = false;
+		return;
+	}
+	float t = p->time;
+	p->d[0] = p->vel[0] * t, p->d[2] = p->vel[2] * t;                 // 0x4d9f40
+	p->d[1] = in->st == 2 ? 0.0f : p->vel[1] * t + p->grav * t * t;
+	// 0x4d9fa0: between the keys passed and the next
+	const float (*key)[3] = PIECE_KEY[in->i0 & 1];
+	float sum[3] = { 0.0f, 0.0f, 0.0f };
+	int n = (in->phase > 2 ? 2 : in->phase) + 1;
+	for (int i = 0; i < n; i++)
+		for (int k = 0; k < 3; k++)
+			sum[k] += key[i][k];
+	const float* nx = key[n & 3];
+	if (in->phase < 3 && sum[0] + nx[0] < t)
+		in->phase++;
+	float f = is_zero(nx[0]) ? 1.0f : (t - sum[0]) / nx[0];
+	f = f > 1.0f ? 1.0f : f;
+	float size = sum[1] + nx[1] * f, a = sum[2] + nx[2] * f;
+	p->scale = size + (1.0f - size) * 0.1f;                           // 0x897fc8, 0x897fc4
+	a *= 120.0f;                                                      // 0x897fc0
+	if (in->st == 1) {
+		// 0x526560 straight down from the height it left at to where it is
+		float y = in->pos[1] + p->d[1], fy;
+		if (s_floor && s_floor(in->pos[0] + p->d[0], in->pos[2] + p->d[2], y, &fy) && fy <= y && fy >= in->pos[1]) {
+			in->pos[1] = fy;
+			p->d[1] = 0.0f;
+			in->st = 2;
+		}
+		if (10.0f < t)               // 0x638834
+			in->st = 3;
+	} else if (in->phase > 1 && a <= 0.0f) {
+		in->st = 3;
+	}
+	for (int k = 0; k < 3; k++)
+		p->loc[k] = 0.0f, p->rgba[k] = PIECE_RGB[in->i0 & 1][k];
+	a += 4.0f;                                                        // 0x898034
+	p->rgba[3] = a < 0.0f ? 0.0f : a > 255.0f ? 255.0f : a;
+	in->ready = true;
+	p->time = t + 0.5f * TICK;
+}
+
 // 0x4ca6d0 with the table at 0x8942c8: the rooms ported here
 static void autopost(int room)
 {
@@ -458,6 +600,10 @@ static void autopost(int room)
 		post(46, none, 0.0f, 0.0f, 0);
 	if (room == 0x0e)
 		post(56, none, 0.0f, 0.0f, 0);
+	if (room == 8)
+		post(54, none, 0.0f, 0.0f, 0);
+	if (room == 3)
+		post(55, none, 0.0f, 0.0f, 0);
 }
 
 // ---------------------------------------------------------------- setup
@@ -570,6 +716,8 @@ void roomfx_update(float dt, int room)
 			switch (in->cls) {
 			case 46: stairs_main(in); break;
 			case 47: case 48: case 49: case 52: particle_main(in); break;
+			case 53: piece_main(in); break;
+			case 54: case 55: emitter_main(in); break;
 			case 56: flare_main(in); break;
 			default: in->on = false; break;
 			}
@@ -864,6 +1012,28 @@ static void draw_glow(const C3D_Mtx* proj, const C3D_Mtx* view)
 	flush(v, v + 4, GPU_TRIANGLE_STRIP);
 }
 
+// 0x4da200: class 53's quads (0x897e28: 400 across, standing on their place), one of two cells of
+// playable0 (0x897ea8, 0x897ee8), with the smoke's states (0x4ecad0)
+static V* piece_quads(V* v, V* end, const float rt[3], const float dn[3])
+{
+	for (int i = 0; i < MAX_INST && v + 6 <= end; i++) {
+		const Inst* in = &s_inst[i];
+		if (!in->on || !in->ready || in->cls != 53)
+			continue;
+		const Part* p = &in->part[0];
+		static const u8 order[6] = { 0, 1, 3, 0, 3, 2 };
+		for (int n = 0; n < 6; n++) {
+			int c = order[n];
+			float x = (c & 2 ? 200.0f : -200.0f) * p->scale, y = (c & 1 ? 0.0f : -400.0f) * p->scale, q[3];
+			for (int k = 0; k < 3; k++)
+				q[k] = in->pos[k] + p->d[k] + x * rt[k] + y * dn[k];
+			*v++ = vert(q, 0.5f + 0.25f * (float)p->kind + (c & 2 ? 0.248f : 0.0f), 0.5f + (c & 1 ? 0.248f : 0.0f),
+			            p->rgba);
+		}
+	}
+	return v;
+}
+
 void roomfx_draw(const C3D_Mtx* proj, const C3D_Mtx* view)
 {
 	if (!s_bind || !s_verts[0] || !s_verts[1])
@@ -905,8 +1075,10 @@ void roomfx_draw(const C3D_Mtx* proj, const C3D_Mtx* view)
 				v += 6;
 			}
 		}
-		if (pass == 1)
+		if (pass == 1) {
+			v = piece_quads(v, end, rt, dn);
 			v = gunshot_quads(v, end, rt, dn);
+		}
 		if (v > first) {
 			begin(proj, view, &s_tex[tex], false);
 			flush(first, v, GPU_TRIANGLES);

@@ -1,4 +1,5 @@
 #include "blood.h"
+#include "water.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -362,6 +363,8 @@ void blood_pool(const float* owner, int room)
 
 void blood_footstep(const float foot[3], float yaw)
 {
+	if (water_step(foot))                // 0x4c7780: class 2, the water's wave, in the flooded rooms
+		return;
 	if (s_prints <= 0) {
 		// 0x4ebe70: the step lands in a pool (one of the class 12 instances, 0x4ce2c0)
 		for (int i = 0; i < MAX_POOL; i++) {

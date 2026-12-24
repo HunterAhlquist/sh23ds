@@ -2,7 +2,7 @@
 #include <3ds.h>
 #include <citro3d.h>
 
-// The outdoor water surfaces: the PC's Effect2 water classes that HH_Effect_Object_AutoPost
+// The water surfaces: the PC's Effect2 water classes that HH_Effect_Object_AutoPost
 // (0x4ca6d0, table 0x8942c8) posts for the room the stage connects into (0x401480 -> 0x4c71b0):
 //   class 42 (main 0x4d5210, draw 0x4d45e0)  room 0xe, the lake (glb 4, cd): a 35 x 35 grid of
 //              400-unit cells kept round James, opaque
@@ -13,6 +13,11 @@
 // fades it to grey 70 between the fog's start and end itself (D3D fog off) and draws one triangle
 // strip per row with no texture. Here the vertices are built on those updates and the fade is the
 // GPU's fog with a table of the PC's line. See PROGRAMS.md "Water".
+//
+// The flooded rooms' classes 27 and 29 to 41 (mains 0x4e7a90, 0x4e6e10 .. 0x4e29d0) share that wave
+// code: up to 8 grids a room joined at their seams, small waves from the edges every 4 s and one from
+// each of James' steps, lit per vertex by the flashlight's beam (0x4d1a40) under a texture that
+// circles slowly, blended over the floor with the PC's fog off (0x4d0d70).
 
 // Sets the program for world-space triangles with the vertex colour passed through (main.c).
 typedef void (*WaterBindFn)(const C3D_Mtx* proj, const C3D_Mtx* view);
@@ -29,10 +34,19 @@ typedef struct {
 	bool flag379, flag618, flag621;
 	float light[3];              // the flashlight colour (0x9456b0, the record's SpotCol0)
 	bool low;                    // the Old 3DS quality: the vertices half as often
+	// what the flooded rooms' shading reads
+	bool flash;                  // 0x48c840: James' flashlight shines
+	float flash_pos[3], flash_dir[3];
+	float flash_end, flash_cone; // the record's decay end and half angle (0x9456e8, cos in 0x9456e4)
+	float ambient[3];            // the record's Ambient (0x945650)
+	float cam[3];                // the camera's direction (0x9464f0)
 } WaterInput;
 
 // A change of room drops the instance and posts the new room's class, as the connect does.
 void water_update(const WaterInput* in, float dt);
+// James steps at foot (0x4c7780): in a flooded room the step makes a wave and leaves no blood; false
+// anywhere else.
+bool water_step(const float foot[3]);
 void water_reset(void);              // a new game, a load: nothing carries over
 
 // After the opaque scene and the characters. fog_start / fog_end are the room's D3D fog distances

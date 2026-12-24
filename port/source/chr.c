@@ -13,6 +13,201 @@
 
 static int s_light_range = 2;          // chr_light_range: what chr_draw's combiner multiplies by
 
+// ---------------------------------------------------------------- the transparent parts' order
+//
+// 0x504a50 draws a model's transparent parts (hair, eyelashes, Angela's bangs) as one list of
+// triangles, far to near: 0x504280 skins every vertex and takes its depth index, 4096 x z / w, and
+// 0x503e10 puts each triangle in the bucket of its farthest vertex, at the head of what is there (one
+// outside 0..0xfff is left out); 0x503f60 draws the buckets from the farthest. Here only the index
+// comes from the CPU (one row of the matrices a vertex), and the triangles go to the GPU as one
+// sorted index list a draw, over the vertices the skinning shader poses. For that the parts share
+// one bone palette and one texture, which every model in the game allows.
+#define SORT_TRIS 1024
+#define SORT_VERTS 1536
+#define SORT_RING 32768              // bytes of indices a frame, two of them in turn (chr_reap)
+
+typedef struct { u16 v[3]; u8 pose; bool cull; } SortTri;   // v: places in ChrSort.vert
+struct ChrSort {
+	ChrDraw draw;                // every transparent part as one draw
+	int n_tri, n_vert;
+	bool mixed;                  // some parts cull back faces and some do not: culled here
+	u16* vert;                   // the vertices the parts use
+	SortTri tri[];
+};
+static u16* s_ring[2];
+static u32 s_ring_used;
+static int s_ring_at;
+
+static void sort_make(Character* c)
+{
+	ChrDraw all = { 0 };
+	int n_tri = 0, n_vert = 0, culled = 0, parts = 0;
+	u16* place = malloc(c->n_vertices * sizeof(u16));   // vertex -> part + 1 while checking, then its place
+	if (!place)
+		return;
+	memset(place, 0, c->n_vertices * sizeof(u16));
+	bool ok = true;
+	for (u32 i = 0; i < c->n_draws && ok; i++) {
+		ChrDraw* d = &c->draws[i];
+		if (!(d->flags & 2))
+			continue;
+		if (!parts++)
+			all.texture_slot = d->texture_slot;
+		n_tri += (int)(d->index_count / 3);
+		culled += d->flags & 4 ? 1 : 0;
+		for (u32 k = 0; k < d->palette_count; k++) {
+			u32 q = 0;
+			while (q < all.palette_count && all.palette[q] != d->palette[k])
+				q++;
+			if (q < all.palette_count)
+				continue;
+			if (all.palette_count == CHR_PALETTE_MAX) {
+				ok = false;
+				break;
+			}
+			all.palette[all.palette_count++] = d->palette[k];
+		}
+		for (u32 k = 0; k < d->index_count; k++) {
+			u16* o = &place[d->indices[k]];
+			if (!*o)
+				n_vert++, *o = (u16)(i + 1);
+			else if (*o != i + 1)
+				ok = false;              // two parts share a vertex: it has one set of palette slots
+		}
+		ok = ok && d->texture_slot == all.texture_slot;
+	}
+	for (u32 i = 0; i < c->n_draws && ok && parts; i++)       // nor any with an opaque part
+		if (!(c->draws[i].flags & 2))
+			for (u32 k = 0; k < c->draws[i].index_count; k++)
+				if (place[c->draws[i].indices[k]])
+					ok = false;
+	struct ChrSort* o = NULL;
+	if (ok && parts && n_tri <= SORT_TRIS && n_vert <= SORT_VERTS)
+		o = malloc(sizeof *o + (size_t)n_tri * sizeof(SortTri) + (size_t)n_vert * sizeof(u16));
+	for (int b = 0; b < 2 && o; b++)
+		if (!s_ring[b] && !(s_ring[b] = linearAlloc(SORT_RING)))
+			free(o), o = NULL;
+	if (o) {
+		*o = (struct ChrSort){ .draw = all, .mixed = culled && culled != parts, .vert = (u16*)&o->tri[n_tri] };
+		o->draw.flags = 2 | (culled == parts ? 4 : 0);
+		memset(place, 0xff, c->n_vertices * sizeof(u16));
+		for (u32 i = 0; i < c->n_draws; i++) {
+			ChrDraw* d = &c->draws[i];
+			if (!(d->flags & 2))
+				continue;
+			u8 slot[CHR_PALETTE_MAX] = { 0 };
+			for (u32 k = 0; k < d->palette_count; k++)
+				while (all.palette[slot[k]] != d->palette[k])
+					slot[k]++;
+			for (u32 k = 0; k < d->index_count; k++) {
+				u16 v = d->indices[k];
+				if (place[v] == 0xffff) {
+					place[v] = (u16)o->n_vert;
+					o->vert[o->n_vert++] = v;
+					u8* bone = (u8*)c->vertices + v * CHR_VERTEX_SIZE + 20;   // palette slot x 3
+					for (int j = 0; j < 4; j++)
+						bone[j] = (u8)(slot[bone[j] / 3 < CHR_PALETTE_MAX ? bone[j] / 3 : 0] * 3);
+				}
+				SortTri* t = &o->tri[o->n_tri + (int)(k / 3)];
+				t->v[k % 3] = place[v];
+				t->pose = (u8)(d->flags >> 8);
+				t->cull = (d->flags & 4) != 0;
+			}
+			o->n_tri += (int)(d->index_count / 3);
+			d->palette_count = all.palette_count;
+			memcpy(d->palette, all.palette, sizeof d->palette);
+		}
+		c->sort = o;
+	}
+	free(place);
+}
+
+// This view's order of the transparent triangles as one draw, or NULL (nothing to sort, or the
+// frame's indices are used up: the parts are then drawn in file order). The matrices are the ones
+// the shader will use: skin.v.pica has projection[4], modelView[4] and bones[] in a row.
+static ChrDraw* sort_view(Character* c, int uBones)
+{
+	struct ChrSort* o = c->sort;
+	if (!o || uBones < 8 || s_ring_used + (u32)o->n_tri * 6 > SORT_RING)
+		return NULL;
+	const C3D_FVec* P = &C3D_FVUnif[GPU_VERTEX_SHADER][uBones - 8];
+	const C3D_FVec* M = &C3D_FVUnif[GPU_VERTEX_SHADER][uBones - 4];
+	// rows: view depth, and for the culling here clip x and y; each through the bones
+	float row[3][4], bone[CHR_PALETTE_MAX][3][4];
+	int nr = o->mixed ? 3 : 1;
+	for (int k = 0; k < 4; k++) {
+		float m[4] = { M[0].c[3 - k], M[1].c[3 - k], M[2].c[3 - k], M[3].c[3 - k] };   // C3D_FVec: w z y x
+		row[0][k] = m[2];
+		for (int r = 0; r < 2; r++)
+			row[r + 1][k] = P[r].x * m[0] + P[r].y * m[1] + P[r].z * m[2] + P[r].w * m[3];
+	}
+	for (u32 b = 0; b < o->draw.palette_count; b++) {
+		const Mtx34* s = &c->skin[o->draw.palette[b]];
+		for (int r = 0; r < nr; r++)
+			for (int k = 0; k < 4; k++)
+				bone[b][r][k] = row[r][0] * s->m[0][k] + row[r][1] * s->m[1][k] + row[r][2] * s->m[2][k] +
+				                (k == 3 ? row[r][3] : 0.0f);
+	}
+	static s16 depth[SORT_VERTS];
+	static float clip[SORT_VERTS][3];
+	const float zz = P[2].z, zw = P[2].w, wz = P[3].z, ww = P[3].w;
+	const u8* vb = c->vertices;
+	for (int i = 0; i < o->n_vert; i++) {
+		const float* p = (const float*)(vb + o->vert[i] * CHR_VERTEX_SIZE);
+		const u8* q = (const u8*)&p[5];          // four palette slots x 3, four weights
+		float v[3] = { 0.0f, 0.0f, 0.0f };
+		for (int j = 0; j < 4 && q[4 + j]; j++) {
+			float w = (float)q[4 + j] * (1.0f / 255.0f);
+			for (int r = 0; r < nr; r++) {
+				const float* m = bone[q[j] / 3][r];
+				v[r] += w * (m[0] * p[0] + m[1] * p[1] + m[2] * p[2] + m[3]);
+			}
+		}
+		// D3D's z / w runs from 0 at the near plane to 1, the PICA's from -1 to 0
+		float w = wz * v[0] + ww;
+		float d = w > 0.0f ? 4096.0f * (1.0f + (zz * v[0] + zw) / w) : 4096.0f;
+		depth[i] = (s16)(d < 0.0f ? -1.0f : d > 4096.0f ? 4096.0f : d);
+		if (o->mixed)
+			clip[i][0] = v[1], clip[i][1] = v[2], clip[i][2] = w;
+	}
+	static u16 head[0x1000];         // triangle + 1
+	static u16 next[SORT_TRIS];
+	int lo = 0xfff, hi = 0;
+	for (int i = 0; i < o->n_tri; i++) {
+		const SortTri* t = &o->tri[i];
+		if (!(c->parts[t->pose >> 5] >> (t->pose & 31) & 1))
+			continue;
+		int a = depth[t->v[0]], b = depth[t->v[1]], d = depth[t->v[2]];
+		a = a > b ? a : b, a = a > d ? a : d;
+		if (a < 0 || a >= 0x1000)
+			continue;
+		if (o->mixed && t->cull) {       // GPU_CULL_BACK_CCW: the area's sign on the screen
+			const float *e = clip[t->v[0]], *f = clip[t->v[1]], *g = clip[t->v[2]];
+			if (e[0] * (f[1] * g[2] - f[2] * g[1]) - e[1] * (f[0] * g[2] - f[2] * g[0]) +
+			    e[2] * (f[0] * g[1] - f[1] * g[0]) <= 0.0f)
+				continue;
+		}
+		next[i] = head[a];
+		head[a] = (u16)(i + 1);
+		lo = a < lo ? a : lo, hi = a > hi ? a : hi;
+	}
+	u16* out = s_ring[s_ring_at] + s_ring_used / 2;
+	u16* w = out;
+	for (int a = hi; a >= lo; a--) {
+		for (int i = head[a]; i; i = next[i - 1]) {
+			const SortTri* t = &o->tri[i - 1];
+			for (int j = 0; j < 3; j++)
+				*w++ = o->vert[t->v[j]];
+		}
+		head[a] = 0;
+	}
+	o->draw.indices = out;
+	o->draw.index_count = (u32)(w - out);
+	s_ring_used += o->draw.index_count * 2;
+	GSPGPU_FlushDataCache(out, o->draw.index_count * 2);
+	return &o->draw;
+}
+
 static float light_clamp(float v, float max) { return v < 0.0f ? 0.0f : v > max ? max : v; }
 
 void chr_light_range(int k) { s_light_range = k == 4 ? 4 : 2; }
@@ -150,6 +345,8 @@ static void draft_forget(const Character* c)
 
 void chr_reap(void)
 {
+	s_ring_at ^= 1;                      // the sorted triangles' indices: the frame before's are the other half
+	s_ring_used = 0;
 	for (int i = 0; i < s_nretired; i++)
 		C3D_TexDelete(&s_retired[i]);
 	s_nretired = 0;
@@ -283,6 +480,7 @@ bool chr_load(Character* c, const char* dir, const char* name, char* err, size_t
 				c->skin[b].m[r][k] = (r == k) ? 1.0f : 0.0f;
 	memset(c->parts, 0xff, sizeof c->parts);
 	parts_from_layout(c, name);
+	sort_make(c);
 	return true;
 }
 
@@ -315,6 +513,7 @@ void chr_free(Character* c)
 			if (c->draws[i].indices)
 				linearFree(c->draws[i].indices);
 	free(c->draws);
+	free(c->sort);
 	if (c->vertices)
 		linearFree(c->vertices);
 	for (u32 i = 0; i < CHR_MAX_TEX; i++)
@@ -607,8 +806,7 @@ void chr_draw(Character* c, int uBones)
 	int env_mode = -1, tex_slot = -1, alpha = 1;
 	// The transparent parts (flags bit 1: hair, eyelashes, Angela's bangs) come after the opaque ones,
 	// as 0x504be0 queues them after 0x501be0: blended by their texture's alpha, alpha test above 0,
-	// depth tested and written (0x503450). The PC sorts their triangles far to near across the model
-	// (0x503e10 into 0x1000 depth buckets, drawn by 0x503f60); the port draws them in file order.
+	// depth tested and written (0x503450), far to near across the model (sort_view above).
 	bool blended = false;
 	for (u32 n = 0; n < 2 * c->n_draws; n++) {
 		u32 i = n < c->n_draws ? n : n - c->n_draws;
@@ -616,6 +814,13 @@ void chr_draw(Character* c, int uBones)
 		bool transparent = (d->flags & 2) != 0;
 		if (!transparent != (n < c->n_draws))
 			continue;
+		if (transparent && !blended && (d = sort_view(c, uBones)) != NULL) {
+			n = 2 * c->n_draws;              // all of them as one draw: the last
+			if (!d->index_count)
+				break;
+		} else if (transparent) {
+			d = &c->draws[i];
+		}
 		u32 pose = d->flags >> 8 & 0xff;
 		if (!(c->parts[pose >> 5] >> (pose & 31) & 1))
 			continue;
