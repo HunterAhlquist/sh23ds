@@ -52,6 +52,7 @@ static u32 s_cache_used;
 static Voice s_voices[NVOICES];
 static u32 s_tick;
 static float s_player[3], s_eye[3];
+static float s_view[2][3];            // the camera's right and its way ahead
 static bool s_have_listener;
 static Step s_steps[MAX_STEPS];
 static int s_nsteps;
@@ -368,18 +369,15 @@ static float distance_factor(const float a[3], const float b[3])
 	return 1.0f - (t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t);
 }
 
-// 0x515ab0: the source direction from the camera in view space gives an angle of
-// 80 * (1 - forward) degrees toward its side (0 ahead, 80 abeam, 160 behind), negative on the left.
+// 0x515ab0: the source's place in the view (0x1f83a00), less 750 to the side (0x6a8458) and without
+// its height, gives an angle of 80 * (1 - forward) degrees toward its side (0 ahead, 80 abeam, 160
+// behind). The PC's is negative on the right, where 0x517960 puts the buffer at x = -sin; the port's
+// is positive there.
 static float source_angle(const float pos[3])
 {
-	float fx = s_player[0] - s_eye[0], fz = s_player[2] - s_eye[2];
-	float fl = sqrtf(fx * fx + fz * fz);
-	if (fl < 1.0f)
-		return 0.0f;
-	fx /= fl, fz /= fl;
-	float rx = pos[0] - s_eye[0], rz = pos[2] - s_eye[2];
-	float side = rx * fz - rz * fx;      // screen right is (fz, -fx): turning right raises the yaw
-	float ahead = rx * fx + rz * fz;
+	float r[3] = { pos[0] - s_eye[0], pos[1] - s_eye[1], pos[2] - s_eye[2] };
+	float side = r[0] * s_view[0][0] + r[1] * s_view[0][1] + r[2] * s_view[0][2] - 750.0f;
+	float ahead = r[0] * s_view[1][0] + r[1] * s_view[1][1] + r[2] * s_view[1][2];
 	float l = sqrtf(side * side + ahead * ahead);
 	if (l < 1.0f)
 		return 0.0f;
@@ -531,6 +529,18 @@ void sfx_set_volume(int id, float volume)
 	}
 }
 
+// 0x515560, and 0x516640 with a place: Se3dManager (0x516a10) takes the level and the angle from it
+// every frame
+void sfx_move(int id, float volume, const float pos[3])
+{
+	for (int i = 0; i < NVOICES; i++)
+		if (s_voices[i].active && s_voices[i].id == id) {
+			s_voices[i].positional = true;
+			memcpy(s_voices[i].pos, pos, sizeof s_voices[i].pos);
+		}
+	sfx_set_volume(id, volume);
+}
+
 int sfx_play_at(int id, float volume, const float pos[3])
 {
 	Voice* v = start(id, volume);
@@ -617,7 +627,20 @@ void sfx_listener(const float player[3], const float eye[3])
 {
 	memcpy(s_player, player, sizeof s_player);
 	memcpy(s_eye, eye, sizeof s_eye);
+	// the camera looks at the player, until sfx_view says where it does look
+	float fx = player[0] - eye[0], fz = player[2] - eye[2], l = sqrtf(fx * fx + fz * fz);
+	if (l >= 1.0f) {
+		fx /= l, fz /= l;
+		s_view[0][0] = fz, s_view[0][1] = 0.0f, s_view[0][2] = -fx;
+		s_view[1][0] = fx, s_view[1][1] = 0.0f, s_view[1][2] = fz;
+	}
 	s_have_listener = true;
+}
+
+void sfx_view(const float right[3], const float ahead[3])
+{
+	memcpy(s_view[0], right, sizeof s_view[0]);
+	memcpy(s_view[1], ahead, sizeof s_view[1]);
 }
 
 void sfx_update(void)

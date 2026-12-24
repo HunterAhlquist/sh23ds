@@ -220,7 +220,8 @@ static void enemy_targets(const RadioIn* in, float tl[4], float tp[4])
 
 // 0x514400 -> 0x518320 -> 0x518140: the track's volume byte (0..127) doubles to 0..255 and sets the
 // DirectSound level, a gain of v / 255; the pan byte moves the buffer left or right of the listener
-// by (p - 64) / 128 on a metre in front of it. The port's 1.0 is the PC's full level (sfx.c).
+// by (p - 64) / 128 on a metre in front of it, above 64 to the right: 0x515ab0's angle, which the pan
+// comes from, is negative there (sfx_source_angle turns it). The port's 1.0 is the PC's full level (sfx.c).
 static void track_out(int track, int vol, int pan)
 {
 	int v = vol * 2;
