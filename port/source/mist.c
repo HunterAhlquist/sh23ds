@@ -14,7 +14,7 @@
 //    alpha 32, size 0.2 * (1 + f) with f over 3 ticks;
 //  - phase 2 runs to 14 ticks: 0.5 speed over 7 ticks, still sinking, the alpha falls 32 -> 0 and
 //    the size grows 0.4 -> 0.8; then the puff is freed.
-// The disc's radius is speed * size * 0.25; its centre carries the alpha (colour alpha * a / 64)
+// The disc's radius is speed * size * 0.25; its centre carries the alpha (colour alpha * a / 32)
 // and its 16-point rim none, so each puff is a soft round cloud. Its texture is effect texture 2
 // (poison.tbn2) sampled around a random point with radius 0.125.
 //
@@ -25,8 +25,16 @@
 //  - phase 0, 6 ticks: 0.2 speed of travel, the alpha rises 0 -> 32, the size 0 -> 0.5;
 //  - phase 1, 6 ticks: another 0.25 speed, sinking 100 a second, alpha 32, size 0.5 -> 1;
 //  - phase 2, 10 ticks: another 0.3 speed, still sinking, the alpha falls 32 -> 0, size 1 -> 1.2.
-// Its disc's radius is speed * size * 0.25 with the texture round a random point by 0.25, its colour
-// a grey (0x80, darker in the dark: 0x4a4580) and its centre's alpha twice the puff's.
+// Its disc's radius is speed * size * 0.25 with the texture round a random point by 0.25 and its
+// centre's alpha twice the puff's.
+//
+// Colour: the sprite queue (0x5b0130) takes a packet's colour and alpha operations from 0x8f1e68, D3D
+// ops {3 the texture, 10, 4 modulate, 5 modulate 2x}, by the two bytes at +0x14 of its node. The acid
+// has 0 and 2: the texture's own colour, whatever the light (the grey 0x4a4580 gives its vertices, 0x80
+// or darker in the dark, is not used), and the alphas multiplied. The spray has 3 and 3: twice its tint
+// times the texture, and twice the alphas. Fog is off for both. The pack keeps only the texture's alpha (ui.py write_mist);
+// its colour is that alpha times TAN to within 7 of 255 (measured on poison.tbn2, correlation 0.97),
+// so the combiner makes it from the alpha.
 
 #define MAX_MIST 96
 #define SEGS 16
@@ -40,9 +48,9 @@ typedef struct {
 	float t;                     // ticks since the spawn
 	float u, v;                  // texture centre
 	bool acid;                   // the Lying Figure's acid (else the hyper spray's mist)
-	u8 grey;                     // the acid's colour
 } Puff;
 
+static const u32 TAN[3] = { 103, 90, 73 };
 static BloodBindFn s_bind;
 static C3D_Tex s_tex;
 static bool s_tex_ok;
@@ -52,6 +60,7 @@ static Puff s_puff[MAX_MIST];
 static int s_next;
 static float s_acc;              // ticks of spraying not yet spent on a puff
 static u8 s_rgb[3] = { 192, 216, 240 };
+static int s_tier;              // 0x1dbeb89
 static u32 s_seed = 0x2468ace;
 
 // 0x448830: the PC's generator, 0..1
@@ -84,13 +93,19 @@ static float jitter_b(float a, float b)
 void mist_set_color(int tier)
 {
 	static const u32 COL[4] = { 0xff400040, 0xffc0c0c0, 0xff40c0c0, 0xff40ff40 };
-	u32 c = COL[(tier < -1 ? -1 : tier > 2 ? 2 : tier) + 1];
+	s_tier = tier < -1 ? -1 : tier > 2 ? 2 : tier;
+	u32 c = COL[s_tier + 1];
 	int b0 = c & 0xff, b1 = (c >> 8) & 0xff, b2 = (c >> 16) & 0xff;
 	int r = b0, g = b1 * 144 / 128, b = b2 * 160 / 128;
 	s_rgb[0] = (u8)(r > 0xcc ? 0xcc : r);
 	s_rgb[1] = (u8)(g > 0xe2 ? 0xe2 : g);
 	s_rgb[2] = (u8)(b > 0xff ? 0xff : b);
 }
+
+int mist_tier(void) { return s_tier; }
+
+// 0x539dd0
+int mist_rank_tier(int rank) { return rank < 21 ? -1 : rank < 80 ? 0 : rank < 100 ? 1 : 2; }
 
 bool mist_init(const char* pack_dir, BloodBindFn bind)
 {
@@ -110,7 +125,7 @@ bool mist_init(const char* pack_dir, BloodBindFn bind)
 	}
 	for (int i = 0; i < 2; i++)
 		s_verts[i] = linearAlloc(MAX_VERTS * sizeof(V));
-	mist_set_color(0);
+	mist_set_color(s_tier);
 	return s_tex_ok && s_verts[0] && s_verts[1];
 }
 
@@ -161,7 +176,7 @@ void mist_spray(const float pos[3], const float vel[3], float dt)
 	}
 }
 
-void mist_poison(const float pos[3], const float vec[3], u8 grey)
+void mist_poison(const float pos[3], const float vec[3])
 {
 	Puff* p = &s_puff[s_next];
 	s_next = (s_next + 1) % MAX_MIST;
@@ -171,7 +186,7 @@ void mist_poison(const float pos[3], const float vec[3], u8 grey)
 	float len = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
 	if (len < 1.0f)
 		return;
-	*p = (Puff){ .on = true, .speed = len, .u = rnd(), .v = rnd(), .acid = true, .grey = grey };
+	*p = (Puff){ .on = true, .speed = len, .u = rnd(), .v = rnd(), .acid = true };
 	for (int k = 0; k < 3; k++) {
 		p->pos[k] = pos[k];
 		p->dir[k] = d[k] / len;
@@ -276,16 +291,11 @@ void mist_draw(const C3D_Mtx* proj, const C3D_Mtx* view)
 		float c[3], size, alpha;
 		puff_at(p, p->t, c, &size, &alpha);
 		float r = p->speed * size * 0.25f;
-		int a = p->acid ? (int)(alpha * 2.0f) : (int)(255.0f * alpha / 64.0f);   // 0x4a3d00: alpha << 25
+		int a = p->acid ? (int)(alpha * 2.0f) : ((int)(255.0f * alpha) >> 7) * 4;   // 0x4a3d00, 0x4a4170 (doubled)
 		if (r < 1.0f || a <= 0)
 			continue;
-		// the acid's colour: the PC's grey (0x80 lit, 0x18 in the dark) scales a bile green, the
-		// port's choice: the PC modulates the poison texture's own tan with it, a yellowish haze, and
-		// the pack keeps only that texture's alpha (pack/effect/mist.t3x)
-		static const u8 BILE[3] = { 150, 172, 46 };
-		u8 cr = p->acid ? (u8)(BILE[0] * p->grey / 0x80) : s_rgb[0];
-		u8 cg = p->acid ? (u8)(BILE[1] * p->grey / 0x80) : s_rgb[1];
-		u8 cb = p->acid ? (u8)(BILE[2] * p->grey / 0x80) : s_rgb[2];
+		// the second combiner doubles: 0x80 leaves the acid the texture's colour
+		u8 cr = p->acid ? 0x80 : s_rgb[0], cg = p->acid ? 0x80 : s_rgb[1], cb = p->acid ? 0x80 : s_rgb[2];
 		float uvr = p->acid ? 0.25f : 0.125f;
 		V mid = { c[0], c[1], c[2], p->u, p->v, { cr, cg, cb, (u8)(a > 255 ? 255 : a) }, { 0, -127, 0, 0 } };
 		V rim[SEGS + 1];
@@ -312,15 +322,22 @@ void mist_draw(const C3D_Mtx* proj, const C3D_Mtx* view)
 	C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_ZERO, GPU_ONE);
 	C3D_TexEnv* env = C3D_GetTexEnv(0);
 	C3D_TexEnvInit(env);
-	C3D_TexEnvSrc(env, C3D_RGB, GPU_PRIMARY_COLOR, 0, 0);
-	C3D_TexEnvFunc(env, C3D_RGB, GPU_REPLACE);
+	C3D_TexEnvSrc(env, C3D_RGB, GPU_TEXTURE0, GPU_CONSTANT, 0);
+	C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_ALPHA, GPU_TEVOP_RGB_SRC_COLOR, 0);
+	C3D_TexEnvFunc(env, C3D_RGB, GPU_MODULATE);
+	C3D_TexEnvColor(env, TAN[0] | TAN[1] << 8 | TAN[2] << 16 | 0xffu << 24);
 	C3D_TexEnvSrc(env, C3D_Alpha, GPU_TEXTURE0, GPU_PRIMARY_COLOR, 0);
 	C3D_TexEnvFunc(env, C3D_Alpha, GPU_MODULATE);
-	C3D_TexEnvInit(C3D_GetTexEnv(1));
+	env = C3D_GetTexEnv(1);
+	C3D_TexEnvInit(env);
+	C3D_TexEnvSrc(env, C3D_RGB, GPU_PREVIOUS, GPU_PRIMARY_COLOR, 0);
+	C3D_TexEnvFunc(env, C3D_RGB, GPU_MODULATE);
+	C3D_TexEnvScale(env, C3D_RGB, GPU_TEVSCALE_2);
 	C3D_TexEnvInit(C3D_GetTexEnv(2));
 	C3D_TexBind(0, &s_tex);
 	C3D_BufInfo* bi = C3D_GetBufInfo();
 	BufInfo_Init(bi);
 	BufInfo_Add(bi, base, sizeof(V), 4, 0x3210);
 	C3D_DrawArrays(GPU_TRIANGLES, 0, n);
+	C3D_TexEnvInit(C3D_GetTexEnv(1));     // the others leave this combiner alone
 }

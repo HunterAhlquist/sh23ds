@@ -44,10 +44,10 @@ enum { NSE_WANDER, NSE_PRECAUTION, NSE_CHASE, NSE_ATTACK, NSE_DAMAGE, NSE_CONFUS
 // Pyramid Head states (0x4c0b00 table order).
 enum { RED_WANDER, RED_CHASE, RED_HUNT, RED_STAIRS, RED_ATTACK, RED_GRAB, RED_CONFUSE, RED_LEAVE, RED_STAND };
 
-// Abstract Daddy states (0x4b7df0 order; 6 Confuse is not ported).
+// Abstract Daddy states (0x4b7df0 order).
 enum { PAP_WANDER, PAP_STRAIGHT, PAP_CHASE, PAP_RUSH, PAP_ATTACK, PAP_DAMAGE, PAP_CONFUSE, PAP_DOWN, PAP_LAST, PAP_DYING };
 // The other Pyramid Head (0x4be550 has 12 states; the port keeps these).
-enum { ONI_WANDER, ONI_CHASE, ONI_THRUST, ONI_SWINGS, ONI_FLINCH, ONI_SUICIDE, ONI_BODY, ONI_FLANK, ONI_CORNER, ONI_STANDOFF };
+enum { ONI_WANDER, ONI_CHASE, ONI_THRUST, ONI_SWINGS, ONI_FLINCH, ONI_SUICIDE, ONI_BODY, ONI_FLANK, ONI_CORNER, ONI_STANDOFF, ONI_CONFUSE };
 // Mary (0x4b5460 order).
 enum { BOS_APPROACH, BOS_DISTANCE, BOS_MOTHS, BOS_GRAB, BOS_SWIPE, BOS_DEAD };
 // The Mandarin (0x4acff0 order; 1 Turn, away from another one close by, is folded into Wander).
@@ -97,12 +97,13 @@ typedef struct {
 	float detour, detour_t;  // enSetPath: the heading round an obstacle and how long to keep it
 	int ival, ival2, ival3, ival4;   // per kind (oni: route point, partner slot, catch-up stage)
 	int timer2;              // a second timer (the oni's stun)
-	float aux[4], aux2, aux3;   // per kind (Mary: the moths, her speed and climb)
+	float aux[4], aux2, aux3;   // per kind (Mary: her turn, speed and climb)
 	float clock;             // seconds left of Pyramid Head's stairwell fight (EnLOCAL +0xac)
 	u8 cnt, cnt_max;         // death throes (EnLOCAL +0xd4 / +0xd5)
 	// animation (EnSCUAnime index, frame in the .anm, playback rate 1.0 = table speed)
 	int anim;
 	float frame, rate;
+	s8 foe;                  // the other enemy a dazed one turned on (its slot)
 	int loops, loop_limit;   // loops played, and a loop count after which the anim ends (0 none)
 	bool anim_end;
 	bool attacking;          // attack 42 / 43 window armed

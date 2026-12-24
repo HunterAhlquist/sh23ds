@@ -4,6 +4,7 @@
 // answers choices from the "answer" queue (first answer otherwise). Every flag, item, stage and room
 // change, message and program start is logged with the game time, so a failing beat shows what the
 // game did instead.
+#include "mist.h"
 #include "playtest.h"
 #include "devlink.h"
 #include "enemy.h"
@@ -1033,6 +1034,7 @@ static void step(const PtState* st)
 	if (!strcmp(op, "fast")) { s_fast = atoi(arg) != 0; next(); return; }
 	if (!strcmp(op, "bgmtrace")) { s_bgm_trace = (float)atof(arg); s_bgm_trace_t = 0.0f; next(); return; }
 	if (!strcmp(op, "noauto")) { s_noauto = atoi(arg) != 0; next(); return; }
+	if (!strcmp(op, "spraytier")) { mist_set_color(atoi(arg)); next(); return; }   // the Hyper Spray's type, -1..2
 	if (!strcmp(op, "god")) { s_god = atoi(arg) != 0; combat_test_god(s_god); next(); return; }
 	if (!strcmp(op, "noenemies")) { s_noenemies = atoi(arg) != 0; next(); return; }
 	if (!strcmp(op, "autoskip")) { s_skip = atoi(arg) != 0; next(); return; }
@@ -1563,7 +1565,12 @@ static void step(const PtState* st)
 				// legs have stopped (0x557100), so the stick waits for the ready stance
 				if (!gun && nd > 180.0f && strstr(combat_status(), "ready"))
 					s_wpad[1] = 0.7f;
-				if (++a_gap >= (gun ? 10 : 24) && !s_npress && (!gun || locked || !in_gun)) {
+				// The shotgun and the rifle lock only as the weapon comes up (0x557100; 0x5569b0 locks again
+				// for the handgun alone), so one raised before an enemy is in James' sight stays without a
+				// lock: he has it straight ahead by then and shoots along his facing, as a player does.
+				// Waiting for the lock left b10g's pair unshot for 700 s
+				bool ahead = in_gun && fabsf(diff) < 0.1f && nd < 3000.0f && strstr(combat_status(), "ready");
+				if (++a_gap >= (gun ? 10 : 24) && !s_npress && (!gun || locked || ahead || !in_gun)) {
 					a_gap = 0;
 					press(KEY_R | KEY_A, 2, 0);
 				}
