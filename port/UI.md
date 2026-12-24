@@ -164,9 +164,14 @@ everyday setting; the tab holds:
   chainsaw and hyper spray, four pickups' worth of each ammunition, and each weapon's pickup flag set so
   the one lying in the world is gone (`main.c` `CHEAT_WEAPONS_JAMES`). In Born From a Wish, Maria's
   weapons.
-* Story Point: twelve saves along the story, loaded from the title or the pause menu in place of the
-  game now. They are the playtest chain's saves (`tests/playtest/run_chain.sh`), each with the flags
-  and items the story gives up to there, stored in `cheatsaves.c` (written by `tools/cheat_saves.py`).
+* Story Point: 23 saves along the story, loaded from the title or the pause menu in place of the
+  game now: the start of each area (the forest path, Wood Side, Blue Creek, the town west, the
+  bowling alley, the hospital, its 3F, the otherworld hospital and its basement, the town again, the
+  Historical Society, the prison, the labyrinth, the lake, the hotel, the otherworld hotel) and the
+  doors before the stairwell Pyramid Head, Angela's room, Eddie, the videotape, the two Pyramid Heads
+  and the ending. They are the playtest chain's saves (the `pt save` lines of
+  `tests/playtest/scripts/c*.pt`), each with the flags and items the story gives up to there, stored
+  in `cheatsaves.c` (written by `tools/cheat_saves.py`). The list scrolls about the chosen row.
 * Ending (pause menu only, not in Born From a Wish): Leave, Maria, In Water and Rebirth override the
   ending decision (`prog_hotel.c` `s44_ending_decision`) until the game is turned off. Rebirth also
   gives the four ritual items, Dog the dog key and the flag its door needs, UFO the blue gem and its

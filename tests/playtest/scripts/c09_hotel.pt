@@ -14,6 +14,7 @@ pt ev 4
 pt expect item 67 1
 pt ev 5
 pt expect stage 40
+pt save c09h
 pt ev 5
 pt expect flag 30 1
 pt ev 6

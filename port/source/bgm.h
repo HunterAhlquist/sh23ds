@@ -27,3 +27,4 @@ void bgm_set_music_box(bool on);   // 0x1d85fa4: the music box plays with the bo
 void bgm_stop(void);           // title screen: silence, forget the page
 int bgm_room_id(int glb_crd, float x, float z);   // the PC room id (FUN_00494db0)
 const char* bgm_status(void);
+int bgm_situation(void);         // the situation page of 0x515690 (3: an enemy near, 2: James dying)

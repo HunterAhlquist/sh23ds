@@ -40,7 +40,13 @@ set) and the PCM, each sample 32-byte aligned.
 - `0x8A4A40` is 32 pairs `{u16 game id, u16 60000 + n}`: these effects are ADX files streamed from
   `voice.afs` (AFS partition 0, opened in `Snd_Init_DSound_ADX` 0x514B60), files 13 to 44. They are
   stereo 22 kHz; the converter decodes them (checked against ffmpeg, correlation 0.99992) and mixes
-  them to mono. 10051 (the save point sound) and 18820 (door set 20 close) are among them.
+  them to mono. 10051 (the save point sound) and 18820 (door set 20 close) are among them. Ten of
+  them loop by the loop points in their ADX header (flag at 0x18, start and end sample at 0x1C and
+  0x24): 10006 (the siren), 10050, 15600, 16003 (the clock's hands), 16016, 17016, 17019, 17606,
+  17611 and 19896. The converter cuts such a sample at the loop's end and stores the loop's first
+  frame in the sample's flags (`1 | start << 1`); `sfx.c` plays the start once and loops the rest.
+  A pack converted before this has them as one-shots: convert the sound again (`sound.py`) to get
+  the loops. The lift's hum 18004 and the clock's tick 16000 have no loop on the PC either.
 - `dsstdfx.bin` (24 KB, half zeros) and the 256-byte `apart.dat`, `hospital.dat` and friends are
   entries of the game's file table (pointers at 0x7BB598 onward, next to `sddata.bin`), but no code
   in the PC sound module reads them that I could find, and the effects play without them. They look
@@ -120,9 +126,30 @@ the floor polygon under each foot (`DAT_01FBAA74 + 8`):
 | 3 | 11007 | | 9 | 11006 |
 | 5, 11 | 11000 (metal) | | 10 | 11008 (glass) |
 
-Room overrides that need PC room ids are not ported yet: room 0x78 uses 18803 for material 0, rooms
-0x2A and 0x46 use 19908 for 5, room 0x3E uses 11054 for 8, room 0xB8 and boxes in rooms 0x92, 0x99,
-0xA0, 0xA3 switch 6 and 8 to 18807 / 19907.
+The room overrides of 0x54A9A0 are ported (`step_id` in `sfx.c`): room 0x78 uses 18803 for material
+0, rooms 0x2A and 0x46 use 19908 for 5, the flooded rooms (0x546550's flag) and room 0xB8 with flag
+502 use 18807 for 6 (11009 in 0xB8 without it), room 0x3E uses 11054 for 8, a box in each of rooms
+0x92, 0x99, 0xA0 and 0xA3 uses 19907 for 8, and material 11 is 11000. `pt where` logs the room and
+the step sound under James.
+
+### Levels set by the stage code (high)
+
+Levels are 0 to 1; 0x516640 turns one into the driver's attenuation byte (255 x (1 - level)) for a
+sound that is playing (`sfx_set_volume`). `SeCallPosDistanceF` with flag 8 makes a "keep sound":
+one of four slots (0x1D817D8) with the sound's place, level, the room it began in and a clock. The
+manager (0x5167E0) counts the clock, applies the level every frame, halves it in the menus and stops
+the sound when James is in another room; 0x515510 reads the clock (-1 when the id is not kept) and
+0x5169A0 sets the level (under 0 stops it). The port keeps the clock and the room rule in
+`prog_stagefn.c` (`prog_keep_sound`), with the menus' halving left out. What uses them:
+
+| Where | PC | What |
+| --- | --- | --- |
+| Stage 12, the stairwell | 0x596660 | the siren 0x2716 kept from level 0, up over 2.2 s, stopped when Pyramid Head has gone (flag 148, then 149); 0x3E95 up over 0.5 s and from 4.5 s down by two thirds a second, then flag 526 (the music goes calm) |
+| Stage 22, the Flesh Lips | 0x58C040 | the siren started unheard by EvProgLauraDeceive3rd, up to a sixth for each Flesh Lip's lost health, to full when they are dead, down by a quarter a second once the hospital has turned; in room 0x4C sound 0x9C8A somewhere 2000 from James every few seconds while no enemy is left |
+| Stage 34, the labyrinth lift | 0x582F30 | 0x4653 at the gate as it closes, the ride's 0x4654 at speed / full speed x 0.8, 0x4656 at the floor on arrival, 0x4655 as the gate opens |
+| Stage 7, room 208 | 0x59BCA0 | the clock's tick 16000 by the distance to the clock x 0.4, fading along the wall by the hole |
+| Stage 7, the clock's face | 0x59C4B0 | the hands' 0x3E83 loops unheard while the face is open and is heard while they turn |
+| Stage 23, the lift's quiz | 0x588E60 | the hum 0x4A43 down from 1.0 to 0.7 at 0.5 a second |
 
 The port plays `jms_basic1` ranges that hold several gait cycles, so the PC frame numbers do not
 apply. `sound.py` finds the heel strikes in the animation instead (an ankle bone dropping into the
@@ -169,8 +196,11 @@ behaviour (layer 0 only), `audio_play_layers` starts everything silent for `bgm.
 
 ### Stage pages, program pages and scenes (high)
 
-The situation page comes from the stage's `bgm_control` (Stage_Data + 0x30, called by 0x515690); all
-25 are in `bgm.c`, read from the disassembly since most are not functions in Ghidra. The area records
+The situation page is 0x515690's: the stage's `bgm_control` page (Stage_Data + 0x30) when it is 4 or
+more; else 3 while an enemy that is in play and not dead is within 6000 of James, else 2 while his
+health is under 0.2 of a hundred, else the stage's page (`situation` in `bgm.c`, `enemy_within`;
+`pt expect bgm <page>` checks it and logs the layers' levels). All 25 `bgm_control` functions are in
+`bgm.c`, read from the disassembly since most are not functions in Ghidra. The area records
 keep their scene and story layers under pages 1, 4 and 5, so without them the toilet (track 0 only
 under page 4) and most scenes were silent. Pages 6 and up are fixed mixes (0x8a9eb8), taken in the
 sndGetSoundAryByCharaPos branch (0x5187e0). Programs set pages themselves through 0x5155e0 (the
@@ -202,12 +232,9 @@ so that battle has no music; the port sets it.
 
 ### Not ported
 
-- Situation pages 2 and 3 (an enemy within 6000 units, James' health under 0.2), so a stage's
-  `bgm_control` page below 4 always stands.
 - The 0.5 duck in the menus that stop the game (gEventIndex 5..9); scenes duck by DramaDemoNumber
   (1.0 or 0.7, moving 0.5 a second, the tail of 0x516080). (The BGM and SE volume options, 0x401 / 0x402, are in: Game
   Options, `audio_set_gains` and `sfx_set_gain`; the cutscene voice follows the SE volume.)
-- Per-room footstep overrides (`sfx.c`, rooms 0x78, 0x2a, 0x46, 0x3e, 0xb8, 0x92..0xa3).
 - The `.dat` files per building (see above; the PC sound code doesn't read them either).
 
 ## The radio

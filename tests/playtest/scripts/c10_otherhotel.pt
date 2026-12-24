@@ -37,6 +37,7 @@ pt ev 3
 pt expect stage 43
 pt ev 19
 pt expect stage 44
+pt save c09p
 pt ev 38
 pt noenemies 0
 pt ev 13

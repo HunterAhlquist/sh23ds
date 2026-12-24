@@ -15,13 +15,134 @@
 #include "stagemdl.h"
 #include "npc.h"
 #include "sfx.h"
+#include "enemy.h"
+#include "game/view/sh2cam.h"
 #include <math.h>
 
 static int s_room = -1, s_room_stage = -1;
 
+// ---------------------------------------------------------------- keep sounds
+//
+// SeCallPosDistanceF (0x516ae0) with flag 8 puts a sound in one of four slots (0x1d817d8) that
+// remember the room it began in: the sound manager (0x5167e0) counts each slot's clock, which the
+// stage code reads (0x515510) to set the sound's level (0x5169a0), and stops the sound when James
+// is in another room. The port keeps the clock and the room rule; the levels come from the stage
+// code below. Both sounds kept so far have no place of their own, so they play in the middle.
+typedef struct { int id; float t; } Keep;
+static Keep s_keep[4];
+static float frand(void);
+
+void prog_keep_sound(int id, float level)
+{
+	Keep* k = NULL;
+	for (int i = 0; i < 4; i++)
+		if (s_keep[i].id == id)
+			k = &s_keep[i];
+	for (int i = 0; i < 4 && !k; i++)
+		if (!s_keep[i].id)
+			k = &s_keep[i];
+	if (!k)
+		return;
+	k->id = id, k->t = 0.0f;
+	sfx_play(id, level, 0.0f);
+}
+
+// 0x515510: the seconds a kept sound has had, -1 when it is not kept
+static float keep_time(int id)
+{
+	for (int i = 0; i < 4; i++)
+		if (s_keep[i].id == id)
+			return s_keep[i].t;
+	return -1.0f;
+}
+
+// 0x515b60 for a kept sound
+static void keep_stop(int id)
+{
+	for (int i = 0; i < 4; i++)
+		if (s_keep[i].id == id)
+			s_keep[i].id = 0;
+	sfx_stop(id);
+}
+
+// 0x5169a0: a kept sound's level, 1 at the most; under 0 stops it
+static void keep_level(int id, float v)
+{
+	if (keep_time(id) < 0.0f)
+		return;
+	if (v < 0.0f)
+		keep_stop(id);
+	else
+		sfx_set_volume(id, v > 1.0f ? 1.0f : v);
+}
+
+static void keep_clear(void)
+{
+	for (int i = 0; i < 4; i++)
+		if (s_keep[i].id)
+			keep_stop(s_keep[i].id);
+}
+
+// ---------------------------------------------------------------- stage 22, the hospital's siren
+//
+// EvProgLauraDeceive3rd (0x58b750) starts the siren (0x2716) silent as the three Flesh Lips come
+// down, and the stage's frame function (0x58c040) sets its level (0x1d864a8) with 0x516640: in
+// their room (0x30) up to a sixth for each Flesh Lip's lost health, a quarter a second (flag 209),
+// then to full at 0.4 a second once they are dead (210); in room 0x49 on to full until the
+// hospital has turned (214) and then down by a quarter a second. Room 0x4c has a sound (0x9c8a)
+// 2000 from James every few seconds (0x1d864ac) while no enemy is left in play. Not ported: room
+// 0x49's sound 0x4db8 and its effect task (0x4ee510, flag 216). The port stops the siren when it
+// has faded out, where the PC leaves it playing unheard.
+static float s_siren22, s_h22_t;
+
+void prog_siren22_start(void)
+{
+	s_siren22 = 0.0f;
+	sfx_play(0x2716, 0.0f, 0.0f);       // 0x5151d0 (0x2716, 0, 0)
+}
+
+static void hospital22_tick(int room, const float* me, float dt)
+{
+	// A Story Point or a state saved in the fight begins after the program that starts the siren,
+	// so it is started here too wherever its level is about to be raised (a port addition).
+	if (((room == 0x30 && (p_flag(209) || p_flag(210))) || (room == 0x49 && !p_flag(214))) && !sfx_playing(0x2716))
+		sfx_play(0x2716, s_siren22, 0.0f);
+	if (room == 0x30) {
+		if (p_flag(210)) {
+			s_siren22 = fminf(1.0f, s_siren22 + dt * 0.4f);
+		} else if (p_flag(209)) {
+			float most = (3.0f - enemy_ike_health()) * 0.16666667f;   // 0x6bcd7c
+			s_siren22 = fminf(most, s_siren22 + dt * 0.25f);
+		} else {
+			return;
+		}
+		sfx_set_volume(0x2716, s_siren22);
+	} else if (room == 0x49) {
+		if (p_flag(214)) {
+			bool was = s_siren22 > 0.0f;
+			s_siren22 = fmaxf(0.0f, s_siren22 - dt * 0.25f);
+			if (was && s_siren22 <= 0.0f)
+				sfx_stop(0x2716);
+		} else {
+			s_siren22 = fminf(1.0f, s_siren22 + dt * 0.4f);
+		}
+		sfx_set_volume(0x2716, s_siren22);
+	} else if (room == 0x4c && !enemy_within(me[0], me[2], 1e9f)) {
+		if ((s_h22_t -= dt) < 0.0f) {
+			float a = frand() * 6.2831855f;
+			float at[3] = { me[0] + sinf(a) * 2000.0f, me[1] - 750.0f, me[2] + cosf(a) * 2000.0f };
+			// flags 6: at its full level whatever the distance, panned by where it is
+			sfx_play(0x9c8a, 1.0f, sinf((float)sfx_source_angle(at) * 0.017453292f));
+			float r = frand() * 20.0f;
+			s_h22_t = r < 4.0f ? r + 1.0f : r < 18.0f ? r + 8.0f : r + r;
+		}
+	}
+}
+
 // ---------------------------------------------------------------- stage 34, the labyrinth's first part
 
 static float s_lift_gate = 450.0f, s_lift_gv, s_lift_t, s_lift_y, s_lift_step, s_lift_accel_end;
+static float s_lift_arr_t, s_lift_open, s_lift_ov, s_fan;   // 0x1d8621c, 0x1d86210, 0x1d86214
 
 static int ring_outer(void) { return p_flag(317) | p_flag(318) << 1; }   // EvProgControlCube's rings
 static int ring_inner(void) { return p_flag(319) | p_flag(320) << 1; }
@@ -30,7 +151,7 @@ static int ring_inner(void) { return p_flag(319) | p_flag(320) << 1; }
 // the outer and about y by the inner ring, 0x522 about y by both) and works out which of its two
 // doors are open (table 0x8d41a4: 325 the south one, 326 the north one, as EvProgControlCube does);
 // the lift room (0x78) starts its timers again, or shows the lift at the bottom once it has gone down
-// (flag 605); the room behind the bars (0x89) has Maria there once she is found alive (327, until
+// (flag 653); the room behind the bars (0x89) has Maria there once she is found alive (327, until
 // 368; flag 328; and character 0x106 behind the bars, room_npcs).
 static void labyrinth_room(int room)
 {
@@ -44,10 +165,13 @@ static void labyrinth_room(int room)
 		ev_flag_set(326, table[a * 4 + b] > 1);
 	} else if (room == 0x78) {
 		s_lift_gv = s_lift_step = s_lift_accel_end = s_lift_t = 0.0f;
+		s_lift_arr_t = s_lift_open = s_lift_ov = 0.0f;
+		vcSetCamNoise(0);
 		if (p_flag(314)) {
-			p_set(605);                 // FLAGW_576 |= 0x2000
+			p_set(653);                 // 0x1f7d630 |= 0x2000: the lift is down, 0x582f30 leaves it be
 			s_lift_y = -45600.0f;
 			s_lift_gate = 450.0f;
+			s_lift_arr_t = 2.0f, s_lift_open = 450.0f;
 		} else {
 			s_lift_y = 0.0f;
 		}
@@ -285,13 +409,16 @@ static void room_enter(int stage, int room)
 		sfx_stop(s_after_load_sfx);
 		s_after_load_sfx = 0;
 	}
+	keep_clear();
+	if (stage == 22 && room == 0x4c)    // 0x58bf90
+		s_h22_t = frand() * 8.0f + 2.0f;
 	switch (stage) {
 	case 7:
 		// 0x59bc50, the stage's sound_call_after_load (Stage_Data +0x3c): room 208 (0x18) once
 		// "What was that!?" has played (69) starts sound 16000 at 0.3 by the clock (0x8e5a9c) and
 		// sets 70, which takes Pyramid Head from behind the bars (Enemy_List condition 0x180,
 		// 0x48f5b0) and lets the hallway's 0x1c0 enemies back in. 0x59bca0 then sets the sound's
-		// volume by where James stands in the room; the port leaves that to the distance curve.
+		// volume by where James stands in the room (prog_stagefn_tick).
 		if (room == 0x18 && p_flag(69)) {
 			static const float at[3] = { -58082.375f, -356.5f, 19011.39f };
 			s_after_load_sfx = 16000;
@@ -347,7 +474,10 @@ static void room_enter(int stage, int room)
 			p_clear(633);
 		break;
 	case 56:
-		// 0x571a30: leaving the candle's light (710) for another room puts it out
+		// 0x571a30: leaving the candle's light (710) for another room puts it out, and the attic
+		// room (0xc7) stops a voice still speaking (0x49fe30 with nothing)
+		if (room == 0xc7)
+			demo_voice_free_stop();
 		if (p_flag(710))
 			p_clear(710);
 		break;
@@ -388,16 +518,36 @@ static void well_wall_tick(int room)
 // (600 at full speed) and slowing the same way near the bottom; at the bottom flag 314 opens the
 // way out and the save point, and with the prison map the labyrinth map's flag 29 is set too. The
 // PC moves the room's models; the port keeps the timing and the flags.
-static float s_lift_arr_t, s_lift_open, s_lift_ov, s_fan;   // 0x1d8621c, 0x1d86210, 0x1d86214
+//
+// Its sounds (0x582f30): 0x4653 at the gate (0x8d4408) as it starts to close, with the ride's
+// sound 0x4654 begun unheard; that one's level is the lift's speed over its full speed x 0.8
+// every frame (0x516640; the Enhanced Edition's LabyrinthElevatorVolumeFix drops the 0.8, not
+// taken here) and it is stopped at the bottom, where 0x4656 sounds at the floor (0x8d4418) and
+// the camera shakes for half a second (0x51cc70 with 3; 1 while the lift goes faster than a third
+// of its full speed); 0x4655 at the gate as it opens again. The sample of 0x4654 is 4.5 seconds
+// long and does not loop, on the PC either.
+static const float LIFT_GATE_AT[3] = { -19050.0f, -600.0f, -100000.0f };    // 0x8d4408
+static const float LIFT_FLOOR_AT[3] = { -20000.0f, 0.0f, -100000.0f };      // 0x8d4418
 static void lift_tick(float dt)
 {
+	if (p_flag(653))                    // came in with the lift down (0x582bd0)
+		return;
 	if (p_flag(314)) {
 		// 0x582f41: at the bottom, 2 s later the gate goes up again (accelerating 800 a second to
 		// 1000) and lets James out (315) once it is 292.5 open, until 450
 		s_lift_y = -45600.0f;
-		if ((s_lift_arr_t += dt) >= 2.0f && s_lift_open < 450.0f) {
+		if (s_lift_arr_t == 0.0f) {
+			sfx_play_at(0x4656, 1.0f, LIFT_FLOOR_AT);
+			vcSetCamNoise(3);
+		}
+		s_lift_arr_t += dt;
+		if (s_lift_arr_t > 0.5f)
+			vcSetCamNoise(0);
+		if (s_lift_arr_t > 2.0f && s_lift_open < 450.0f) {
+			if (s_lift_open == 0.0f)
+				sfx_play_at(0x4655, 1.0f, LIFT_GATE_AT);
 			s_lift_ov = s_lift_ov + dt * 800.0f > 1000.0f ? 1000.0f : s_lift_ov + dt * 800.0f;
-			s_lift_open += dt * s_lift_ov;
+			s_lift_open = fminf(450.0f, s_lift_open + dt * s_lift_ov);
 			if (s_lift_open >= 292.5f)
 				p_set(315);             // FLAGW_288 |= 0x8000000
 		}
@@ -408,6 +558,11 @@ static void lift_tick(float dt)
 		s_lift_arr_t = s_lift_open = s_lift_ov = 0.0f;
 		return;
 	}
+	if (s_lift_gate == 450.0f) {
+		sfx_play_at(0x4653, 1.0f, LIFT_GATE_AT);
+		sfx_play(0x4654, 0.0f, 0.0f);   // 0x5151d0 (0x4654, 0, 0)
+	}
+	sfx_set_volume(0x4654, s_lift_step / (dt * 500.0f) * 0.8f);
 	if (!p_flag(313)) {
 		if (s_lift_gate > 0.0f) {
 			s_lift_gv = s_lift_gv + dt * 800.0f > 1000.0f ? 1000.0f : s_lift_gv + dt * 800.0f;
@@ -433,11 +588,14 @@ static void lift_tick(float dt)
 	}
 	if (s_lift_step < 0.0f)
 		s_lift_step = 0.0f;
+	if (s_lift_step > dt * 500.0f * 0.33333334f)    // 0x6315e4
+		vcSetCamNoise(1);
 	if (s_lift_y <= -45600.0f) {
 		s_lift_y = -45600.0f;
 		p_set(314);                     // 0x583345: FLAGW_288 |= 0x4000000
 		if (p_flag(28))
 			p_set(29);
+		sfx_stop(0x4654);
 	}
 }
 
@@ -546,6 +704,10 @@ void prog_stagefn_reload(void)
 {
 	s_room_stage = -1;
 	npc_clear();
+	keep_clear();
+	sfx_stop(0x2716);
+	s_siren22 = 0.0f;
+	vcSetCamNoise(0);
 }
 
 void prog_stagefn_tick(int stage, float dt)
@@ -569,7 +731,48 @@ void prog_stagefn_tick(int stage, float dt)
 		return;
 	frame_sounds(stage, room, pos);
 	stageparts_tick(stage, room, dt);   // the map part switches (stageparts.c)
+	for (int i = 0; i < 4; i++)
+		if (s_keep[i].id)
+			s_keep[i].t += dt;
 	switch (stage) {
+	case 12:
+		// 0x596660, the stairwell (room 0x21): the siren EvProgApartBossSiren began comes up over
+		// 2.2 seconds (0x73f6dc) and stops when EvProgApartBossEnd is over (148, with 149 so it
+		// is done once); that program's sound 0x3e95 comes up over half a second, and from 4.5
+		// seconds goes down by two thirds a second: when it is out, flag 526 takes the stage's
+		// music back to its calm page (0x596810)
+		if (room == 0x21) {
+			if (p_flag(148) && !p_flag(149)) {
+				p_set(149);             // FLAGW_128 |= 0x200000
+				keep_stop(0x2716);
+			}
+			float t = keep_time(0x2716);
+			if (t >= 0.0f)
+				keep_level(0x2716, !p_flag(148) ? t * 0.45454544f : 1.0f - t * 0.29411763f);
+			t = keep_time(0x3e95);
+			if (t >= 0.0f) {
+				float v = t < 4.5f ? t + t : 1.0f - (t - 4.5f) * 0.6666667f;
+				keep_level(0x3e95, v);
+				if (v < 0.0f)
+					p_set(526);         // FLAGW_512 |= 0x4000
+			}
+		}
+		break;
+	case 22: hospital22_tick(room, pos, dt); break;
+	case 7:
+		// 0x59bca0, room 208: the clock's ticking (16000) by where it is heard from (0x515390) x 0.4,
+		// and less by James' x past -59750 while his z is over 21300 (0x5169a0 sets the level)
+		if (room == 0x18) {
+			static const float at[3] = { -58082.375f, -356.5f, 19011.39f };   // 0x8e5a9c
+			float v = sfx_distance_level(at);
+			if (pos[0] > -59750.0f && pos[2] > 21300.0f)
+				v *= 1.0f - (pos[0] + 59750.0f) * 0.00025f;
+			if (v < 0.0f)
+				sfx_stop(16000);                // as 0x5169a0 does with a level under 0
+			else
+				sfx_set_volume(16000, v * 0.4f);
+		}
+		break;
 	case 30: well_wall_tick(room); break;
 	case 34:
 		// 0x583a0d: the fan (model 0x523) turns half a turn a second
@@ -583,10 +786,12 @@ void prog_stagefn_tick(int stage, float dt)
 			}
 			lift_tick(dt);
 			// 0x5831aa: the lift's two gate leaves (model 0x530, bones 0 and 1) apart by the opening
-			// (450 open; the PC also shakes them while it rides, which the port leaves out)
+			// (450 open), and while they are not wide open each shaken on every axis by up to
+			// half of 1.8 (0x6e2be0) x the lift's speed over its full speed
 			float g = !p_flag(312) ? 450.0f : !p_flag(314) ? s_lift_gate : s_lift_open;
-			stagemdl_bone_move(0x530, 0, 0.0f, 0.0f, -g);
-			stagemdl_bone_move(0x530, 1, 0.0f, 0.0f, g);
+			float k = g != 450.0f ? s_lift_step * 1.8f / (dt * 500.0f) : 0.0f;
+			stagemdl_bone_move(0x530, 0, (frand() - 0.5f) * k, (frand() - 0.5f) * k, -g + (frand() - 0.5f) * k);
+			stagemdl_bone_move(0x530, 1, (frand() - 0.5f) * k, (frand() - 0.5f) * k, g + (frand() - 0.5f) * k);
 		} else if (room == 0x84 && !p_flag(330)) {
 			// the wire across the way until the cutter takes it (0x8d3de8)
 			stagewalls_add(0x8d3de8);

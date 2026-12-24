@@ -208,6 +208,29 @@ tree after the players' reports):
   on beginner, hard and extra riddle levels (`run_levels.sh`, 17 of 17 each). Nothing of these fixes has run on a
   console yet.
 
+- 2026-12-13, sound from the PC: the music's enemy-near and low-health pages (0x515690), James'
+  footstep sounds by room (0x54a9a0), levels the stage code sets (0x516640: the stairwell's and the
+  hospital's siren, the labyrinth lift, room 208's clock, the clock's hands, the lift quiz's hum),
+  flag 526 after the stairwell fight, the lift's gate shake and camera noise, flag 653 for a lift
+  that is already down (the port set 605), the three attic voices of Born From a Wish, and loop
+  points for the streamed effects that have them (converter and player). `run.py all` 38 of 38
+  twice and the smoke run 12 of 12 in Azahar, with new checks for the sirens and the loops; not
+  listened to and not run on a console.
+
+- 2026-12-12, the two Pyramid Head fights against the PC: the stairwell one's exit (0x4c05e0: he goes
+  on swinging at a James who stays on the stairs' side, walks down the flooded stairs through the wall
+  that stopped him halfway, where the port used to walk him off whatever James did), his swings' speed
+  by difficulty and endurance (0x4bebd0); the hotel pair's thrust as a line along the spear in place
+  of a 46 degree arc, their run of swings ending at the blow that lands (it struck every loop, 50 a
+  time), the PC's rule for when they swing (0x4bc6b0) in place of a 30 % roll, and on normal the end
+  of their clock waiting for a blow (0x4bc420). The Cheats tab has 23 story points (11 new: Blue
+  Creek, the stairwell's door, the hospital's 3F and basement, the Historical Society, the prison, the
+  labyrinth's lift, east and north, the hotel's 1F, the otherworld hotel). Azahar only.
+- 2026-12-12, two bosses and Maria against the PC, found with the boss scripts: the stairwell Pyramid
+  Head leaves when his clock runs out even in the middle of a swing (0x4c0b00 only waits while he holds
+  James; with James in reach he never left), the chasing one's cool-down starts when his spear meets
+  Maria and not only James (0x4a6000), so he no longer thrusts again at once, and Maria gets a point of
+  health back every second (0x52d280), not only half a point while tired. Azahar only.
 - 2026-10-31, the controls: one layout on both consoles (L aim, R quick turn, the D-Pad look, next
   weapon, quick heal, map; no D-Pad walking), Quick heal (the cancel sound when it can't), the play
   page's Attack / Check hint, Look as a toggle by default, Aim and Action pressed together attacking
@@ -306,6 +329,13 @@ Ordered by weight. Each line names where the work starts.
 
 ### 2. Playthrough
 
+- The hotel's two Pyramid Heads are only played in god mode (`b10g`): the driver's James dies in `b10`
+  every time, between two spears with 300 s to last on normal. Their attack rules were checked
+  against the PC on 2026-12-12 (the thrust a line, the swings ending at the blow that lands, 0x4bc6b0's
+  rule for the swings), so what is left is the driver's play: it stands to shoot while they close at
+  900 a second. Whether the fight is fair without god mode is for a player to say; `b10` is not in
+  the boss suite for that reason. The others can be won with James' own weapons (`b02`, `b04`, `b07`,
+  `b08`, `bmary`; `b04` in 12 of 12 tries, `b08` in about 7 of 12, which is the driver's play).
 - The easy action level and the other riddle and action combinations have never been run.
 - Puzzles are solved with preset answers; the Maria escort and damage counters are set by the ending
   scripts rather than built up.
@@ -377,21 +407,26 @@ Ordered by weight. Each line names where the work starts.
   the total, at their alpha over that chance up to twice. On the fogged roads that is about a third
   of the area 2D draws, so the near fog is patchier and slightly thinner than in 2D. The PC draws one
   view.
-- Enemy spawn conditions: `condition_ok` (`enemy.c`, the Enemy_List row test 0x48f5b0) handles about 20
-  of the codes in bits 6..15 and treats the rest as "spawn". Most likely place for an enemy the PC would
-  not put there.
+- Enemy spawn conditions: `condition_ok` (`enemy.c`, the Enemy_List row test 0x48f5b0) has every code
+  the PC tests (2026-12-12: 0x580 and 0x280's test of James' x, 0x200's flashlight). The two x tests
+  read where James stands as the room loads (`enemy_james_at`); checked only by the chain's rooms
+  (stages 36 and 44), not by eye.
 - Stage 17 has no program table (`prog_hospital.c`, `{ 1, NULL }`); stage 4's game mode switch
   (0x59fcd0) is not ported (`prog_town.c`). Two other NULL entries are an empty function and code no
   event runs.
-- Stage room code still missing (`prog_stagefn.c`): stage 12's fade (526), stage 22's ambient sounds
-  (216), stage 28 room 0x5d's ambience, stage 36's room code (365, model 0x41c), stage 32 room 0x72's
-  timer and room 0x68's sound, the
-  labyrinth lift's sounds (0x4655 / 0x4656) and its gate shake. None gates the critical path.
+- Stage room code still missing (`prog_stagefn.c`): stage 22 room 0x49's sound 0x4db8 and its effect
+  task (216), stage 28 room 0x5d's ambience, stage 36's room code (365, model 0x41c), stage 32 room
+  0x72's timer and room 0x68's sound, and the shake of the lift room's models 0xb0043..45. None gates
+  the critical path. The keep sounds of the stage code (`prog_keep_sound`) are not halved in the
+  menus, and the hospital's siren is stopped once it has faded out where the PC leaves it playing
+  unheard; it is also started by the stage code when a state begins inside the fight (a port
+  addition for the Story Points).
 - The characters placed in play (`npc.c`): Angela, Eddie, Laura, Maria in her cell and the day room
   bed, and Mary before the last boss are drawn where the room functions and the programs put them,
   playing their motion. Not ported:
-  - Walking into them: the PC gives them push columns (clSetCharaHitColumn 0x5278c0); the port's
-    NPCs have none, so James walks through them.
+  - Walking into them: James walks through the port's NPCs. What stops him on the PC is not found:
+    clSetCharaHitColumn (0x5278c0) is called only for James (0x535010), Maria (0x52d1b0), the
+    enemies (0x4a91f0) and the boat (0x53ebf0), so not by a push column of their own kinds.
   - Their head turning and any motion change that is not a placement.
   - The props placed with them: Laura's doll (0x408), Eddie's pizza box and the other things on
     his table (0x42e, 0x431, 0x42f), his gun (0x42a).
@@ -421,26 +456,22 @@ Ordered by weight. Each line names where the work starts.
   resting rooms (type 1 stands), appear points in streamed town tiles,
   being drawn behind the pause menu. In Born From a Wish, her hurt voice by damage state and her ground
   speeds from the PC's table.
-- Music (`bgm.c`): situation pages 2 and 3 (an enemy within 6000 units, James under 0.2 health) are
-  not ported, so a stage's `bgm_control` page below 4 always stands. No 0.5 duck in the menus that stop
+- Music (`bgm.c`): no 0.5 duck in the menus that stop
   the game (gEventIndex 5..9); scenes duck by DramaDemoNumber. A skipped scene before the last battle starts the boss theme at its intro's peak and sets flag 531 (3DS-only; the PC plays on from the file's start, and its Maria ending skipped before frame 600 has a silent battle). Stage 10's `bgm_control` reads its room test live, where the PC sets it at room init
   (0x598700). The ending programs' page 0x2b and the page-0 sets in their results are not ported. The
   0.7 scene duck is from SOUND.md's formula (the function that applies it, 0x56e3b0, is encrypted).
 - Movies (`movie.c`): A or START always skip, where the PC has its own skip rules (0x43ded0) and treats
   `gero` apart; no subtitles over movies.
-- The hospital elevator's radio quiz plays as a voice track over the game view; the PC also turns the
-  0x4a43 elevator hum down to 0.7 meanwhile (0x588e60 case 10).
+- The hospital elevator's radio quiz plays as a voice track over the game view.
 - Cutscenes (`demo.c`): scene light gains are a guess (colour x 0.5 x brightness) and scene lights don't
-  light the map; transparent cluster maps are not morphed; agl_himei is a best fit. The Born From a
-  Wish voice tracks `voice_571860`, `voice_571880` and `voice_5718a0` (and `voice_571a30`,
-  `voice_577fa0`) are packed but nothing plays them; `prog_wish.c` calls 0x49fe30 a BGM change, but
-  `prog_stagefn.c` uses that function as the voice call, so those are probably the missing voices.
-- Sound: per-room footstep overrides (`sfx.c`, rooms 0x78, 0x2a, 0x46, 0x3e, 0xb8, 0x92..0xa3); a few
+  light the map; transparent cluster maps are not morphed; agl_himei is a best fit.
+- Sound: the level of the clock hands' sound 0x3e83 while they turn comes from a table by a value the
+  encrypted 0x56e3b0 returns, and plays at its full level here (`prog_apart.c`); a streamed effect
+  that loops needs a pack whose sound was converted after 2026-12-12 (`SOUND.md`); a few
   unconfirmed sound labels (`ENEMIES.md`); the entry sounds of Born From a Wish are not positional.
 - EvProgUseDryCell (0x586f40) spawns the creeper room's rows after the item message, where the PC
   creates them before it, and the PC's 0x148 bit 0x400 on them is not ported.
-- Stage 7 room 208 (0x59bca0): the per-frame volume of sound 16000 is left to the distance curve.
-  Model 0x557's bit-1 switch (0x50b340) is not ported.
+- Stage 7 room 208 (0x59bca0): model 0x557's bit-1 switch (0x50b340) is not ported.
 - Maria's wall column ignores the 150 height the PC uses when 0x1fb3b4c is set.
 - Characters (`chr.c`): transparent parts (hair, fringes) are drawn after the opaque ones in file
   order, where the PC sorts their triangles far to near across the model (0x503e10). Opaque parts are
@@ -452,6 +483,11 @@ Ordered by weight. Each line names where the work starts.
   PC's loader resolves id 0 is assumed, not traced.
 - Column collision (`.cld` columns: poles, trunks) pushes characters as 0x522de0 does; the camera does
   not test columns (clCheckHitEyeVectorBGColumn).
+- The stairwell Pyramid Head's exit (`red_leave`, 0x4c05e0) leaves out what the PC does on the last
+  stretch at the foot of the stairs (+0x10 bit 1, 500 a second downwards in +0x38), and the fight's
+  end leaves out 0x4c0b00's endurance x 1.5 and its flag bit 8.
+- The hotel Pyramid Heads' thrust (`thrust_hit`, attack 55) is a line from his body along his facing,
+  70 wide; the PC's runs from the spear's skeleton node 20 along the spear (0x53c830, 0x544170).
 - The endings' stairwell collapse (0x440470) and walls (0x440ad0) are ported but untested while
   climbing; the effect task 0x4ee470 that 0x4ed6f0 frees is not ported.
 - Languages: Japanese is not packed. The PC's options never offer it (0x4630c0 cycles 1..5) and its

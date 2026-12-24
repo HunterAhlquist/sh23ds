@@ -316,9 +316,10 @@ How the converter finds things:
   vertex buffer is morphed in place); no scene shares a model that has clusters.
 - The transparent cluster maps (a few vertices on some models) are not morphed.
 - voice_5769b0 and voice_591f20 play from the stage code (`prog_stagefn.c`). The Born From a Wish
-  tracks voice_571860, voice_571880 and voice_5718a0 (and voice_571a30, voice_577fa0) are converted
-  but nothing plays them; `prog_wish.c` treats 0x49fe30 as a BGM change, while `prog_stagefn.c` uses
-  the same function as the voice call, so those programs are the place to look.
+  tracks voice_571860, voice_571880 and voice_5718a0 are the attic's three voices, played by stage
+  56's programs 11 to 13 (`prog_wish.c`; 0x49fe30 is the voice call, not a BGM change), and the
+  attic room's function stops one still speaking (0x571a30). voice_577fa0 belongs to the video tape
+  scene.
 - The piano scene is split as on the PC: piano_lau_b, then Laura's letter from the stage program
   (step 0x18 of 0x57beb0), then piano_lau_e as its own request (`DEMO_LAURA_PIANO_END`).
 - The music box plays org_b when the puzzle is solved and org_a when not, as the PC program does

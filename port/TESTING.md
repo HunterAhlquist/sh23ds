@@ -9,6 +9,24 @@ tools/lr3ds/lr3ds tools/lr3ds/lr3ds.c -framework OpenGL`), `AZAHAR_CORE` pointin
 `azahar_libretro.dylib` when it is not in the default place, and the game data on the virtual SD at
 `.lr3ds/save/Azahar/sdmc/3ds/sh23ds/` with any file named `.lr3ds/save/Azahar/sdmc/3ds/dspfirm.cdc`.
 Every run uses the software renderer and the emulated CPU at 100 %, the strictest settings Azahar has.
+
+## What to run
+
+| When | Run | Time on an M4 Max |
+| --- | --- | --- |
+| While working on something | a script of a few `pt` lines that loads the save just before it (`pt load c08`), `tests/playtest/run.py <name>` | 1 to 10 s |
+| After every change | `tools/lr3ds/smoke.sh`, and look at the sheet | about 1 min |
+| A piece of work is done | `tests/playtest/run.py --changed` | 1 to 3 min |
+| Before a merge or a release | `tests/playtest/run.py --fresh all`, `tests/ui/capture.sh` | about 8 min and 1.5 min |
+
+Every runner above gives each run an emulator and a virtual SD of its own and plays them side by side.
+What is left is the length of one playthrough: the emulator plays about 17 times faster than a console
+while nothing is drawn (`pt fast 1`) and slower than one when the Mac's CPU draws every pixel, and a
+run can't be divided, so a shorter script saves more than anything else. `lr3ds` runs the emulator's
+worker jobs on its main thread ("Jobs inline" in `lr3ds.c`): without that, drawing is mostly lock
+traffic and a busy Mac makes files load late in game time. It knows one build of the core (Azahar
+2127.1, macOS arm64) and says so when it gets another; `--core-threads` turns it off.
+
 Quit every emulator when its run is done; the headless runs exit on their own.
 
 ## Smoke run (every change)
@@ -56,13 +74,18 @@ qp, whose rooms only hold scenes; 0.2.2 sent that door to er01 instead). Before 
 them). The scripts and their runners are in `tests/playtest/`; logs and generated scripts go to
 `.lr3ds/playtest/`.
 
-| Runner | What it plays | Time in Azahar |
+`tests/playtest/run.py` runs any of them side by side: `run.py chain`, `walk`, `boss`, `bossgod`,
+`endings`, `all`, script names or patterns (`'b04*'`), or `--changed`. Chapters start from the saves the
+last passing run left; `--fresh` plays them through in order instead, which a change to the save layout or
+to what one chapter hands the next needs. The shell runners below play one script at a time on one SD.
+
+| Runner | What it plays | Time, one at a time |
 | --- | --- | --- |
 | `pt.sh <name> [frames]` | one script | |
-| `run_chain.sh` | the critical path by teleport (`c01`..`c10`, `pt fast 1` draws nothing), the six endings from `c10`'s save, then Born From a Wish (`c11`) | about 2 minutes |
-| `run_walk.sh` | the critical path on foot (`w01`..`w10`, `pt walkmode 1`, James walks to every trigger over a nav grid), then Born From a Wish (`w11`). `FROM=w05` starts later | about 17 minutes (w08, the prison and labyrinth, takes 8) |
+| `run_chain.sh` | the critical path by teleport (`c01`..`c10`, `pt fast 1` draws nothing), the six endings from `c10`'s save, then Born From a Wish (`c11`) | about 1 minute (`run.py chain`: 16 s) |
+| `run_walk.sh` | the critical path on foot (`w01`..`w10`, `pt walkmode 1`, James walks to every trigger over a nav grid), then Born From a Wish (`w11`). `FROM=w05` starts later | about 7 minutes (w08, the prison and labyrinth, takes 3, which is also what `run.py walk` takes) |
 | `run_levels.sh` | the walk and the endings on other difficulty levels: `TAG=hard RIDDLE=2 ACTION=3` and so on (see the file) | about 17 minutes each |
-| `run_boss.sh` | the boss fights with James' own weapons from the chain's saves: `b*g` in god mode (does each fight end the PC's way), `b*` without (balance) | about 35 minutes, most of it the fights without god mode |
+| `run_boss.sh` | the boss fights with James' own weapons from the chain's saves: `b*g` in god mode (does each fight end the PC's way), `b*` without (balance) | `run.py boss`: about 1 minute. A lost fight ends its script; a `b*` script without god mode is tried up to 5 times, since any win shows the fight can be won. `b10` (the hotel pair without god mode) is not in the suite: the driver cannot win it |
 
 Each chapter loads the save the previous one made (`pt save` / `pt load`, kept on the SD card under
 `pt/`), so run a chain in order once before running single chapters. `SLOT=2` or `SLOT=3` uses
@@ -70,11 +93,14 @@ Each chapter loads the save the previous one made (`pt save` / `pt load`, kept o
 (an APFS clone, `cp -c -R`, costs no space) and the saves its scripts load. The logs and
 `walk_summary.txt` are shared by every slot, so a run on another slot overwrites them.
 
-The Cheats tab's story points (`UI.md` "Cheats") are the chain's saves `c01`..`c10` and `c05p`
-(the bowling alley's door, made partway through `c05_townwest`). After a change to
-the save layout (`main.c` `SaveFile`) or to the chain's scripts, run the chain with `SLOT=chain`
-(`.lr3ds/savechain` as the SD card) and then `tools/cheat_saves.py`, which writes
-`port/source/cheatsaves.c` from them; the game refuses story points of another save size.
+The Cheats tab's story points (`UI.md` "Cheats") are the chain's saves: `c01`..`c10` at the end of
+each chapter and the ones made partway (`c03b`, `c04b`, `c05p`, `c05b`, `c06b`, `c07s`, `c07p`, `c07l`,
+`c07d`, `c07e`, `c09h`, `c09v`, `c09p`; `tools/cheat_saves.py` lists them with their names). After a
+change to the save layout (`main.c` `SaveFile`) or to the chain's scripts, run the chapters one after
+the other so each loads the save the one before has just made (`for c in c01_prologue c02_town ...;
+do tests/playtest/run.py $c; done`, or `SLOT=chain tests/playtest/run_chain.sh`) and then
+`tools/cheat_saves.py`, which writes `port/source/cheatsaves.c` from them; the game refuses story
+points of another save size. A new point also wants its name and line in `i18n.c`.
 
 The walker steers James the 3D way, so play takes Rotational Style while it steers
 (`playtest_steering`), whatever the Options say. Puzzles are played with the chain's answers
@@ -84,7 +110,29 @@ fixes, give each level's steps with `pt riddle <levels> <command>`.
 A script passes when it reaches `# end of script` with no `FAIL` line; `pt.sh` prints
 `<name>: pass N fail N finished 1`.
 
-### Last results (2026-10-27)
+### Last results (2026-12-13)
+
+`run.py all` twice on the build with the music's enemy and low-health pages, the footstep rooms, the
+sirens, the lift's sounds and the looping streamed effects: 38 of 38 both times (about 290 s; `b08`
+on its second try once), and the smoke run 12 of 12. The test card's `se.bnk` was converted again
+for the loop points. New checks in the scripts: `b04` / `b04g` expect the siren to loop until
+Pyramid Head has gone, then flag 526 and a calm music page; `b07g` expects the siren still looping
+when the Flesh Lips are dead and `c07_otherhospital` expects it gone five seconds after the hospital
+has turned; `c03_apart` expects the clock hands' loop while the face is open and none after. None
+of it was listened to, and nothing of this has run on a console.
+
+### Results of 2026-12-12
+
+`run.py all` on the New 3DS model, on the build with the two Pyramid Head fights checked against the
+PC and the 23 story points: 38 of 38 scripts in about 200 s (the chain, the six endings, the walk,
+Born From a Wish and the boss suite), three runs of it with one stray failure between them (`w03`'s
+route out of the courtyard once, not seen again), and the smoke run 12 of 12. In the boss suite
+`b08` usually needs two or three of its five tries (Eddie shoots the driver's James); the others pass
+on the first. `b10` is not in the suite (STATUS.md, "Playthrough"). Each of the eleven new story
+points was loaded and looked at (James free in the right room). `tests/ui/capture.sh` takes every
+picture but its text check reports cut French lines. Nothing of this has run on a console.
+
+### Results of 2026-10-27
 
 New 3DS model, on the build with the player-report fixes and 3D unless a line says otherwise:
 
@@ -127,8 +175,7 @@ in tools/packer-web/README.md.
 each Options tab with an explainer, Control Type dimmed under the Behind camera, items and Examine,
 memos, map, a message, the save files, a cutscene) into `.lr3ds/ui/`, with a contact sheet, then
 runs the text check (`textcheck 1`, `UI.md` "Text that always fits") and fails on any cut line;
-`tests/ui/capture.sh textcheck` runs the check alone. The runs go one at a time because they share
-the virtual SD's `debug.txt`. Taps follow `touchui.c`'s layout,
+`tests/ui/capture.sh textcheck` runs the check alone. Taps follow `touchui.c`'s layout,
 so a layout change means checking the coordinates in the script.
 
 ## Item audit

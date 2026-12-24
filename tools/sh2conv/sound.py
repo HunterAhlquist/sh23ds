@@ -27,7 +27,8 @@ Where the sounds live (static analysis of sh2pc.exe, see port/SOUND.md for the w
 se.bnk (little-endian)
   char[4] "S3SB", u32 version (1), u32 n_samples, u32 n_ids, u32 n_doors,
   u32 ids_offset, u32 doors_offset, u32 data_offset
-  sample[n_samples]   u32 offset (from data_offset), u32 frames, u32 rate, u32 flags (1 = loop)
+  sample[n_samples]   u32 offset (from data_offset), u32 frames, u32 rate, u32 flags (bit 0 =
+                      loop, the bits above it the frame the loop starts at: the ADX effects)
   id[n_ids]           u32 game id, u32 sample index          (sorted by game id)
   door[n_doors]       u16 open, close, unlock, jam, lock, pad (game SE ids, 0 = none;
                       door_se at 0x88cb70, indexed by event rslt1 bits 27..22)
@@ -167,6 +168,18 @@ def adx_decode_mono(b):
     else:
         mono = [sum(chans[k][i] for k in range(ch)) // ch for i in range(m)]
     return rate, struct.pack('<%dh' % m, *mono)
+
+
+def adx_loop(b):
+    """The loop of a version 3 ADX file as (first frame, end frame), or None: the header's loop
+    flag at 0x18 with the loop's start and end samples at 0x1c and 0x24."""
+    if len(b) < 0x2c or b[0x12] != 3 or struct.unpack_from('>H', b, 2)[0] + 4 < 0x2c:
+        return None
+    flag, start, _, end = struct.unpack_from('>4I', b, 0x18)
+    total = struct.unpack_from('>I', b, 12)[0]
+    if flag != 1 or not start < end <= total:
+        return None
+    return start, end
 
 
 # ------------------------------------------------------------------ WAV (Audio Enhancement Pack)
@@ -314,12 +327,19 @@ def build_bank(exe, data, out):
             if blob[:4] == b'RIFF':              # the Audio Enhancement Pack's voice.afs holds WAVs
                 rate, pcm = wav_mono(blob)
                 kind = 'WAV'
+                loop = False
             else:
                 rate, pcm = adx_decode_mono(blob)
                 kind = 'ADX'
+                # the file's own loop (CRI's player goes round it by itself): the sample ends at
+                # the loop's end and its flags carry the frame the loop starts at above bit 0
+                at = adx_loop(blob)
+                loop = 1 | at[0] << 1 if at else False
+                if at:
+                    pcm = pcm[:2 * at[1]]
             ids[gid] = len(samples)
             desc[len(samples)] = 'voice.afs #%d (%s, mixed to mono)' % (fid - 60000, kind)
-            samples.append((rate, pcm, False))
+            samples.append((rate, pcm, loop))
     else:
         print('warning: %s missing, the 32 ADX effects are left out' % afs)
 
@@ -333,7 +353,7 @@ def build_bank(exe, data, out):
     data_off = (doors_off + 12 * len(doors) + 31) & ~31
     table, body = [], bytearray()
     for rate, pcm, loop in samples:
-        table.append(struct.pack('<4I', len(body), len(pcm) // 2, rate, 1 if loop else 0))
+        table.append(struct.pack('<4I', len(body), len(pcm) // 2, rate, int(loop)))
         body += pcm
         body += b'\0' * (-len(body) & 31)
     with open(os.path.join(se_dir, 'se.bnk'), 'wb') as f:
@@ -357,7 +377,7 @@ def build_bank(exe, data, out):
             rate, pcm, loop = samples[s]
             use = [KNOWN[g]] if g in KNOWN else []
             use += door_use.get(g, [])
-            f.write('%-8d  %4d  %5d  %7.2f  %-4s  %s%s\n' % (g, s, rate, len(pcm) / 2 / rate, 'loop' if loop else '',
+            f.write('%-8d  %4d  %5d  %7.2f  %-4s  %s%s\n' % (g, s, rate, len(pcm) / 2 / rate, ('loop' if loop < 2 else '@%d' % (loop >> 1)) if loop else '',
                                                            ('; '.join(use) + ' | ') if use else '', desc[s].strip()))
     total = sum(len(p) for _, p, _ in samples)
     print('se.bnk: %d samples (%.1f MB PCM), %d ids, %d door sets' % (len(samples), total / 1e6, n_ids, len(doors)))

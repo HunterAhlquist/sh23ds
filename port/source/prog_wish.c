@@ -1,4 +1,6 @@
 #include "prog_int.h"
+#include "demo.h"
+#include "playtest.h"
 
 // Stage programs of Born From a Wish (stages 53..58, Director's Cut only): Maria in the Baldwin
 // mansion and Blue Creek. Flags, items, messages and SE ids are the PC's. The PS2 beta has no
@@ -368,24 +370,40 @@ static int s56_calendar(Prog* p)
 static int s56_sound_1(Prog* p) { (void)p; p_se(0x428d); return 1; }
 static int s56_sound_2(Prog* p) { (void)p; p_se(0x428e); return 1; }
 
-// 0x571860 / 0x571880: BGM changes (FUN_0049fe30 0xeaf1, 0xeaf2); bgm.c follows the stage.
-static int s56_bgm(Prog* p) { (void)p; return 1; }
+// 0x571860 / 0x571880: voices on entering (SubtitlesExec 0x49fe30: 60145 without subtitles, 60146
+// with message 0x38 by the table 0x8c62e4). The PC plays what they set from the stage's frame
+// function, which runs SubtitlesManager (0x49fe70) only in room 0xc7 (0x571ac0), and entering that
+// room clears it (0x571a30); the port starts the track here (demo_voice_free).
+static int s56_voice(const char* key)
+{
+	bool on = demo_voice_free("sdmc:/3ds/sh23ds", key);
+	if (playtest_active())
+		playtest_log("attic %s %s", key, on ? "started" : "could not start");
+	return 1;
+}
 
-// 0x5718a0: BGM 0xeaf3 and the camera hp246 for three seconds (_DAT_0062ede0).
-static int s56_music_room(Prog* p)
+static int s56_voice_1(Prog* p) { (void)p; return s56_voice("voice_571860"); }
+static int s56_voice_2(Prog* p) { (void)p; return s56_voice("voice_571880"); }
+
+// 0x5718a0: the voice stream stopped, then voice 60147 with message 0x39 (table 0x8c62ec) for
+// three seconds (0x62ede0) or until a key, with the player held, and the voice stopped again.
+static int s56_voice_3(Prog* p)
 {
 	PROG_BEGIN(p)
 		p_lock(p, true);
+		demo_voice_free_stop();
+		s56_voice("voice_5718a0");
 		p->timer = 0.0f;
 	PROG_STEP(p, 10, p_wait(p, 3.0f) || (p->down & (KEY_A | KEY_B | KEY_START)))
+		demo_voice_free_stop();
 		p_lock(p, false);
 	PROG_END(p)
 }
 
 static const ProgFn s_stage56[14] = {
 	NULL, s56_ernest_1, s56_ernest_2, s56_get_white_board, s56_use_acacia_key, s56_get_matches,
-	s56_light_candle, s56_birthday_card, s56_calendar, s56_sound_1, s56_sound_2, s56_bgm, s56_bgm,
-	s56_music_room,
+	s56_light_candle, s56_birthday_card, s56_calendar, s56_sound_1, s56_sound_2, s56_voice_1, s56_voice_2,
+	s56_voice_3,
 };
 
 // ================================================================ stage 57 (0x8c5460)

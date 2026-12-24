@@ -1,5 +1,7 @@
 #include "sfx.h"
 #include "sdsim.h"
+#include "bgm.h"
+#include "events.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,9 +32,11 @@ typedef struct {
 	bool active, positional;
 	bool waiting;        // its sample is still being read; sfx_update starts it
 	int id, sample;
-	float volume, pos[3];
+	float volume, pan, pos[3];
 	u32 started;
-	ndspWaveBuf wb;
+	bool loops;
+	ndspWaveBuf wb;      // the whole sample, or what comes before the loop
+	ndspWaveBuf wb2;     // the loop of a sample that loops from a point past its start
 } Voice;
 
 typedef struct { char clip[8]; int frame, foot; } Step;
@@ -439,6 +443,20 @@ static Voice* voice_alloc(void)
 	return oldest;
 }
 
+static void voice_data(Voice* v, s16* pcm)
+{
+	v->wb.data_vaddr = pcm;
+	if (v->wb2.nsamples)
+		v->wb2.data_vaddr = pcm ? pcm + v->wb.nsamples : NULL;
+}
+
+static void voice_queue(Voice* v)
+{
+	ndspChnWaveBufAdd(FIRST_CH + (v - s_voices), &v->wb);
+	if (v->wb2.nsamples)
+		ndspChnWaveBufAdd(FIRST_CH + (v - s_voices), &v->wb2);
+}
+
 static Voice* start(int id, float volume)
 {
 	if (!s_ok || id <= 0)
@@ -468,9 +486,19 @@ static Voice* start(int id, float volume)
 	v->sample = s;
 	v->volume = volume;
 	v->started = s_tick;
-	v->wb.data_vaddr = s_loaded[s].pcm;
-	v->wb.nsamples = b->frames;
-	v->wb.looping = (b->flags & 1) != 0;
+	// a looping sample's flags hold the frame its loop starts at above bit 0 (the ADX effects'
+	// loop points, tools/sh2conv/sound.py): the start plays once, then the rest goes round
+	u32 from = (b->flags & 1) ? b->flags >> 1 : 0;
+	v->loops = (b->flags & 1) != 0;
+	if (from > 0 && from < b->frames) {
+		v->wb.nsamples = from;
+		v->wb2.nsamples = b->frames - from;
+		v->wb2.looping = true;
+	} else {
+		v->wb.nsamples = b->frames;
+		v->wb.looping = v->loops;
+	}
+	voice_data(v, s_loaded[s].pcm);
 	v->waiting = waiting;
 	s_loaded[s].last_use = s_tick;
 	return v;
@@ -481,10 +509,26 @@ int sfx_play(int id, float volume, float pan)
 	Voice* v = start(id, volume);
 	if (!v)
 		return -1;
+	v->pan = pan;
 	voice_mix(v, level_gain(volume), pan);
 	if (!v->waiting)
-		ndspChnWaveBufAdd(FIRST_CH + (v - s_voices), &v->wb);
+		voice_queue(v);
 	return v - s_voices;
+}
+
+// 0x516640 for a sound that is playing: its level from now on (a positional one keeps its place)
+void sfx_set_volume(int id, float volume)
+{
+	for (int i = 0; i < NVOICES; i++) {
+		Voice* v = &s_voices[i];
+		if (!v->active || v->id != id)
+			continue;
+		v->volume = volume;
+		if (v->positional)
+			positional_mix(v);
+		else
+			voice_mix(v, level_gain(volume), v->pan);
+	}
 }
 
 int sfx_play_at(int id, float volume, const float pos[3])
@@ -496,7 +540,7 @@ int sfx_play_at(int id, float volume, const float pos[3])
 	memcpy(v->pos, pos, sizeof v->pos);
 	positional_mix(v);
 	if (!v->waiting)
-		ndspChnWaveBufAdd(FIRST_CH + (v - s_voices), &v->wb);
+		voice_queue(v);
 	return v - s_voices;
 }
 
@@ -547,7 +591,7 @@ void sfx_radio_set(int track, float gain, float pan)
 		if (!v)
 			return;
 		if (!v->waiting)
-			ndspChnWaveBufAdd(FIRST_CH + (v - s_voices), &v->wb);
+			voice_queue(v);
 	}
 	voice_mix(v, gain, pan);
 }
@@ -595,15 +639,15 @@ void sfx_update(void)
 				v->active = false;              // the read failed
 				continue;
 			}
-			v->wb.data_vaddr = l->pcm;
-			ndspChnWaveBufAdd(FIRST_CH + i, &v->wb);
+			voice_data(v, l->pcm);
+			voice_queue(v);
 			continue;
 		}
-		if (v->wb.status == NDSP_WBUF_DONE) {
+		if (!v->loops && v->wb.status == NDSP_WBUF_DONE) {
 			v->active = false;
 			continue;
 		}
-		if (v->positional && v->wb.looping)
+		if (v->positional && v->loops)
 			positional_mix(v);
 	}
 	if (s_pending_close.id && s_tick >= s_pending_close.not_before) {
@@ -766,23 +810,51 @@ int sfx_floor_material(float x, float y, float z)
 	return best;
 }
 
-// 0x54a9a0: floor material -> footstep SE. Some rooms override a material (room 0x78 uses 18803
-// for 0, rooms 0x2a and 0x46 use 19908 for 5, room 0x3e uses 11054 for 8, room 0xb8 and a few
-// boxes in rooms 0x92..0xa3 swap in 18807 / 19907); the port has no PC room ids yet.
-static int step_id(int material)
+// 0x54a9a0: floor material -> footstep SE, with the rooms that swap a material's sound (room: the
+// PC's room id, 0x495220): room 0x78's 18803 for material 0; rooms 0x2a and 0x46 19908 for 5; for
+// 6 the splash 18807 in the rooms 0x546550 marks as flooded (0x1fbab0b) and in room 0xb8 once flag
+// 502 is set (there 11009 before it); for 8 room 0x3e's 11054 and 19907 inside one box each of
+// rooms 0x92, 0x99, 0xa0 and 0xa3 (0x54a900).
+static int step_id(int material, int room, const float pos[3])
 {
 	switch (material) {
+	case 0: return room == 0x78 ? 18803 : 11001;
 	case 1: case 4: return 11004;
 	case 2: return 11002;
 	case 3: return 11007;
-	case 5: case 11: return 11000;
-	case 6: return 11003;
+	case 5: return room == 0x2a || room == 0x46 ? 19908 : 11000;
+	case 6:
+		if (room == 0xb8)
+			return ev_flag(502) ? 18807 : 11009;
+		switch (room) {
+		case 0x62: case 0x63: case 0x7a: case 0x7c: case 0x7e: case 0x80: case 0x82: case 0x85:
+		case 0xab: case 0xb6: case 0xb7: case 0xb9:
+			return 18807;
+		}
+		return 11003;
 	case 7: return 11005;
-	case 8: return 11009;
+	case 8: {
+		static const struct { int room; float x0, z0, x1, z1; } box[4] = {
+			{ 0x92, -20900, 18500, -19200, 22740 }, { 0x99, -64000, 20730, -63000, 22000 },
+			{ 0xa0, 60000, -19420, 62000, -18000 }, { 0xa3, 16000, 20000, 16800, 21500 },
+		};
+		if (room == 0x3e)
+			return 11054;
+		for (int i = 0; i < 4; i++)
+			if (room == box[i].room)
+				return pos[0] > box[i].x0 && pos[0] < box[i].x1 && pos[2] > box[i].z0 && pos[2] < box[i].z1 ? 19907 : 11009;
+		return 11009;
+	}
 	case 9: return 11006;
 	case 10: return 11008;
+	case 11: return 11000;
 	default: return 11001;
 	}
+}
+
+static int step_at(const float pos[3])
+{
+	return step_id(sfx_floor_material(pos[0], pos[1], pos[2]), bgm_room_id(ev_glb_crd(), pos[0], pos[2]), pos);
 }
 
 static bool passed(float f0, float f1, int frame, int first, int last, bool backward)
@@ -825,14 +897,24 @@ void sfx_footsteps(const char* clip, int first, int last, float f0, float f1, bo
 		if (s_step_gap < MIN_STEP_GAP)
 			continue;
 		s_step_gap = 0.0f;
-		sfx_play_at(step_id(sfx_floor_material(pos[0], pos[1], pos[2])), volume, pos);
+		sfx_play_at(step_at(pos), volume, pos);
 	}
 }
 
 void sfx_footstep(float volume, const float pos[3])
 {
 	if (s_ok)
-		sfx_play_at(step_id(sfx_floor_material(pos[0], pos[1], pos[2])), volume, pos);
+		sfx_play_at(step_at(pos), volume, pos);
+}
+
+int sfx_step_id(const float pos[3]) { return step_at(pos); }
+
+int sfx_looping(void)
+{
+	int n = 0;
+	for (int i = 0; i < NVOICES; i++)
+		n += s_voices[i].active && s_voices[i].loops;
+	return n;
 }
 
 const char* sfx_status(void)

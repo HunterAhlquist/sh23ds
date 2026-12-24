@@ -32,6 +32,8 @@ extern const ProgStage prog_hotel_stages[];     // stages 38..52 (prog_hotel.c)
 extern const ProgStage prog_wish_stages[];      // stages 53..58 (prog_wish.c)
 void prog_hotel_tick(int stage);
 void prog_stagefn_tick(int stage, float dt);
+void prog_keep_sound(int id, float level);      // SeCallPosDistanceF with flag 8: a sound the stage code keeps (prog_stagefn.c)
+void prog_siren22_start(void);                  // the hospital's siren, begun unheard (0x58b750)
 void prog_stagefn_reload(void);                 // a save was loaded: the stage and room functions again      // prog_stagefn.c: the stages' room and per-frame code
 // prog_overlay.c: the sprites the PC draws over puzzle stills
 void prog_overlay_init(const ProgHost* host);

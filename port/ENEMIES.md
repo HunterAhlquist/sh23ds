@@ -497,10 +497,19 @@ He cannot be killed. The port puts him where the stage programs need him and now
   lifts James and holds him up (attack 54, 0.2 every frame) until he struggles free (0x4c00a0). On the
   stairs he follows the PC's stair paths (state 3, 0x4bfb80): up by (98850, -99400) and (99200, -99000)
   when James is on the upper flight, down by (98850, -99400) and (100000, -101000). The fight lasts {20, 90, 180, 300} seconds (+0xac) or until his
-  health {600, 2400, 4000, 5000} is gone; then he leaves (0x4c05e0): flag 144 sounds the siren (event 8,
-  program 6), he walks down through the points at 0x893000 and flag 146 at the last one ends it (event
-  9, program 7) and unlocks the door (event 0). The port removes him there itself instead of in program
-  7, and gives up on a point it cannot reach after 8 seconds.
+  health {600, 2400, 4000, 5000} is gone (only James in his grip holds the end back, 0x4c0b00); then he
+  leaves (0x4c05e0): flag 144 sounds the siren (event 8, program 6) and he walks at James for five
+  seconds more. While James is on the stairs' side of the room (z over -99400) and in reach he still
+  swings: attack 50 across the line x 99000 within 900, else the long swing, one swing running into
+  the next while James stays within 1500. Once the five seconds are up and James is back on the room's
+  side he walks down through the points at 0x893000, turning back for a swing on the first three if
+  James comes within 1500 (z over -100000), and flag 146 at the last one ends it (event 9, program 7)
+  and unlocks the door (event 0). From the stairs' head on the walls do not hold him (+0x10 bit 4,
+  0x4a9e60), which takes him through the wall that keeps James off the flooded steps. So a player
+  ends the fight by keeping away from him, in the room. His swings play at {0.5, 0.8, 1.0, 1.2, 1.5}
+  by difficulty and slow with his endurance as his walk does (0x4bebd0). The port removes him at the
+  last point itself instead of in program 7, gives up on a point it cannot reach after 8 seconds, and
+  leaves out bit 1 and the 500 a second downwards (+0x38) of the last stretch.
 * **The hospital roof** (stage 21). EvProgTriheadEntry (0x58cea0, program 4, flag 201) creates him with
   status 15 at (18800, 0, -23600). He walks to (17800, 0, -23200) and raises flag 202 there, which runs
   the demo where he pushes James through the fence (program 3, flag 203). The port spawns him while 201
@@ -594,8 +603,10 @@ that brings them and the flag that takes them away; `script_spawn()` runs every 
 
 The bodies afterwards are Enemy_List rows whose conditions are now ported: 0x0c0 (flag 483, the
 hotel Pyramid Heads) and 0x240 (flag 335, the Abstract Daddy), along with every other condition of
-0x48f5b0 that reads game flags (0x040, 0x280, 0x2c0, 0x300, 0x400..0x600; two of them also compare
-James' x with a constant, which is left out).
+0x48f5b0 that reads game flags (0x040, 0x280, 0x2c0, 0x300, 0x400..0x600). Two compare James' x as
+the room loads: 0x280 wants him at 58600 or beyond (the four figures at x 60200..62200 of stage 36,
+with flag 365) and 0x580 at -24600 or beyond (two rows of stage 44); 0x200 wants the flashlight
+taken (item 18). The port has had all three since 2026-12-12 (`enemy_james_at`).
 
 ### The Abstract Daddy (0x204, chr/pap)
 
@@ -626,16 +637,26 @@ EnONIAnime 0x892e58. Attacks 55 (kind 3, ap 30, reach 700, frames 17..23 of the 
 * The hospital chase (stage 27, status 15, event control): health 1e6, he only stalls when hit
   (180..600 ticks). He follows the 14-point route at 0x892e98 at 1.5 x walking pace and thrusts at
   whichever of James and Maria is nearer once one is within 750 (cool-down {1800, 960, 540, 120}
-  ticks after a blow that lands). Behind James' back, or after a stage program called him on
+  ticks after a blow that meets either of them). Behind James' back, or after a stage program called him on
   (FUN_004a8750 (4, n) from programs 2..5; the port reads their flags 244..247), he catches up at
   1500 a second. Program 6 (flag 248, EvProgMariaKilled) ends the chase with its demo.
 * The hotel pair (stage 44, status 6, type 2): health {1200, 5000, 9000, 20000}, endurance {300, 500,
   1300, 1500}. Damage x1.5 while they attack and for the rifle, x5 for the great knife's heavy swings;
   what goes past 0 is taken from the other at x0.75. A spent endurance makes them flinch except to the
-  handgun and the plank. A clock of {60, 180, 300} s (none on hard) ends the fight on its own. When both
-  are done they walk to the spots at 0x892f7c / 0x892f8c, turn, and flag 483 runs EvProgTriheadDead.
-  The port keeps the thrust and the run of swings but not the flanking and corner guarding (states
-  2..4, 0x4bd230..0x4bdb50).
+  handgun and the plank. A clock of {60, 180, 300} s (none on hard; DAT_00951120 holds twice that
+  and both count it down, 0x4be550) ends the fight: when it is out their health is held at 0, on
+  beginner and easy they go at once, on normal with the next blow that meets either (0x4bc420). When
+  both are done they walk to the spots at 0x892f7c / 0x892f8c, turn, and flag 483 runs
+  EvProgTriheadDead. Their attack choice is 0x4bc6b0: the run of swings (attack 56) when James is
+  within 1100, the partner further than 1100 from it and it stands inside x -22100..-17900, z
+  19500..24500, whichever way it faces; else the thrust (attack 55) from 1250 within 10 degrees. The
+  thrust is a line along the spear (0x545680 sends attack 55 to the melee check with the spear's
+  node, 0x53c830), so a step to the side clears it; the run of swings ends with its first blow that
+  lands, after 2..5 loops, or after one with James over 2500 away (0x4be060). On normal and up the
+  chase goes at 1.5 x the walk while he faces James within 5 degrees (0x4bcff0). The port takes the
+  thrust's line from his body along his facing (no skeleton there), 70 wide plus the target's column,
+  and keeps the thrust and the run of swings but not the flanking and corner guarding (states 2..4,
+  0x4bd230..0x4bdb50).
 * The labyrinth ones (stages 34 / 35, status 0) wander, cannot be hurt and thrust when James is close.
   The status 13 rows are the hotel bodies.
 

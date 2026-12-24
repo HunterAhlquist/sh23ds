@@ -1,3 +1,4 @@
+#include "sfx.h"
 #include "npc.h"
 #include "prog_int.h"
 #include "i18n.h"
@@ -166,6 +167,12 @@ static int elevator(Prog* p, bool otherworld)
 		p_se(0x4a44);
 		PROG_JUMP(p, 0xd);
 	case 0x12:
+		// the lift's hum goes down to 0.7 at 0.5 a second while the quiz is heard (0x588e60 case 10,
+		// 0x516640; the PC starts once the voice plays). work[3]: the level in thousandths
+		if (p->sub == 0)
+			p->work[3] = 1000, p->sub = 1;
+		p->work[3] = p->work[3] - (int)(p->dt * 500.0f) < 700 ? 700 : p->work[3] - (int)(p->dt * 500.0f);
+		sfx_set_volume(0x4a43, p->work[3] / 1000.0f);
 		if (!p_demo(p, DEMO_ELEVATOR_MARIA))
 			return 0;
 		p_set(232);                     // FLAGW_224 |= 0x100
@@ -745,7 +752,7 @@ static int s22_laura_deceive_3(Prog* p)
 	PROG_BEGIN(p)
 	PROG_STEP(p, 0x16, p_demo(p, DEMO_LAURA_DECEIVE_3))
 		p_set(521);                     // FLAGW_512 |= 0x200
-		p_se(0x2716);
+		prog_siren22_start();           // 0x5151d0 (0x2716, 0, 0): unheard until the stage code raises it
 		p_lock(p, false);
 	PROG_END(p)
 }

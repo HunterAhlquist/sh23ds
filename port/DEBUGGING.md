@@ -46,7 +46,9 @@ it to play normally.
 | `rendermode <n>` / `batch <n>` / `freeze 1` / `ambient <percent>` | renderer experiments |
 
 The playtest commands include `ev <n>`, `use <item>`, `combine <a> <b>`, `press <buttons>`,
-`answer <k>`, `kill`, `attack`, `expect flag <n> <0|1>`, `save` / `load <name>` and `fast 1`;
+`answer <k>`, `kill`, `attack`, `expect flag <n> <0|1>`, `expect bgm <page>` (the music's situation
+page, logging the layers' levels), `expect loops <n>` (looping sounds playing), `where` (stage, map,
+room and the step sound under James), `save` / `load <name>` and `fast 1`;
 `riddle <levels> <command>` runs the command only on those riddle levels (`riddle 2,3 press A`). With
 `walkmode 1`, `ev <n> [@stage]` walks James there through the doors, and `walkto <x y z>`,
 `blocked <x y z>`, `collect`, `fight [s] [radius] [flag n]` and `cube <outer> <inner>` work on foot.
@@ -87,7 +89,7 @@ export AZAHAR_CORE=/path/to/azahar_libretro.dylib
 tools/lr3ds/run.sh 600 --frames 600 --shot 590:/tmp/title.bmp
 tools/lr3ds/run.sh 600 --frames 480 --press 300-303:A --analog 320-400:0,1 --shot 470:/tmp/walk.bmp
 tools/lr3ds/smoke.sh          # 12 scenarios from the title to a save point, with a contact sheet
-tests/playtest/run_chain.sh   # the whole story by teleport, every ending, Born From a Wish
+tests/playtest/run.py chain   # the whole story by teleport, every ending, Born From a Wish
 ```
 
 `run.sh` uses `.lr3ds/save/Azahar/sdmc/` as the SD card, so the game data goes in

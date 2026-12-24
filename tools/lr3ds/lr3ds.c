@@ -16,11 +16,18 @@
 //                           60 frames; the playtest driver writes "# end" to its log on the SD)
 //     --gl                  give the core an offscreen OpenGL 4.1 core context (CGL) so it can use its
 //                           hardware renderer (also pass --opt citra_graphics_api=OpenGL)
+//     --core-threads        leave the core's worker threads as they are, instead of running their jobs on
+//                           the main thread (see "Jobs inline")
 // Buttons: A B X Y L R ZL ZR START SELECT UP DOWN LEFT RIGHT
 // Without --gl hardware rendering is refused, so the core has to use its software renderer.
 #include <dlfcn.h>
+#include <mach-o/getsect.h>
+#include <mach-o/loader.h>
+#include <pthread.h>
 #include <stdarg.h>
+#include <stdatomic.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -378,6 +385,116 @@ static uint32_t parse_buttons(const char *s)
 
 #define SYM(name) do { *(void **)&name = dlsym(h, #name); if (!name) { fprintf(stderr, "missing %s\n", #name); return 1; } } while (0)
 
+// ---------------------------------------------------------------- Jobs inline
+// Azahar gives two kinds of work to worker threads, and both hurt here:
+//  - "SwRenderer workers": every scanline of every triangle is a job for a pool of one thread per CPU,
+//    and the main thread waits for them triangle by triangle. Nearly all the time goes to locks, and
+//    runs side by side slow each other down.
+//  - "FSUSER_Worker": file reads. They end on the Mac's clock, not the emulated one, so on a busy Mac
+//    the game loads later in game time: a script could look for a boss that had not loaded yet.
+// So the jobs run on the main thread, in the call that queues them: drawing costs no locks, and how busy
+// the Mac is no longer moves a read. Two runs of a script still differ a little (about 0.1 s of game
+// time, and the dice rolled from the clock). The core is not changed on disk. Its pointers to
+// std::condition_variable's wait and notify_one are turned to the two functions below once it is loaded:
+// the workers are known by their thread's name when they first wait, and notify_one is the last thing
+// Common::ThreadWorker's QueueWork does, with no lock held.
+// The offsets are ThreadWorker's in one build of the core, known by its UUID (Azahar 2127.1, macOS
+// arm64). Another build only gets a pool of two threads, the least the renderer takes.
+static bool core_threads;
+static const uint8_t k_core_uuid[16] = { 0xB3, 0xB1, 0xC2, 0xF1, 0xBF, 0x46, 0x34, 0x9B,
+                                         0xB9, 0xA8, 0x68, 0x0C, 0x51, 0x36, 0xBE, 0xAB };
+typedef struct Job { void **vtable; } Job;      // UniqueFunction's functor: ~, deleting ~, operator()
+typedef struct {
+	void *map_first; Job ***map; void *map_end, *map_cap;   // std::deque<job>: blocks of 512 pointers
+	size_t start, size;
+	pthread_mutex_t queue_mutex;            // 0x30
+	pthread_cond_t cond;                    // 0x70, the workers wait on it
+	char inner_mutex[16];                   // 0xa0
+	pthread_cond_t wait_cond;               // 0xb0
+	_Atomic size_t scheduled, done;         // 0xe0, 0xe8
+} Worker;
+_Static_assert(offsetof(Worker, queue_mutex) == 0x30 && offsetof(Worker, cond) == 0x70 &&
+               offsetof(Worker, wait_cond) == 0xb0 && offsetof(Worker, done) == 0xe8, "ThreadWorker's layout");
+
+static void (*real_wait)(pthread_cond_t *, void *);
+static void (*real_notify_one)(pthread_cond_t *);
+static _Atomic(Worker *) inline_workers[8];
+
+static void hook_wait(pthread_cond_t *cond, void *lock)
+{
+	static _Thread_local bool seen;
+	if (!seen) {
+		seen = true;
+		char name[64] = "";
+		pthread_getname_np(pthread_self(), name, sizeof name);
+		if (!strcmp(name, "SwRenderer workers") || !strcmp(name, "FSUSER_Worker")) {
+			Worker *w = (Worker *)((char *)cond - offsetof(Worker, cond));
+			for (int i = 0; i < 8; i++) {
+				Worker *none = NULL;
+				if (atomic_compare_exchange_strong(&inline_workers[i], &none, w) || none == w) break;
+			}
+		}
+	}
+	real_wait(cond, lock);
+}
+
+static void hook_notify_one(pthread_cond_t *cond)
+{
+	Worker *w = (Worker *)((char *)cond - offsetof(Worker, cond));
+	int i = 0;
+	while (i < 8 && atomic_load(&inline_workers[i]) != w) i++;
+	if (i == 8) { real_notify_one(cond); return; }
+	for (;;) {
+		pthread_mutex_lock(&w->queue_mutex);
+		Job *job = NULL;
+		if (w->size) {                  // from the back, which leaves the deque's blocks as they are
+			size_t at = w->start + --w->size;
+			job = w->map[at >> 9][at & 511];
+			w->map[at >> 9][at & 511] = NULL;
+		}
+		pthread_mutex_unlock(&w->queue_mutex);
+		if (!job) return;
+		((void (*)(Job *))job->vtable[2])(job);
+		((void (*)(Job *))job->vtable[1])(job);
+		atomic_fetch_add(&w->done, 1);
+	}
+}
+
+static unsigned two_threads(void) { return 2; }
+
+static int rebind(const struct mach_header_64 *mh, const char *sym, void *to)
+{
+	void *from = dlsym(RTLD_DEFAULT, sym);
+	unsigned long size = 0;
+	void **p = (void **)getsectiondata(mh, "__DATA", "__la_symbol_ptr", &size);
+	int n = 0;
+	for (size_t i = 0; from && p && i < size / sizeof *p; i++)
+		if (p[i] == from) { p[i] = to; n++; }
+	return n;
+}
+
+static void jobs_inline(void *core_fn)
+{
+	Dl_info di;
+	if (core_threads || !dladdr(core_fn, &di)) return;
+	const struct mach_header_64 *mh = di.dli_fbase;
+	bool known = false;
+	const struct load_command *lc = (const void *)(mh + 1);
+	for (uint32_t i = 0; i < mh->ncmds; i++, lc = (const void *)((const char *)lc + lc->cmdsize))
+		if (lc->cmd == LC_UUID) known = !memcmp(((const struct uuid_command *)lc)->uuid, k_core_uuid, 16);
+	rebind(mh, "_ZNSt3__16thread20hardware_concurrencyEv", (void *)two_threads);
+	if (!known) {
+		fprintf(stderr, "[jobs] not the core lr3ds knows (Azahar 2127.1, macOS arm64): runs are slower and can differ\n");
+		return;
+	}
+	const char *wait = "_ZNSt3__118condition_variable4waitERNS_11unique_lockINS_5mutexEEE";
+	const char *one = "_ZNSt3__118condition_variable10notify_oneEv";
+	*(void **)&real_wait = dlsym(RTLD_DEFAULT, wait);
+	*(void **)&real_notify_one = dlsym(RTLD_DEFAULT, one);
+	if (!rebind(mh, wait, (void *)hook_wait) || !rebind(mh, one, (void *)hook_notify_one))
+		fprintf(stderr, "[jobs] the core's calls were not found: runs are slower and can differ\n");
+}
+
 static char stop_file[1024], stop_text[128];
 
 // --stop-on: whether the file holds the text (the SD is a host folder, so the game's log is readable)
@@ -428,6 +545,7 @@ int main(int argc, char **argv)
 		} else if (!strcmp(argv[i], "--list-options")) list_options = true;
 		else if (!strcmp(argv[i], "--log")) show_log = true;
 		else if (!strcmp(argv[i], "--gl")) use_gl = true;
+		else if (!strcmp(argv[i], "--core-threads")) core_threads = true;
 		else if (!strcmp(argv[i], "--wav") && i + 1 < argc) { wav_f = fopen(argv[++i], "wb"); if (wav_f) fseek(wav_f, 44, SEEK_SET); }
 		else if (!strcmp(argv[i], "--stop-on") && i + 1 < argc) {
 			char *c = strrchr(argv[++i], ':');
@@ -458,6 +576,7 @@ int main(int argc, char **argv)
 	SYM(retro_set_audio_sample_batch); SYM(retro_set_input_poll); SYM(retro_set_input_state);
 	SYM(retro_init); SYM(retro_deinit); SYM(retro_get_system_info); SYM(retro_get_system_av_info);
 	SYM(retro_load_game); SYM(retro_unload_game); SYM(retro_run);
+	jobs_inline((void *)retro_run);
 
 	struct retro_system_info si = {0};
 	retro_get_system_info(&si);
