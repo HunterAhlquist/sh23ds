@@ -1,4 +1,5 @@
 #include "perf.h"
+#include "framegpu.h"
 #include "audio.h"
 #include "profile.h"
 #include <citro3d.h>
@@ -18,14 +19,14 @@ static struct {
 	u64 t_begin, t_render;
 	// sums over the current second
 	u32 frames, total;
-	float upd_sum, upd_max, ren_sum, ren_max, cpu_sum, gpu_sum, gpu_max, tot_max;
+	float upd_sum, upd_max, ren_sum, ren_max, cpu_sum, gpu_sum, gpu_max, span_sum, span_max, tot_max;
 	char status[64], mem[64];
 	// named parts of the current frame, for the slow frame lines
-	struct { const char* name; float ms; } part[20];
+	struct { const char* name; float ms; } part[40];
 	int nparts;
 	// perf.txt lines wait here and go out with the once-a-second line: a file write costs tens of
 	// ms, and a write in the middle of a frame would show up as the very hitch being measured
-	struct { const char* name; float sum, max; } psum[24];   // the parts over the second
+	struct { const char* name; float sum, max; } psum[48];   // the parts over the second
 	int npsum;
 	char log[4096];
 	int loglen;
@@ -94,7 +95,7 @@ void perf_part(const char* name, u64 t0)
 			P.part[i].ms += t;
 			return;
 		}
-	if (P.nparts < 20)
+	if (P.nparts < 40)
 		P.part[P.nparts].name = name, P.part[P.nparts++].ms = t;
 }
 void perf_mark_render(void) { P.t_render = svcGetSystemTick(); }
@@ -109,7 +110,7 @@ void perf_frame_end(const char* where)
 		return;
 	float upd = ms(P.t_render - P.t_begin), ren = ms(now - P.t_render);
 	// citro3d: CPU time building the last frame's commands, GPU time drawing it (ms)
-	float cpu = C3D_GetProcessingTime(), gpu = C3D_GetDrawingTime();
+	float cpu = C3D_GetProcessingTime(), gpu = frame_gpu_ms(), span = frame_span_ms();
 	P.frames++;
 	P.total++;
 	for (int i = 0; i < P.nparts; i++) {
@@ -117,7 +118,7 @@ void perf_frame_end(const char* where)
 		while (k < P.npsum && P.psum[k].name != P.part[i].name)
 			k++;
 		if (k == P.npsum) {
-			if (P.npsum == 24)
+			if (P.npsum == 48)
 				continue;
 			P.psum[P.npsum].name = P.part[i].name, P.psum[P.npsum].sum = P.psum[P.npsum].max = 0.0f;
 			P.npsum++;
@@ -152,7 +153,11 @@ void perf_frame_end(const char* where)
 	// blank) or the GPU's, whichever is longer. Pacing on the CPU's alone kept the game at 60 in the
 	// fog, where the GPU takes 15 to 20 ms: uneven 22 to 25 ms frames. (Suspected, not yet confirmed,
 	// as the cause of the console's fog flashes, which showed on the screen but not in the frame.)
-	P.last_work = upd + ren - wait > gpu ? upd + ren - wait : gpu;
+	// What has to fit is the whole span from the end of the wait to the GPU's last command: the GPU
+	// begins a frame only after the CPU's first part of it (framegpu.h).
+	P.last_work = upd + ren - wait > span ? upd + ren - wait : span;
+	P.span_sum += span;
+	P.span_max = fmaxf(P.span_max, span);
 	P.win.frames++;
 	P.win.over17 += upd + ren > 17.5f;
 	P.win.over33 += upd + ren > 34.0f;
@@ -160,6 +165,7 @@ void perf_frame_end(const char* where)
 	P.win.max_work = fmaxf(P.win.max_work, upd + cpu);
 	P.win_upd += upd, P.win_cpu += cpu, P.win_gpu += gpu;
 	P.win.gpu_max = fmaxf(P.win.gpu_max, gpu);
+	P.win.span_max = fmaxf(P.win.span_max, span);
 	P.upd_sum += upd, P.ren_sum += ren, P.cpu_sum += cpu, P.gpu_sum += gpu;
 	if (upd > P.upd_max) P.upd_max = upd;
 	if (ren > P.ren_max) P.ren_max = ren;
@@ -172,10 +178,10 @@ void perf_frame_end(const char* where)
 	         P.ren_sum / n, P.gpu_sum / n);
 	if (P.log_frames) {
 		log_add("%-10s upd %5.2f max %5.2f  render %5.2f max %5.2f  c3d cpu %5.2f gpu %5.2f max %5.2f  frame max %5.2f"
-		        "  lin %lu  music %d%%  gaps %lu  cmdbuf %.0f%%\n",
+		        "  lin %lu  music %d%%  gaps %lu  cmdbuf %.0f%%  span %.2f max %.2f\n",
 		        where, P.upd_sum / n, P.upd_max, P.ren_sum / n, P.ren_max, P.cpu_sum / n, P.gpu_sum / n, P.gpu_max,
 		        P.tot_max, (unsigned long)(linearSpaceFree() >> 10), audio_decode_load(),
-		        (unsigned long)audio_underruns(), s_cmd_max * 100.0f);
+		        (unsigned long)audio_underruns(), s_cmd_max * 100.0f, P.span_sum / n, P.span_max);
 		// the named parts: average over the second and the worst frame's share
 		if (P.npsum) {
 			log_add("%-10s parts", where);
@@ -189,7 +195,7 @@ void perf_frame_end(const char* where)
 	P.npsum = 0;
 	P.frames = 0;
 	s_cmd_max = 0.0f;
-	P.upd_sum = P.upd_max = P.ren_sum = P.ren_max = P.cpu_sum = P.gpu_sum = P.gpu_max = P.tot_max = 0.0f;
+	P.upd_sum = P.upd_max = P.ren_sum = P.ren_max = P.cpu_sum = P.gpu_sum = P.gpu_max = P.tot_max = P.span_sum = P.span_max = 0.0f;
 }
 
 const char* perf_status(void) { return P.status[0] ? P.status : "perf -"; }

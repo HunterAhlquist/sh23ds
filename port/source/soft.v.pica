@@ -1,0 +1,31 @@
+; The Picture's soft pass in one draw (picture.c): screen position and texcoord, and the same texture
+; coordinate moved by +tap and -tap for texture units 1 and 2.
+
+.fvec projection[4], tap
+
+.constf consts(0.5, 1.0, 0.0, 0.0)
+
+.out outpos position
+.out outtc0 texcoord0
+.out outtc1 texcoord1
+.out outtc2 texcoord2
+
+.alias inpos v0
+.alias intex v1
+
+.proc main
+	mov r0.xy, inpos
+	mov r0.z,  consts.x
+	mov r0.w,  consts.y
+
+	dp4 outpos.x, projection[0], r0
+	dp4 outpos.y, projection[1], r0
+	dp4 outpos.z, projection[2], r0
+	dp4 outpos.w, projection[3], r0
+
+	mov r1, intex
+	mov outtc0, r1
+	add outtc1, tap, r1
+	add outtc2, -tap, r1
+	end
+.end

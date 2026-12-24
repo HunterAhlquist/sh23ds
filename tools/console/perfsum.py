@@ -15,7 +15,7 @@ SEC = re.compile(r'^(\S+)\s+upd\s+([\d.]+) max\s+([\d.]+)\s+render.*?c3d cpu\s+(
                  r'\s+frame max\s+([\d.]+)\s+lin (\d+).*?gaps (\d+)')
 SLOW = re.compile(r'^(\S+)\s+slow frame (\d+): upd\s+([\d.]+) render\s+([\d.]+)(.*)')
 VIEW = re.compile(r'^  perf (\S+) frames (\d+) max ([\d.]+) over17 (\d+) over33 (\d+) upd ([\d.]+) cpu ([\d.]+) work'
-                  r' ([\d.]+) gpu ([\d.]+) gpumax ([\d.]+) view (\d) (.*)')
+                  r' ([\d.]+) gpu ([\d.]+) gpumax ([\d.]+)(?: span ([\d.]+))? view (\d) (.*)')
 
 
 def table(rows, head):
@@ -50,7 +50,7 @@ def main():
                     continue
                 m = VIEW.match(line)
                 if m:
-                    views[m[1]].append([float(x) for x in m.groups()[1:11]] + [m[12]])
+                    views[m[1]].append([float(x) for x in m.groups()[1:10]] + [float(m[11] or 0), m[13]])
     if views:
         n = sum(len(v) for v in views.values())
         over = [(max(x[8] for x in v), r, v) for r, v in views.items()]
@@ -58,9 +58,9 @@ def main():
               % (len(views), n, sum(x[8] > 16.7 for v in views.values() for x in v),
                  sum(x[8] > 12 for v in views.values() for x in v), sum(x[3] for v in views.values() for x in v)))
         table([[r, '%.1f' % g, '%.1f' % max(x[7] for x in v), '%.1f' % max(x[4] for x in v), '%.1f' % max(x[5] for x in v),
-                '%.1f' % max(x[1] for x in v), int(sum(x[3] for x in v)), max(v, key=lambda x: x[8])[10]]
+                '%.1f' % max(x[9] for x in v), '%.1f' % max(x[1] for x in v), int(sum(x[3] for x in v)), max(v, key=lambda x: x[8])[10]]
                for g, r, v in sorted(over, key=lambda o: -o[0])[:a.rooms]],
-              ['room', 'gpu max', 'gpu avg', 'update', 'c3d cpu', 'frame max', 'over 33', 'step'])
+              ['room', 'gpu max', 'gpu avg', 'update', 'c3d cpu', 'span', 'frame max', 'over 33', 'step'])
     if secs:
         every = [x for v in secs.values() for x in v]
         good = sum(x[5] < 17.6 for x in every)

@@ -65,6 +65,9 @@ CFLAGS	:=	-g -Wall -O2 -mword-relocations \
 
 CFLAGS	+=	$(INCLUDE) -D__3DS__
 
+# framegpu.c takes citro3d's command queue from its call to this
+WRAP_LDFLAGS	:=	-Wl,--wrap=gxCmdQueueRun
+
 ifeq ($(DEVLINK),1)
 CFLAGS	+=	-DSH23DS_DEVLINK
 DEVLINK_LDFLAGS	:=	-Wl,--wrap=aptMainLoop,--wrap=svcBreak
@@ -73,7 +76,7 @@ endif
 CXXFLAGS	:= $(CFLAGS) -fno-rtti -fno-exceptions -std=gnu++11
 
 ASFLAGS	:=	-g $(ARCH)
-LDFLAGS	=	-specs=3dsx.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map) $(DEVLINK_LDFLAGS)
+LDFLAGS	=	-specs=3dsx.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map) $(WRAP_LDFLAGS) $(DEVLINK_LDFLAGS)
 
 LIBS	:= -lcitro3d -lctru -lm
 

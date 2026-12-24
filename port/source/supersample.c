@@ -1,4 +1,5 @@
 #include "supersample.h"
+#include "framegpu.h"
 #include "picture.h"
 #include "quality.h"
 #include <stdio.h>
@@ -195,7 +196,9 @@ void supersample_frame_end(int fps, int cap)
 	if (S.soft[1].failed && S.limit > 1)
 		S.limit = 1;                     // no 2x on Soft (the right eye goes without too)
 	S.need = 0;
-	float gpu = C3D_GetDrawingTime();    // the frame before this one's
+	// the frame before this one's: the GPU's busy time, which a step up may double, and the time from
+	// the frame's start to the GPU's end, which has to fit (framegpu.h)
+	float gpu = frame_gpu_ms(), span = frame_span_ms();
 	int measured = S.drew[1];
 	S.drew[1] = S.drew[0];
 	S.drew[0] = S.used;
@@ -229,7 +232,7 @@ void supersample_frame_end(int fps, int cap)
 		S.level = most;
 	if (S.level > 0) {
 		S.run++;
-		if (gpu > FIT * budget) {
+		if (span > FIT * budget) {
 			S.level--;
 			S.fit = 0;
 			S.backoff = S.run < SHORT_RUN ? (S.backoff * 2 > HOLD_MAX ? HOLD_MAX : S.backoff * 2) : HOLD_FRAMES;
@@ -239,7 +242,7 @@ void supersample_frame_end(int fps, int cap)
 		}
 	}
 	int top = S.limit - 1 < most ? S.limit - 1 : most;
-	S.fit = S.level < top && gpu * 2.0f < FIT * budget ? S.fit + 1 : 0;
+	S.fit = S.level < top && span + gpu < FIT * budget ? S.fit + 1 : 0;
 	if (S.fit >= ON_FRAMES && !S.hold) {
 		S.level++;
 		S.fit = 0;

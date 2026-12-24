@@ -1,5 +1,7 @@
 #include "picture.h"
+#include "framegpu.h"
 #include "movie_shbin.h"
+#include "soft_shbin.h"
 #include <string.h>
 
 // picture.h says what this is.
@@ -15,6 +17,8 @@ typedef struct { float x, y, u, v; } V;   // movie.c's QuadVertex: the target's 
 static DVLB_s* s_dvlb;
 static shaderProgram_s s_prog;
 static int s_uProj;
+static shaderProgram_s s_soft_prog;
+static int s_uSoftProj, s_uTap;
 static bool s_ready, s_soft = true;
 static int s_debug;
 // How much of the filtered picture is kept (percent): the rest is the scene's own pixel, drawn over
@@ -37,6 +41,10 @@ bool picture_init(void)
 	shaderProgramInit(&s_prog);
 	shaderProgramSetVsh(&s_prog, &s_dvlb->DVLE[0]);
 	s_uProj = shaderInstanceGetUniformLocation(s_prog.vertexShader, "projection");
+	shaderProgramInit(&s_soft_prog);
+	shaderProgramSetVsh(&s_soft_prog, &DVLB_ParseFile((u32*)soft_shbin, soft_shbin_size)->DVLE[0]);
+	s_uSoftProj = shaderInstanceGetUniformLocation(s_soft_prog.vertexShader, "projection");
+	s_uTap = shaderInstanceGetUniformLocation(s_soft_prog.vertexShader, "tap");
 	for (int i = 0; i < 2; i++)
 		if (!(s_set[i].v = linearAlloc(NV * sizeof(V))))
 			return false;
@@ -100,6 +108,36 @@ static void draw(u8 alpha, int first, int count)
 	C3D_DrawArrays(GPU_TRIANGLES, first, count);
 }
 
+// The filter in one draw. The four diagonal taps with softness s and the pixel itself give the pixel
+// 1 - 3s/4, its four neighbours s/8 each and its corners s/16 each. Two taps on one diagonal, half a
+// pixel off, at s/2 each and the pixel at 1 - s give the same but for the corners: two at s/8 and two
+// at none. The three come from the three texture units, so each pixel is written once, not five times.
+static void soft_once(const PictureTarget* t)
+{
+	C3D_TexBind(1, t->tex);
+	C3D_TexBind(2, t->tex);
+	C3D_TexEnv* env = C3D_GetTexEnv(0);
+	C3D_TexEnvInit(env);
+	C3D_TexEnvSrc(env, C3D_RGB, GPU_TEXTURE1, GPU_TEXTURE2, GPU_CONSTANT);
+	C3D_TexEnvFunc(env, C3D_RGB, GPU_INTERPOLATE);
+	C3D_TexEnvSrc(env, C3D_Alpha, GPU_CONSTANT, 0, 0);
+	C3D_TexEnvFunc(env, C3D_Alpha, GPU_REPLACE);
+	C3D_TexEnvColor(env, 0xFF808080);
+	env = C3D_GetTexEnv(1);
+	C3D_TexEnvInit(env);
+	C3D_TexEnvSrc(env, C3D_RGB, GPU_PREVIOUS, GPU_TEXTURE0, GPU_CONSTANT);
+	C3D_TexEnvFunc(env, C3D_RGB, GPU_INTERPOLATE);
+	u32 s = (u32)(s_softness * 255 / 100);
+	C3D_TexEnvColor(env, 0xFF000000 | s << 16 | s << 8 | s);
+	C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
+	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uTap, 0.5f * t->sx / t->tex->width, 0.5f * t->sy / t->tex->height, 0.0f, 0.0f);
+	C3D_DrawArrays(GPU_TRIANGLES, PLAIN, 6);
+	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uTap, 0.0f, 0.0f, 0.0f, 0.0f);   // the edges take the pixel as it is
+	C3D_DrawArrays(GPU_TRIANGLES, EDGES, 24);
+	tex_units_off(t->tex, t->tex);
+	C3D_TexEnvInit(C3D_GetTexEnv(1));
+}
+
 void picture_soft_pass(const PictureTarget* t)
 {
 	if (!picture_soft() || !t->tex)
@@ -109,7 +147,8 @@ void picture_soft_pass(const PictureTarget* t)
 	V* v = quads(W, H, t->sx, t->sy, t->tex);
 	C3D_FrameDrawOn(out);
 	// as movie.c's bind_quad
-	C3D_BindProgram(&s_prog);
+	const bool once = !s_debug && frame_opt(GPUOPT_SOFT);
+	C3D_BindProgram(once ? &s_soft_prog : &s_prog);
 	C3D_AttrInfo* ai = C3D_GetAttrInfo();
 	AttrInfo_Init(ai);
 	AttrInfo_AddLoader(ai, 0, GPU_FLOAT, 2);     // position
@@ -119,7 +158,7 @@ void picture_soft_pass(const PictureTarget* t)
 	BufInfo_Add(bi, v, sizeof(V), 2, 0x10);
 	C3D_Mtx proj;
 	Mtx_Ortho(&proj, 0.0f, (float)W, 0.0f, (float)H, 0.0f, 1.0f, true);
-	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uProj, &proj);
+	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, once ? s_uSoftProj : s_uProj, &proj);
 	C3D_LightEnvBind(NULL);
 	C3D_FogGasMode(GPU_NO_FOG, GPU_PLAIN_DENSITY, false);
 	C3D_CullFace(GPU_CULL_NONE);
@@ -136,6 +175,10 @@ void picture_soft_pass(const PictureTarget* t)
 	C3D_TexEnvFunc(env, C3D_Alpha, GPU_REPLACE);
 	C3D_TexEnvInit(C3D_GetTexEnv(1));
 	C3D_TexEnvInit(C3D_GetTexEnv(2));
+	if (once) {
+		soft_once(t);
+		return;
+	}
 	if (s_debug == 1) {
 		draw(255, PLAIN, 6);                        // the scene as it is
 	} else {

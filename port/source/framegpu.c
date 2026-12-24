@@ -1,0 +1,120 @@
+#include "framegpu.h"
+#include "perf.h"
+
+// citro3d keeps its queue to itself; the linker sends its call to gxCmdQueueRun here (Makefile,
+// --wrap), which is where the pointer comes from.
+void __real_gxCmdQueueRun(gxCmdQueue_s* queue);
+static gxCmdQueue_s* s_queue;
+static void (*s_c3d_done)(gxCmdQueue_s*);
+
+static bool s_enabled = true, s_kicked, s_parts;
+static volatile bool s_busy;
+static volatile u64 s_busy_from, s_busy_sum, s_done_at;
+static u64 s_begin;
+static float s_gpu_ms, s_span_ms;
+
+// On the GSP event thread, when the queue has run empty: at the end of a frame, or in the middle of
+// one when the GPU was quicker than the CPU
+static void queue_done(gxCmdQueue_s* queue)
+{
+	u64 now = svcGetSystemTick();
+	if (s_busy) {
+		s_busy_sum += now - s_busy_from;
+		s_busy = false;
+	}
+	s_done_at = now;
+	if (s_c3d_done)
+		s_c3d_done(queue);
+}
+
+void __wrap_gxCmdQueueRun(gxCmdQueue_s* queue)
+{
+	if (queue != s_queue || queue->callback != queue_done) {
+		s_queue = queue;
+		s_c3d_done = queue->callback;
+		queue->callback = queue_done;
+	}
+	__real_gxCmdQueueRun(queue);
+}
+
+static void gpu_starts(void)
+{
+	if (!s_busy) {
+		s_busy_from = svcGetSystemTick();
+		s_busy = true;
+	}
+}
+
+static void flush_linear(void)
+{
+	extern u32 __ctru_linear_heap, __ctru_linear_heap_size;
+	GSPGPU_FlushDataCache((void*)__ctru_linear_heap, __ctru_linear_heap_size);
+}
+
+void frame_begin(void)
+{
+	C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
+	const float k = 1000.0f / (float)SYSCLOCK_ARM11;
+	s_gpu_ms = (float)s_busy_sum * k;
+	s_span_ms = s_begin && s_done_at > s_begin ? (float)(s_done_at - s_begin) * k : 0.0f;
+	s_busy_sum = 0;
+	s_busy = false;
+	s_kicked = false;
+	s_begin = svcGetSystemTick();
+}
+
+static void kick(void)
+{
+	// the flush first: once the queue is running, a list starts the moment it is added
+	flush_linear();
+	gpu_starts();
+	C3D_FrameSplit(GX_CMDLIST_FLUSH);
+	__real_gxCmdQueueRun(s_queue);
+	s_kicked = true;
+}
+
+void frame_kick(void)
+{
+	if (s_enabled && s_queue && !s_parts)
+		kick();
+}
+
+void frame_gpu_part(const char* name)
+{
+	if (!s_parts || !s_queue)
+		return;
+	kick();
+	u64 t = s_busy_from;
+	gxCmdQueueWait(s_queue, -1);
+	perf_part(name, svcGetSystemTick() - (s_done_at > t ? s_done_at - t : 0));
+}
+
+void frame_end(void)
+{
+	if (s_kicked)
+		flush_linear();              // citro3d flushes after it has added the last list
+	gpu_starts();
+	C3D_FrameEnd(s_kicked ? GX_CMDLIST_FLUSH : 0);
+}
+
+void frame_kick_enable(bool on) { s_enabled = on; }
+void frame_gpu_parts_enable(bool on) { s_parts = on; }
+float frame_gpu_ms(void) { return s_gpu_ms; }
+float frame_span_ms(void) { return s_span_ms; }
+
+static int s_opt = GPUOPT_MAP | GPUOPT_SOFT | GPUOPT_FADE;
+bool frame_opt(int bit) { return (s_opt & bit) != 0; }
+void frame_opt_set(int bits) { s_opt = bits; }
+
+void tex_units_off(C3D_Tex* t0, C3D_Tex* t1)
+{
+	extern u32 __C3D_Context[];      // citro3d's state; tex[3] is somewhere in its 0x2d0 bytes
+	static int at = -1;
+	for (int i = 0; at < 0 && i + 2 < 0x2d0 / 4; i++)
+		if (__C3D_Context[i] == (u32)t0 && __C3D_Context[i + 1] == (u32)t1)
+			at = i;
+	if (at < 0)
+		return;
+	__C3D_Context[at + 1] = __C3D_Context[at + 2] = 0;
+	C3D_TexBind(0, t0);              // has citro3d set the units again before the next draw
+}

@@ -6,6 +6,7 @@
 // Room viewer (debug): D-pad left/right room, up/down area, SELECT camera mode (orbit / fly /
 // player), circle pad move, C-stick or Y/A/X/B look, L/R down/up, START title.
 #include <3ds.h>
+#include "framegpu.h"
 #include "gpusync.h"
 #include <citro3d.h>
 #include <dirent.h>
@@ -80,6 +81,7 @@ extern u32 camray_stat[4];   // camray.c: the rays' work, for debug.txt "tpcam"
 #include "room.h"
 #include "skin_shbin.h"
 #include "world_shbin.h"
+#include "worldplain_shbin.h"
 
 #define PACK_DIR "sdmc:/3ds/sh23ds"
 #define CLEAR_COLOR 0x202428FF
@@ -1738,6 +1740,8 @@ static void view_matrix(C3D_Mtx* mv)
 	}
 }
 
+static shaderProgram_s s_plain_prog;   // map_plain
+static bool s_plain_ok, s_map_plain;
 static void use_world_program(void)
 {
 	C3D_BindProgram(&s_prog);
@@ -2075,6 +2079,7 @@ static void lighting_frame(const C3D_Mtx* view, bool player)
 	s_flash_james = flash;
 	float rp[3], rd[3];
 	bool room = player && s_env.dark && !flash && room_spot(rp, rd);
+	s_map_plain = s_plain_ok && !flash && !room && frame_opt(GPUOPT_MAP);
 	// 0x50a7d0: dark rooms set the level every frame, lit rooms keep the last one; a room's own
 	// spot counts as the flashlight switched on (level 0, no grey fill light)
 	if (player && s_env.dark)
@@ -2264,6 +2269,14 @@ static void setup_pipeline(void)
 	s_uGain = shaderInstanceGetUniformLocation(s_prog.vertexShader, "gain");
 	s_uVgain = shaderInstanceGetUniformLocation(s_prog.vertexShader, "vgain");
 	s_uBase = shaderInstanceGetUniformLocation(s_prog.vertexShader, "base");
+	// the program without the flashlight's outputs (map_plain) takes the uniforms set for the other
+	shaderProgramInit(&s_plain_prog);
+	shaderProgramSetVsh(&s_plain_prog, &DVLB_ParseFile((u32*)worldplain_shbin, worldplain_shbin_size)->DVLE[0]);
+	static const char* const UNIFORM[8] = { "projection", "modelView", "lightDir", "lightCol", "amb", "gain", "vgain", "base" };
+	s_plain_ok = true;
+	for (int i = 0; i < 8; i++)
+		s_plain_ok = s_plain_ok && shaderInstanceGetUniformLocation(s_plain_prog.vertexShader, UNIFORM[i]) ==
+		                           shaderInstanceGetUniformLocation(s_prog.vertexShader, UNIFORM[i]);
 
 	s_skin_dvlb = DVLB_ParseFile((u32*)skin_shbin, skin_shbin_size);
 	shaderProgramInit(&s_skin_prog);
@@ -2975,7 +2988,7 @@ static void texenv(bool textured, int group)
 	} else if (textured) {
 		// PC map pixel shader: texture * vertex light, plus texture * flashlight (fragment light)
 		C3D_TexEnv* e1 = C3D_GetTexEnv(1);
-		if (s_flash_pc && s_map_test != 3) {
+		if (s_flash_pc && s_map_test != 3 && !s_map_plain) {
 			// PS1's mul_x2: the beam doubled first, then texture * vertex light added
 			C3D_TexEnvSrc(env, C3D_RGB, GPU_TEXTURE0, GPU_FRAGMENT_SECONDARY_COLOR, 0);
 			C3D_TexEnvSrc(env, C3D_Alpha, GPU_TEXTURE0, GPU_PRIMARY_COLOR, 0);
@@ -2991,7 +3004,7 @@ static void texenv(bool textured, int group)
 		C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, GPU_PRIMARY_COLOR, 0);
 		C3D_TexEnvFunc(env, C3D_Both, GPU_MODULATE);
 		C3D_TexEnvInit(e1);
-		if (s_map_test == 3)
+		if (s_map_test == 3 || s_map_plain)
 			return;
 		C3D_TexEnvSrc(e1, C3D_RGB, GPU_TEXTURE0, GPU_FRAGMENT_SECONDARY_COLOR, GPU_PREVIOUS);
 		C3D_TexEnvSrc(e1, C3D_Alpha, GPU_PREVIOUS, 0, 0);
@@ -2999,7 +3012,8 @@ static void texenv(bool textured, int group)
 		C3D_TexEnvFunc(e1, C3D_Alpha, GPU_REPLACE);
 		return;
 	} else {
-		C3D_TexEnvSrc(env, C3D_RGB, GPU_FRAGMENT_SECONDARY_COLOR, GPU_PRIMARY_COLOR, 0);
+		C3D_TexEnvSrc(env, C3D_RGB, s_map_plain ? GPU_CONSTANT : GPU_FRAGMENT_SECONDARY_COLOR, GPU_PRIMARY_COLOR, 0);
+		C3D_TexEnvColor(env, 0);
 		C3D_TexEnvSrc(env, C3D_Alpha, GPU_PRIMARY_COLOR, 0, 0);
 		C3D_TexEnvFunc(env, C3D_RGB, GPU_ADD);
 		C3D_TexEnvFunc(env, C3D_Alpha, GPU_REPLACE);
@@ -3432,13 +3446,29 @@ static u32 draw_room_pass(int group)
 	return calls;
 }
 
+// 3DS-only: citro3d has no "no lights" for a bound light environment (its count of lights is one less
+// than their number, so with none enabled the unit still works out light 0 for every pixel). While no
+// beam shines, by day and in every lit room, the map goes out with the unit off, a program without
+// its two outputs and combiners that do not read it. The picture is the same.
+static bool map_plain(void)
+{
+	if (!s_map_plain)
+		return false;
+	C3D_BindProgram(&s_plain_prog);
+	C3D_LightEnvBind(NULL);
+	return true;
+}
+
 static u32 draw_room(void)
 {
 	if (!s_loaded)
 		return 0;
+	bool plain = map_plain();
 	u32 calls = draw_room_pass(GROUP_OPAQUE);
 	if (!s_opaque_only)
 		calls += draw_room_pass(GROUP_TRANSPARENT);
+	if (plain)
+		C3D_LightEnvBind(&s_lenv);   // the characters' next
 	return calls;
 }
 
@@ -3457,6 +3487,7 @@ static u32 draw_room_decals(const C3D_Mtx* proj, const C3D_Mtx* mv)
 	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uProjection, proj);
 	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uModelView, mv);
 	s_room_mv = *mv;
+	map_plain();
 	u32 calls = draw_room_pass(GROUP_DECAL);
 	C3D_LightEnvBind(NULL);
 	return calls;
@@ -3888,19 +3919,19 @@ static void clear_load(void)
 	size_t n = f ? fread(b, 1, 8, f) : 0;
 	if (n >= 7 && !memcmp(b, "SHCL", 4)) {
 		prog_clear_set(b + 4);
-	if (f)
 		if (n == 8)                  // the Hyper Spray's type (0x1dbeb89); files from before it have 7 bytes
 			mist_set_color((s8)b[7]);
 	}
+	if (f)
 		fclose(f);
 }
 
 static void clear_save(void)
 {
-	u8 b[7] = { 'S', 'H', 'C', 'L' };
+	u8 b[8] = { 'S', 'H', 'C', 'L' };
 	prog_clear_get(b + 4);
-	FILE* f = fopen(CLEAR_PATH, "wb");
 	b[7] = (u8)mist_tier();
+	FILE* f = fopen(CLEAR_PATH, "wb");
 	if (f) {
 		fwrite(b, 1, 8, f);
 		fclose(f);
@@ -4320,10 +4351,10 @@ static int s_game_end = -1;
 static void host_game_end(int ending)
 {
 	s_game_end = ending;
-	clear_save();                    // p_game_end recorded the ending in the clear data
 	ProgResults r;
 	prog_results(&r);
 	mist_set_color(mist_rank_tier(r.rank));   // the next game's Hyper Spray goes by this rank (0x539dc0, 0x539dd0)
+	clear_save();                    // p_game_end recorded the ending in the clear data
 }
 
 // EvProgFireDamage (stage 47): a part of James' maximum health.
@@ -5550,8 +5581,8 @@ static void autotest_frame(u32* down, u32* held)
 		PerfWindow w;
 		perf_window_get(&w);
 		fprintf(s_at_log, "  perf %s frames %d max %.1f over17 %d over33 %d upd %.2f cpu %.2f work %.1f gpu %.2f"
-		        " gpumax %.2f view %d %s\n", room, w.frames, w.max_ms, w.over17, w.over33, w.upd_avg, w.cpu_avg,
-		        w.max_work, w.gpu_avg, w.gpu_max, s_at_view, supersample_status());
+		        " gpumax %.2f span %.2f view %d %s\n", room, w.frames, w.max_ms, w.over17, w.over33, w.upd_avg, w.cpu_avg,
+		        w.max_work, w.gpu_avg, w.gpu_max, w.span_max, s_at_view, supersample_status());
 		if (++s_at_view < s_at_views) {
 			fflush(s_at_log);
 			s_yaw += (float)M_PI / 2.0f;
@@ -5689,20 +5720,25 @@ static u32 draw_top(const PictureTarget* t, const C3D_Mtx* proj, const C3D_Mtx* 
 		calls = draw_room();
 		gpucost_count(GC_MAP, calls);
 		perf_part("r_map", tr);
+		frame_kick();                    // the GPU draws the map while the rest is built (framegpu.h)
+		frame_gpu_part("g_map");
 		tr = svcGetSystemTick();
 		if (demo_active())
 			draw_demo(proj, mv);
 		else
 			draw_james(proj, mv);     // same light environment as the room
 		C3D_LightEnvBind(NULL);
+		frame_gpu_part("g_chr");
 		perf_part("r_chr", tr);
 		tr = svcGetSystemTick();
 		u32 dc = draw_room_decals(proj, mv);
 		calls += dc;
 		gpucost_count(GC_MAP, dc);
+		frame_gpu_part("g_decal");
 		perf_part("r_map", tr);
 		tr = svcGetSystemTick();
 		shadow_draw(proj, mv, ortho);
+		frame_gpu_part("g_shadow");
 		if (s_cam.mode == CAM_PLAYER && s_state == ST_GAME)
 			water_frame(proj, mv, s_paused ? 0.0f : dt);   // the lake surfaces (water.c)
 		{
@@ -5715,18 +5751,23 @@ static u32 draw_top(const PictureTarget* t, const C3D_Mtx* proj, const C3D_Mtx* 
 		mist_draw(proj, mv);       // the hyper spray's puffs (mist.c)
 		if (s_cam.mode == CAM_PLAYER)
 			roomfx_draw(proj, mv);     // the burning stairs' flames and smoke (roomfx.c)
+		frame_gpu_part("g_water");
 		perf_part("r_shadow", tr);
 		tr = svcGetSystemTick();
+		frame_kick();
 		if (s_cam.mode == CAM_PLAYER && s_state == ST_GAME && s_opt.fog)
 			fog_frame(proj, mv, ortho, s_paused ? 0.0f : dt);
 		if (s_cam.mode == CAM_PLAYER)
 			roomfx_draw_flare(proj, mv);   // the lake's light, in front of the fog (roomfx.c)
+		frame_gpu_part("g_fog");
 		perf_part("r_fog", tr);
 		tr = svcGetSystemTick();
 		picture_frame(t);                // the scene is done: the Picture's soft pass, then the 2D on top
 		if (s_cam.mode == CAM_PLAYER)    // a lamp facing the camera, on the screen's target on Soft
 			lensflare_draw(proj, mv, s_fogf.scr_z, s_paused ? 0.0f : dt, t->tex != NULL);
+		frame_gpu_part("g_soft");
 		perf_part("r_soft", tr);
+		frame_kick();
 		tr = svcGetSystemTick();
 		static float black;              // the second eye keeps the first one's
 		if (!stereo_eye()) {
@@ -5771,6 +5812,7 @@ static u32 draw_top(const PictureTarget* t, const C3D_Mtx* proj, const C3D_Mtx* 
 		savescreen_draw_top();       // a save point's files over the room
 		font_flush();
 		draw_brightness(ortho);      // last: the PC's gamma ramp covers the whole display
+		frame_gpu_part("g_ui");
 		perf_part("r_ui", tr);
 	}
 	return calls;
@@ -5887,6 +5929,9 @@ int main(void)
 				sscanf(line, "%*s %d %d", &kb, &open_ms);
 				sdsim_set(kb, open_ms < 0 ? 8 : open_ms);
 			}
+			if (!strcmp(key, "framekick")) frame_kick_enable(val != 0);
+			if (!strcmp(key, "gputime")) frame_gpu_parts_enable(val != 0);
+			if (!strcmp(key, "gpuopt")) frame_opt_set(val);
 			if (!strcmp(key, "sdlegacy")) sdsim_legacy = val != 0;   // reads as before the read-ahead, for A/B tests
 			if (!strcmp(key, "shadowdebug")) shadow_debug(val);
 			if (!strcmp(key, "fogdebug")) fog_debug(val);
@@ -6098,14 +6143,14 @@ int main(void)
 		if (s_results && results_update(down)) {
 			stereo_frame(s_opt.stereo, false);
 			perf_crumb("menu frame begin");
-			C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
+			frame_begin();
 			supersample_target(false);
 			C3D_RenderTargetClear(top, C3D_CLEAR_ALL, 0x000000FF, 0);
 			C3D_FrameDrawOn(top);
 			results_draw_top();
 			font_flush();
 			touchui_frame();
-			C3D_FrameEnd(0);
+			frame_end();
 			continue;
 		}
 		if (s_state == ST_TITLE) {
@@ -6125,7 +6170,7 @@ int main(void)
 			}
 			stereo_frame(s_opt.stereo, false);
 			perf_crumb("menu frame begin");
-			C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
+			frame_begin();
 			supersample_target(false);
 			C3D_RenderTargetClear(top, C3D_CLEAR_ALL, 0x000000FF, 0);
 			C3D_FrameDrawOn(top);
@@ -6141,7 +6186,7 @@ int main(void)
 			setup_draw_top();            // the first run, on black
 			font_flush();
 			touchui_frame();
-			C3D_FrameEnd(0);
+			frame_end();
 			continue;            // the button that left the title is not seen by the game
 		}
 		if (gameover_active()) {
@@ -6151,7 +6196,7 @@ int main(void)
 			}
 			stereo_frame(s_opt.stereo, false);
 			perf_crumb("menu frame begin");
-			C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
+			frame_begin();
 			supersample_target(false);
 			C3D_RenderTargetClear(top, C3D_CLEAR_ALL, 0x000000FF, 0);
 			C3D_FrameDrawOn(top);
@@ -6160,7 +6205,7 @@ int main(void)
 			noise_draw_always();
 			gameover_draw_top(ui_draw);
 			touchui_frame();
-			C3D_FrameEnd(0);
+			frame_end();
 			continue;
 		}
 		bool viewer = s_state == ST_VIEWER;
@@ -6529,7 +6574,7 @@ int main(void)
 		perf_mark_render();
 		u64 tw = svcGetSystemTick();
 		perf_crumb("frame begin: waits for the GPU");
-		C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
+		frame_begin();
 		perf_part("r_wait", tw);          // the previous frame's GPU work and the vertical blank
 		neighbours_reap();
 		room_tex_reap();                 // textures room_tex_refine and chr_refine swapped out last frame
@@ -6561,11 +6606,12 @@ int main(void)
 		}
 		u64 tt = svcGetSystemTick();
 		touchui_frame();
+		frame_gpu_part("g_touch");
 		perf_part("r_touch", tt);
 		perf_cmdbuf(C3D_GetCmdBufUsage());   // how full the frame's GPU command buffer got
 		tt = svcGetSystemTick();
 		perf_crumb("frame end");
-		C3D_FrameEnd(0);
+		frame_end();
 		perf_part("r_end", tt);
 		perf_frame_end(s_nrooms ? s_rooms[s_room] : "-");
 		gpucost_frame(eyes, s_nrooms ? s_rooms[s_room] : "-");

@@ -9,6 +9,7 @@
 #include "perf.h"
 #include "stereo.h"
 #include "gpucost.h"
+#include "framegpu.h"
 
 // The PC fog particle layer, ported from the Director's Cut exe (static analysis; the PS2 beta's
 // Fog/fog.c gives the names and the FOG_WORK layout, which the PC keeps at 0x1f63b20..0x1f7d2cc).
@@ -1368,7 +1369,14 @@ static int cmp_depth(const void* a, const void* b)
 // procedural texture unit (texture 3) gives the fade from a coordinate that runs from 0 at the
 // centre to 1 at the corners: 1 - max(|x|, |y|), which across each triangle of the fan is
 // exactly the weight of the centre vertex, so the result is the PC's.
+//
+// The same fade is also in a small texture (unit 1, mirrored round the centre), which the console
+// samples faster than it makes the procedural one (debug.txt gpuopt, framegpu.h). It is linear but
+// for the diagonals, so 32 texels across hold it.
 static const float MASK[4][2] = { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } };
+#define FADE_SIZE 32
+static C3D_Tex s_fade_tex;
+static bool s_fade_tex_ok;
 static C3D_ProcTex s_fade;
 static C3D_ProcTexLut s_fade_map, s_fade_alpha;
 static C3D_ProcTexColorLut s_fade_col;
@@ -1388,6 +1396,21 @@ static void fade_init(void)
 	for (int i = 0; i < 128; i++)
 		white[i] = 0xffffffffu;
 	ProcTexColorLut_Write(&s_fade_col, white, 0, 128);
+	if (!C3D_TexInit(&s_fade_tex, FADE_SIZE, FADE_SIZE, GPU_A8))
+		return;
+	u8* t = s_fade_tex.data;
+	for (int y = 0; y < FADE_SIZE; y++)
+		for (int x = 0; x < FADE_SIZE; x++) {
+			int at = 0, v = FADE_SIZE - 1 - y, m = (x > v ? x : v);   // rows run from v 1 down
+			for (int b = 0; b < 3; b++)          // 8 x 8 tiles of Morton-ordered texels
+				at |= (x >> b & 1) << (2 * b) | (y >> b & 1) << (2 * b + 1);
+			at += ((y >> 3) * (FADE_SIZE >> 3) + (x >> 3)) * 64;
+			t[at] = (u8)(255.0f * (1.0f - (m + 0.5f) / FADE_SIZE) + 0.5f);
+		}
+	C3D_TexFlush(&s_fade_tex);
+	C3D_TexSetFilter(&s_fade_tex, GPU_LINEAR, GPU_LINEAR);
+	C3D_TexSetWrap(&s_fade_tex, GPU_MIRRORED_REPEAT, GPU_MIRRORED_REPEAT);
+	s_fade_tex_ok = true;
 }
 
 // The sprites are built five vertices each (centre, four corners) into a staging array, then go
@@ -1801,12 +1824,17 @@ static void emit(u8* buf, const C3D_Mtx* proj, const C3D_Mtx* view, const C3D_Mt
 	// the sprite's fade (see MASK): the alpha times the procedural texture's
 	C3D_TexEnv* fade = C3D_GetTexEnv(1);
 	C3D_TexEnvInit(fade);
-	C3D_TexEnvSrc(fade, C3D_Alpha, GPU_PREVIOUS, GPU_TEXTURE3, 0);
+	const bool tex = s_fade_tex_ok && frame_opt(GPUOPT_FADE);
+	C3D_TexEnvSrc(fade, C3D_Alpha, GPU_PREVIOUS, tex ? GPU_TEXTURE1 : GPU_TEXTURE3, 0);
 	C3D_TexEnvFunc(fade, C3D_Alpha, GPU_MODULATE);
-	C3D_ProcTexBind(1, &s_fade);
-	C3D_ProcTexLutBind(GPU_LUT_RGBMAP, &s_fade_map);
-	C3D_ProcTexLutBind(GPU_LUT_ALPHAMAP, &s_fade_alpha);
-	C3D_ProcTexColorLutBind(&s_fade_col);
+	if (tex) {
+		C3D_TexBind(1, &s_fade_tex);
+	} else {
+		C3D_ProcTexBind(1, &s_fade);
+		C3D_ProcTexLutBind(GPU_LUT_RGBMAP, &s_fade_map);
+		C3D_ProcTexLutBind(GPU_LUT_ALPHAMAP, &s_fade_alpha);
+		C3D_ProcTexColorLutBind(&s_fade_col);
+	}
 	C3D_FogGasMode(GPU_NO_FOG, GPU_PLAIN_DENSITY, false);
 	C3D_CullFace(GPU_CULL_NONE);
 	C3D_AlphaTest(true, GPU_GREATER, 0);
@@ -1837,7 +1865,10 @@ static void emit(u8* buf, const C3D_Mtx* proj, const C3D_Mtx* view, const C3D_Mt
 	}
 	C3D_AlphaTest(false, GPU_ALWAYS, 0);
 	C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
-	C3D_ProcTexBind(0, NULL);                // texture 3 off again for everything drawn after
+	if (tex)
+		tex_units_off(&F.tex, &s_fade_tex);  // the unit off again for everything drawn after
+	else
+		C3D_ProcTexBind(0, NULL);            // and texture 3
 	C3D_TexEnvInit(C3D_GetTexEnv(1));
 }
 
@@ -1885,6 +1916,8 @@ void fog_exit(void)
 	if (!F.dvlb)
 		return;
 	C3D_TexDelete(&F.tex);
+	if (s_fade_tex_ok)
+		C3D_TexDelete(&s_fade_tex);
 	shaderProgramFree(&F.prog);
 	DVLB_Free(F.dvlb);
 	linearFree(F.vbufs[0]);
