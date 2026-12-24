@@ -55,6 +55,8 @@ enum {
 	GPUOPT_RIM = 8,                  // the fog sprites without the rim whose alpha comes to nothing
 	GPUOPT_ACCESS = 16,              // frame_access below
 	GPUOPT_EARLY = 32,               // (test, off) the early depth test over the map's solid parts
+	GPUOPT_NEAR = 128,               // (test, off) the map's solid parts drawn from near to far
+	GPUOPT_ORDER = 64,               // the map's triangles ordered by place as a room loads (room.c)
 };
 bool frame_opt(int bit);
 void frame_opt_set(int bits);

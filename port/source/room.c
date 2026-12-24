@@ -10,6 +10,7 @@
 #include <string.h>
 #include <tex3ds.h>
 #include "profile.h"
+#include "framegpu.h"
 
 #define TEXCACHE_MAX 512
 // bytes of texture kept from rooms visited earlier: 12 MB, 6 MB with less memory (profile.c)
@@ -350,6 +351,7 @@ bool room_load(Room* room, const char* pack, const char* area, const char* name,
 		return false;
 	}
 	fclose(f);
+	data = room_prepare(data, &size);
 	return room_load_mem(room, pack, area, name, data, size, NULL, 0, err, errlen);
 }
 
@@ -405,6 +407,94 @@ static void chunk_boxes(const u8* vtx, u32 nv, const u16* idx, u32 count, RoomBo
 	}
 }
 
+// A batch's triangles in an order that keeps neighbours together, so that its chunks are small boxes and
+// a view sends a third to a half fewer of them, in half the draws. The .s3m has them in the order of the
+// .map's strips, which run along a whole street. Each step splits a set along its longest side at the
+// middle chunk, down to single chunks; within a chunk the file's order stays, for the vertex cache.
+// Only for the opaque parts: the depth test makes their order matter only where two lie in one plane.
+// 3DS-only (debug.txt gpuopt, framegpu.h).
+static u32 split_at(u16* id, u32 n, u32 nth, const float (*c)[3], int axis)
+{
+	u32 lo = 0, hi = n - 1;                 // Hoare's select: id[nth] in its place, no smaller key after it
+	while (lo < hi) {
+		float pivot = c[id[(lo + hi) / 2]][axis];
+		u32 i = lo, j = hi;
+		for (;;) {
+			while (c[id[i]][axis] < pivot) i++;
+			while (c[id[j]][axis] > pivot) j--;
+			if (i >= j)
+				break;
+			u16 t = id[i];
+			id[i++] = id[j], id[j--] = t;
+		}
+		// lo..j are at most the pivot and j + 1..hi at least
+		if (nth <= j)
+			hi = j;
+		else
+			lo = j + 1;
+	}
+	return nth;
+}
+
+static void space_order(const u8* vtx, u32 nv, u16* idx, u32 count)
+{
+	u32 tris = count / 3;
+	if (tris <= ROOM_CHUNK_TRIS || tris > 0xffff)
+		return;
+	float (*c)[3] = malloc(tris * (sizeof *c + sizeof(u16) + 3 * sizeof(u16)));
+	if (!c)
+		return;
+	u16* id = (u16*)(c + tris);
+	u16* old = id + tris;
+	for (u32 t = 0; t < tris; t++) {
+		id[t] = (u16)t;
+		c[t][0] = c[t][1] = c[t][2] = 0.0f;
+		for (int k = 0; k < 3; k++) {
+			float p[3];
+			if (idx[t * 3 + k] >= nv) {
+				free(c);
+				return;
+			}
+			memcpy(p, vtx + idx[t * 3 + k] * ROOM_VERTEX_SIZE, sizeof p);
+			for (int x = 0; x < 3; x++)
+				c[t][x] += p[x];
+		}
+	}
+	memcpy(old, idx, tris * 3 * sizeof(u16));
+	struct { u32 at, n; } todo[24];          // halves: no deeper than the count's bits
+	int top = 0;
+	todo[top].at = 0, todo[top++].n = tris;
+	while (top) {
+		u32 at = todo[--top].at, n = todo[top].n;
+		u16* d = id + at;
+		if (n <= ROOM_CHUNK_TRIS) {
+			for (u32 i = 1; i < n; i++) {    // back in the file's order
+				u16 v = d[i];
+				u32 j = i;
+				for (; j > 0 && d[j - 1] > v; j--)
+					d[j] = d[j - 1];
+				d[j] = v;
+			}
+			continue;
+		}
+		float lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f };
+		for (u32 i = 0; i < n; i++)
+			for (int k = 0; k < 3; k++) {
+				float v = c[d[i]][k];
+				lo[k] = v < lo[k] ? v : lo[k], hi[k] = v > hi[k] ? v : hi[k];
+			}
+		int axis = hi[1] - lo[1] > hi[0] - lo[0] ? 1 : 0;
+		axis = hi[2] - lo[2] > hi[axis] - lo[axis] ? 2 : axis;
+		u32 half = ((n + ROOM_CHUNK_TRIS - 1) / ROOM_CHUNK_TRIS + 1) / 2 * ROOM_CHUNK_TRIS;
+		split_at(d, n, half, (const float (*)[3])c, axis);
+		todo[top].at = at + half, todo[top++].n = n - half;
+		todo[top].at = at, todo[top++].n = half;
+	}
+	for (u32 t = 0; t < tris; t++)
+		memcpy(idx + t * 3, old + id[t] * 3, 3 * sizeof(u16));
+	free(c);
+}
+
 u8* room_prepare(u8* data, long* size)
 {
 	S3MHeader* h = (S3MHeader*)data;
@@ -423,6 +513,10 @@ u8* room_prepare(u8* data, long* size)
 	for (u32 i = 0; i < h->n_batches; i++)
 		for (u32 k = 0; k < fb[i].index_count; k++)
 			idx[fb[i].first_index + k] = (u16)(idx[fb[i].first_index + k] + fb[i].first_vertex);
+	if (frame_opt(GPUOPT_ORDER))
+		for (u32 i = 0; i < h->n_batches; i++)
+			if (!(fb[i].group & 0xff))
+				space_order(data + h->ofs_vertices, h->n_vertices, idx + fb[i].first_index, fb[i].index_count);
 	h->version |= S3M_REBASED;
 	// the chunk boxes too, appended (4-byte aligned) for room_load_mem to take
 	u32 total = chunk_total(h, fb);

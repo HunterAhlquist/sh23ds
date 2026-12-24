@@ -375,8 +375,8 @@ Ordered by weight. Each line names where the work starts.
   without a model and for Mary's photo and letter, whose pictures change during the game.
 - Controls (`move.c`, `combat.c`, `main.c`): the arms' aim pitch and the shotgun's three aim heights
   (0x535a90); 0x1fba908/0x1fba904 bit 0x40 freeing the gait mid-attack (the port keeps it for the whole attack);
-  the 2D type's turn toward the last stick direction
-  after release (0x546760 runs every frame); the 2D type's Camera Cuts option defaults to the port's own
+  the 2D type still turns during the attacks of grips 1, 3, 7, 8 and 9, where 0x558830 does not; the 2D
+  type's Camera Cuts option defaults to the port's own
   Keep Heading (0x547bf0 takes the new camera once the stick turns 30 degrees or is let go, the
   option's "PC" value; Keep Heading keeps the heading while the stick turns towards the new camera's
   way of it, and holds the old camera 0.25 s after release: `move.c`); the auto-ready distance uses the feet (the PC uses James'
@@ -444,26 +444,23 @@ Ordered by weight. Each line names where the work starts.
   (0x516640). Holds assume the PC ran them at 30 fps.
 - Stomping a body James killed, again and again until he walks 1000 units away (`enemy.c`
   `enemy_corpse_stompable`): the port's choice; the PC never offers a dead body (0x542a10).
-- Maria (`maria.c`): looking about and pointing at enemies (MariaCheckJamesLook, JamesCheckMariaLook:
-  the two turning their heads to each other), the one-step shuffle, getting up after a blow that
-  floors her without killing her (the guns' shots, ids 1, 2, 4, 6...: the port plays the hit from that
-  side; her damage step 0x52d280 is ported otherwise, James' attacks included), lying down in the
-  resting rooms (type 1 stands), appear points in streamed town tiles,
-  being drawn behind the pause menu. In Born From a Wish, her hurt voice by damage state and her ground
-  speeds from the PC's table.
-- Music (`bgm.c`): a skipped scene before the last battle starts the boss theme at its intro's peak and sets flag 531 (3DS-only; the PC plays on from the file's start, and its Maria ending skipped before frame 600 has a silent battle). Stage 10's `bgm_control` reads its room test live, where the PC sets it at room init
-  (0x598700). The ending programs' page 0x2b and the page-0 sets in their results are not ported. The
+- Maria (`maria.c`): the test for an enemy about is a stand-in (James' alert, within 8000), and her look
+  line is at one height; appear points in streamed town tiles; being drawn behind the pause menu. James'
+  head turns to her by bones 15 and 8, where the PC gives bone 8 the whole angle and bone 0 a fifth of it
+  (0x535720, 0x551820). In Born From a Wish, her hurt voice by damage state and her ground speeds from the
+  PC's table. Enemy blows on her have run in no test since their attack ids pick her motion.
+- Music (`bgm.c`): a skipped scene before the last battle starts the boss theme at its intro's peak and sets flag 531 (3DS-only; the PC plays on from the file's start, and its Maria ending skipped before frame 600 has a silent battle). The
   0.7 scene duck is from SOUND.md's formula (the function that applies it, 0x56e3b0, is encrypted).
 - The hospital elevator's radio quiz plays as a voice track over the game view.
-- Cutscenes (`demo.c`): scene light gains are a guess (colour x 0.5 x brightness) and scene lights don't
-  light the map; transparent cluster maps are not morphed; agl_himei is a best fit.
+- Cutscenes (`demo.c`): the scenes' spot and parallel lights don't light the map (0x47b870); transparent
+  cluster maps are not morphed (the converter); agl_himei is a best fit. The PC picks a character's lights
+  at its first bone (0x50d900), play here at the feet.
 - Sound: the level of the clock hands' sound 0x3e83 while they turn comes from a table by a value the
   encrypted 0x56e3b0 returns, and plays at its full level here (`prog_apart.c`); a streamed effect
   that loops needs a pack whose sound was converted after 2026-12-12 (`SOUND.md`); a few
   unconfirmed sound labels (`ENEMIES.md`); the entry sounds of Born From a Wish are not positional.
 - EvProgUseDryCell (0x586f40) spawns the creeper room's rows after the item message, where the PC
   creates them before it, and the PC's 0x148 bit 0x400 on them is not ported.
-- Maria's wall column ignores the 150 height the PC uses when 0x1fb3b4c is set.
 - Characters (`chr.c`): transparent triangles are sorted far to near (0x503e10); the moths, and a frame
   whose index store is full, keep the file's order. Opaque parts are
   not alpha-tested, where the PC tests above 0 (0x4ffa30), because ETC1A4 keeps only 4 bits of alpha.
@@ -524,8 +521,7 @@ Ordered by weight. Each line names where the work starts.
   per-map clip kinds and lengths (sh2shd_get_shadow_env_bg 0x5ac0a0: the 3F bars cast every
   geometry, 8000 long), and from stage-placed props with a `.kg1` (kinds 0x4xx and 0x5xx, never the
   pickups); all ported (`shadow.c`, `stagemdl.c`, `stageparts.c` for the stage code's switches).
-  Not ported: the maps' volumes under room 312's parallel light (0x5a54d0, 0x445030), the cone
-  narrowing to cos 0.5 for weapon shadow kinds 0x805..0x808 (0x5a6bc0), the cutscene shadow env
+  Not ported: the cutscene shadow env
   (0x5ac5d0, 0x5ae060), the light kinds of 0x5ad1e0 for props (they take the flashlight spot like the
   enemies), and the own-light rooms other than ap42 and 312 with the flashlight off. The map volumes
   are the port's closed, depth-fail ones, started 4 units behind their face and capped at 4096
@@ -533,8 +529,7 @@ Ordered by weight. Each line names where the work starts.
   camera's far plane less 300 (`shadow_view`): on a console, far caps clipped there and caps cut off
   at the budget left hard dark wedges flickering over the walls of room 205 (2026-10-31). 0x5aad70's two room lights are ported (`shadow_frame`):
   room 312 (rr91) casts from far above (light kind 4, as a parallel light), ap42 with the flashlight
-  off from its lamp. The kind 4 volumes are the port's own (the PC's are 0x444a70's cases 3 and 4),
-  0x5a5860 (apartments) is not ported, and neither light has been seen casting in Azahar. James'
+  off from its lamp, which has not been seen casting in Azahar. 0x5a5860 (apartments) is not ported. James'
   shadow comes from `hhh_jms.kg1` (the PC's pairing, 0x493260) with his own light (0x5acaf0): the
   drop shadow and room 205's spot are ported; the self shadows under his flashlight (kinds 1 to 3,
   0x5aa4b0, a planar volume falling under him) and the per-map overrides of 0x5acaf0 are not. Room

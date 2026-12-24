@@ -36,10 +36,6 @@ bool demo_camera(C3D_Mtx* view, float* fovy, float eye[3], float* focus);
 // Enhanced Edition "ReduceCutsceneFOV" (default on): keep the 4:3 horizontal framing on the 5:3 screen.
 void demo_set_reduce_fov(bool on);
 
-// Lighting for demo_draw: the game's light environment (bound again afterwards), the ambient James
-// would get in this room and the brightness scale. Scenes with lights of their own add them on top.
-void demo_set_lighting(C3D_LightEnv* game_env, const float ambient[3], float bright);
-
 // Draws every visible character of the scene. The skinning program, projection and light
 // environment must be bound; uModelView / uBones are the skin shader's uniform locations.
 void demo_draw(const C3D_Mtx* view, int uModelView, int uBones);

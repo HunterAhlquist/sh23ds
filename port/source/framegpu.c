@@ -10,7 +10,7 @@ static void (*s_c3d_done)(gxCmdQueue_s*);
 static bool s_enabled = true, s_kicked, s_parts;
 static volatile bool s_busy;
 static volatile u64 s_busy_from, s_busy_sum, s_done_at;
-static u64 s_begin;
+static u64 s_begin, s_first;
 static float s_gpu_ms, s_span_ms;
 
 // On the GSP event thread, when the queue has run empty: at the end of a frame, or in the middle of
@@ -42,6 +42,8 @@ static void gpu_starts(void)
 	if (!s_busy) {
 		s_busy_from = svcGetSystemTick();
 		s_busy = true;
+		if (!s_first)
+			s_first = s_busy_from;
 	}
 }
 
@@ -60,17 +62,25 @@ void frame_begin(void)
 	s_busy_sum = 0;
 	s_busy = false;
 	s_kicked = false;
+	s_first = 0;
 	s_begin = svcGetSystemTick();
 }
 
-static void kick(void)
+// False: nothing had been drawn since the last one
+static bool kick(void)
 {
 	// the flush first: once the queue is running, a list starts the moment it is added
 	flush_linear();
+	bool was = s_busy;
+	u16 n = s_queue->numEntries;
 	gpu_starts();
 	C3D_FrameSplit(GX_CMDLIST_FLUSH);
+	const bool list = s_queue->numEntries != n;
+	if (!was && !list)
+		s_busy = false;              // no list, and no end to wait for
 	__real_gxCmdQueueRun(s_queue);
 	s_kicked = true;
+	return list;
 }
 
 void frame_kick(void)
@@ -85,7 +95,10 @@ void frame_gpu_part(const char* name)
 {
 	if (!s_parts || !s_queue)
 		return;
-	kick();
+	if (!kick()) {
+		perf_part(name, svcGetSystemTick());
+		return;
+	}
 	u64 t = s_busy_from;
 	gxCmdQueueWait(s_queue, -1);
 	perf_part(name, svcGetSystemTick() - (s_done_at > t ? s_done_at - t : 0));
@@ -96,6 +109,7 @@ void frame_end(void)
 	if (s_kicked)
 		flush_linear();              // citro3d flushes after it has added the last list
 	gpu_starts();
+	perf_part("r_first", svcGetSystemTick() - (s_first - s_begin));   // how long the GPU stood still for the frame's first list
 	C3D_FrameEnd(s_kicked ? GX_CMDLIST_FLUSH : 0);
 }
 
@@ -104,7 +118,7 @@ void frame_gpu_parts_enable(bool on) { s_parts = on; }
 float frame_gpu_ms(void) { return s_gpu_ms; }
 float frame_span_ms(void) { return s_span_ms; }
 
-static int s_opt = GPUOPT_MAP | GPUOPT_SOFT | GPUOPT_FADE | GPUOPT_RIM | GPUOPT_ACCESS;
+static int s_opt = GPUOPT_MAP | GPUOPT_SOFT | GPUOPT_FADE | GPUOPT_RIM | GPUOPT_ACCESS | GPUOPT_ORDER;
 bool frame_opt(int bit) { return (s_opt & bit) != 0; }
 void frame_opt_set(int bits) { s_opt = bits; }
 

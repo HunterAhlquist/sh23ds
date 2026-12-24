@@ -164,12 +164,12 @@ call it infinite) to the character point lights (FUN_0047ae60: position, colour,
 end), the second to the one spot (FUN_0047b040: direction from position to interest, decay, cone
 half angle as cosine) and the third to parallel lights 1 and 2 (FUN_0047b6c0, direction = -position).
 The character light list (0x508a90) puts the point lights in with a linear ramp, full up to the
-decay start and nothing from the end (0x50cff0). `demo.c` gives each lit scene its own PICA light
-environment: James' room ambient as before (with the Enhanced Edition reveal factor), plus up to six
-of the scene's lights as fragment lights with N.L, a distance LUT made from the same ramp and a soft
-spot LUT. The colours are taken at half (the scripts go up to 2.0). The PC's exact character shader
-gains were not traced, so this is a close look, not a match; the scene lights do not reach the map
-either (the PC also lets the parallel overrides and the spot change the map's lighting).
+decay start and nothing from the end (0x50cff0). The port does the same: `demo.c` hands a scene's
+lights to `chrlight.c` each frame (`chrlight_scene_point`, `_parallel`, `_spot`), which puts up to three
+points after the room's own lights, lets the parallels replace the record's lights 1 and 2 (0x47adf0) and
+the spot take the flashlight's place, so a scene's characters are lit as in play, colours as the script
+gives them. The PC also lets the parallel overrides and the spot change the map's lighting (0x47b870);
+the port does not.
 
 ## Voice and subtitles
 
@@ -309,9 +309,7 @@ How the converter finds things:
 
 ## Open issues
 
-- Scene light gains are a guess (colour x 0.5 x brightness, diffuse N.L). The PC's character shader
-  is traced for play (`chrlight.c`), but scenes still use their own lights in `demo.c`, and the scene
-  lights do not change the map.
+- The scenes' spot and parallel lights do not change the map (0x47b870).
 - A model shared by two characters of one scene would show the second one's face on both (the
   vertex buffer is morphed in place); no scene shares a model that has clusters.
 - The transparent cluster maps (a few vertices on some models) are not morphed.

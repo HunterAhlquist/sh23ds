@@ -2941,7 +2941,6 @@ static void draw_james(const C3D_Mtx* proj, const C3D_Mtx* view)
 }
 
 // demo.c's per-character light factor (Enhanced Edition "EnemyRevealLighting")
-static float s_demo_amb[3];
 static void demo_light_scale(float k)
 {
 	chrlight_ambient_scale(k);
@@ -2959,12 +2958,10 @@ static void draw_demo(const C3D_Mtx* proj, const C3D_Mtx* view)
 	for (int i = 0; i < 3; i++) {
 		float lit = s_slot_col[0][i] + s_slot_col[1][i] + s_slot_col[2][i] + s_envc.c19[i];
 		a[i] = 1.4f * lit * bright_scale();
-		s_demo_amb[i] = a[i];
 	}
 	chr_light_ambient(&s_lenv, a[0], a[1], a[2]);
 	if (s_chr_nofog)
 		C3D_FogGasMode(GPU_NO_FOG, GPU_PLAIN_DENSITY, false);
-	demo_set_lighting(&s_lenv, a, bright_scale());
 	demo_light_hook(demo_light_scale);
 	chrlight_begin(view, s_env.amb, s_flash_level, bright_scale(), &s_chrflash);
 	s_chr_begun = true;
@@ -3285,26 +3282,123 @@ static void chunks_visible(const RoomBatch* b, u8* vis)
 	}
 }
 
-static u32 draw_room_group(const Room* r, int group)
+// One draw of the map: n indices of a batch from i0 on, d from the eye.
+typedef struct { const Room* r; const RoomBatch* b; u32 i0, n; float d; } MapDraw;
+static MapDraw s_mapdraw[1024];
+static int s_nmapdraw;
+
+// What the last draw of a pass left set: consecutive ones often share the texenv, the material constants,
+// the texture and the alpha test, and only what changes is set again (citro3d re-sends whatever is touched)
+static struct {
+	const Room* r;
+	int env_mode, alpha;
+	const RoomMaterial* m;
+	const C3D_Tex* tex;
+	bool moved;
+} s_mapst;
+
+static void map_state_reset(void)
+{
+	memset(&s_mapst, 0, sizeof s_mapst);
+	s_mapst.env_mode = s_mapst.alpha = -1;
+}
+
+static void map_view(const float* off)
+{
+	C3D_Mtx mv = s_room_mv;
+	if (off)
+		Mtx_Translate(&mv, off[0], off[1], off[2], true);
+	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uModelView, &mv);
+}
+
+static void map_draw_run(const MapDraw* d, int group)
+{
+	const Room* r = d->r;
+	const RoomBatch* b = d->b;
+	if (r != s_mapst.r) {
+		// a map the stage code moved (0x47d710): drawn with view x its translation
+		const float* off = room_offset(r->map_id);
+		if (off || s_mapst.moved)
+			map_view(off);
+		s_mapst.moved = off != NULL;
+		C3D_BufInfo* bi = C3D_GetBufInfo();
+		BufInfo_Init(bi);
+		BufInfo_Add(bi, r->vertices, ROOM_VERTEX_SIZE, 4, 0x3210);
+		s_mapst.r = r;
+	}
+	RoomMaterial* m = &r->materials[b->material < r->n_materials ? b->material : 0];
+	bool textured = m->tex != NULL && s_render_mode == 0 && s_map_test != 2 && s_map_test != 5;
+	int mode = m->texture_id == 0 && s_render_mode == 0 ? 2 : (int)textured;
+	if (mode != s_mapst.env_mode) {
+		if (mode == 2)
+			texenv_black();
+		else
+			texenv(textured, group);
+		s_mapst.env_mode = mode;
+	}
+	if (!s_mapst.m || m->mode != s_mapst.m->mode || m->color != s_mapst.m->color)
+		material_uniforms(m, s_cam.mode == CAM_PLAYER);
+	s_mapst.m = m;
+	if (textured && m->tex != s_mapst.tex) {
+		GPU_TEXTURE_FILTER_PARAM f = s_map_test == 1 ? GPU_NEAREST : GPU_LINEAR;
+		C3D_TexSetFilter(m->tex, f, f);
+		C3D_TexBind(0, m->tex);
+		s_mapst.tex = m->tex;
+	}
+	// 0x5b4f10's D3DRS_ALPHATESTENABLE 1, ALPHAFUNC GREATER, ALPHAREF 0 for every part of both
+	// passes, so only the texels it leaves out keep no depth (see draw_room). Only alpha 0 is cut:
+	// the PC samples one level of its map textures, while the pack's mipmaps soften an atlas
+	// region's alpha at its edge, and a higher reference cut those edges out on a console (light
+	// lines along the ground's seams, where the fog showed through)
+	int a = group == GROUP_TRANSPARENT || (textured && (m->flags & 1));
+	if (a != s_mapst.alpha) {
+		C3D_AlphaTest(a != 0, GPU_GREATER, 0);
+		// the early test keeps a depth of its own, which a texel cut by the alpha test must not write
+		if (group == GROUP_OPAQUE && frame_opt(GPUOPT_EARLY))
+			C3D_EarlyDepthTest(!a, GPU_EARLYDEPTH_GREATER, 0);
+		s_mapst.alpha = a;
+	}
+	C3D_DrawElements(GPU_TRIANGLES, d->n, C3D_UNSIGNED_SHORT, b->indices + d->i0);
+	if (gpucost_sampled()) {             // debug.txt gpucost (gpucost.h): the run's area on screen
+		const u8* vb = r->vertices;
+		bool shown = false;
+		for (u32 k = d->i0; k + 2 < d->i0 + d->n; k += 3)
+			shown |= gpucost_tri(group == GROUP_OPAQUE ? GC_MAP : GC_MAP_BLEND, &s_frustum_clip,
+			                     (const float*)(vb + b->indices[k] * ROOM_VERTEX_SIZE),
+			                     (const float*)(vb + b->indices[k + 1] * ROOM_VERTEX_SIZE),
+			                     (const float*)(vb + b->indices[k + 2] * ROOM_VERTEX_SIZE), true);
+		if (!shown && group == GROUP_OPAQUE)
+			gpucost_idle_batch(d->n / 3);
+	}
+}
+
+// How far a run's chunks are from the eye on average (their centres).
+static float chunks_distance(const RoomBatch* b, u32 c, u32 end)
+{
+	const C3D_FVec* v = s_room_mv.r;     // the eye: minus the view's translation, turned back
+	const float ex = -(v[0].x * v[0].w + v[1].x * v[1].w + v[2].x * v[2].w) - s_box_off[0];
+	const float ey = -(v[0].y * v[0].w + v[1].y * v[1].w + v[2].y * v[2].w) - s_box_off[1];
+	const float ez = -(v[0].z * v[0].w + v[1].z * v[1].w + v[2].z * v[2].w) - s_box_off[2];
+	float sum = 0.0f;
+	for (u32 k = c; k < end; k++) {
+		const float* p = b->chunks[k].c;
+		sum += sqrtf((p[0] - ex) * (p[0] - ex) + (p[1] - ey) * (p[1] - ey) + (p[2] - ez) * (p[2] - ez));
+	}
+	return sum / (float)(end - c);
+}
+
+static int by_distance(const void* a, const void* b)
+{
+	float x = ((const MapDraw*)a)->d, y = ((const MapDraw*)b)->d;
+	return x < y ? -1 : x > y;
+}
+
+static u32 draw_room_group(const Room* r, int group, bool sort)
 {
 	u32 calls = 0;
-	// a map the stage code moved (0x47d710): drawn with view x its translation, culled where it is
-	const float* off = room_offset(r->map_id);
-	if (off) {
-		C3D_Mtx mv = s_room_mv;
-		Mtx_Translate(&mv, off[0], off[1], off[2], true);
-		C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uModelView, &mv);
+	const float* off = room_offset(r->map_id);   // moved by the stage code: culled where it is
+	if (off)
 		memcpy(s_box_off, off, sizeof s_box_off);
-	}
-	C3D_BufInfo* bi = C3D_GetBufInfo();
-	BufInfo_Init(bi);
-	BufInfo_Add(bi, r->vertices, ROOM_VERTEX_SIZE, 4, 0x3210);
-	// consecutive batches often share the texenv, the material constants, the texture and the
-	// alpha test: only what changes is set again (citro3d re-sends whatever is touched)
-	int env_mode = -1, alpha = -1;
-	const RoomMaterial* last_m = NULL;
-	const C3D_Tex* last_tex = NULL;
-	bool lit = s_cam.mode == CAM_PLAYER;
 	for (u32 i = 0; i < r->n_batches; i++) {
 		RoomBatch* b = &r->batches[i];
 		if ((int)b->group != group || b->hidden || (s_only_batch >= 0 && (int)i != s_only_batch))
@@ -3319,40 +3413,6 @@ static u32 draw_room_group(const Room* r, int group)
 			chunks_visible(b, vis);
 		while (nc > 1 && c < nc && !vis[c])
 			c++;
-		if (c == nc)
-			continue;
-		RoomMaterial* m = &r->materials[b->material < r->n_materials ? b->material : 0];
-		bool textured = m->tex != NULL && s_render_mode == 0 && s_map_test != 2 && s_map_test != 5;
-		int mode = m->texture_id == 0 && s_render_mode == 0 ? 2 : (int)textured;
-		if (mode != env_mode) {
-			if (mode == 2)
-				texenv_black();
-			else
-				texenv(textured, group);
-			env_mode = mode;
-		}
-		if (!last_m || m->mode != last_m->mode || m->color != last_m->color)
-			material_uniforms(m, lit);
-		last_m = m;
-		if (textured && m->tex != last_tex) {
-			GPU_TEXTURE_FILTER_PARAM f = s_map_test == 1 ? GPU_NEAREST : GPU_LINEAR;
-			C3D_TexSetFilter(m->tex, f, f);
-			C3D_TexBind(0, m->tex);
-			last_tex = m->tex;
-		}
-		// 0x5b4f10's D3DRS_ALPHATESTENABLE 1, ALPHAFUNC GREATER, ALPHAREF 0 for every part of both
-		// passes, so only the texels it leaves out keep no depth (see draw_room). Only alpha 0 is cut:
-		// the PC samples one level of its map textures, while the pack's mipmaps soften an atlas
-		// region's alpha at its edge, and a higher reference cut those edges out on a console (light
-		// lines along the ground's seams, where the fog showed through)
-		int a = group == GROUP_TRANSPARENT || (textured && (m->flags & 1));
-		if (a != alpha) {
-			C3D_AlphaTest(a != 0, GPU_GREATER, 0);
-			// the early test keeps a depth of its own, which a texel cut by the alpha test must not write
-			if (group == GROUP_OPAQUE && frame_opt(GPUOPT_EARLY))
-				C3D_EarlyDepthTest(!a, GPU_EARLYDEPTH_GREATER, 0);
-			alpha = a;
-		}
 		while (c < nc) {
 			u32 end = c + 1;
 			// a run goes on over a gap of a few hidden chunks: sending their triangles costs less
@@ -3360,30 +3420,22 @@ static u32 draw_room_group(const Room* r, int group)
 			for (u32 k = end; nc > 1 && k < nc && k <= end + RUN_GAP; k++)
 				if (vis[k])
 					end = k + 1;
-			u32 i0 = nc > 1 ? c * ROOM_CHUNK_TRIS * 3 : 0;
-			u32 i1 = nc > 1 && end < nc ? end * ROOM_CHUNK_TRIS * 3 : b->index_count;
-			C3D_DrawElements(GPU_TRIANGLES, i1 - i0, C3D_UNSIGNED_SHORT, b->indices + i0);
-			calls++;
-			if (gpucost_sampled()) {     // debug.txt gpucost (gpucost.h): the run's area on screen
-				const u8* vb = r->vertices;
-				bool shown = false;
-				for (u32 k = i0; k + 2 < i1; k += 3)
-					shown |= gpucost_tri(group == GROUP_OPAQUE ? GC_MAP : GC_MAP_BLEND, &s_frustum_clip,
-					                     (const float*)(vb + b->indices[k] * ROOM_VERTEX_SIZE),
-					                     (const float*)(vb + b->indices[k + 1] * ROOM_VERTEX_SIZE),
-					                     (const float*)(vb + b->indices[k + 2] * ROOM_VERTEX_SIZE), true);
-				if (!shown && group == GROUP_OPAQUE)
-					gpucost_idle_batch((i1 - i0) / 3);
+			MapDraw d = { r, b, nc > 1 ? c * ROOM_CHUNK_TRIS * 3 : 0, 0, 0.0f };
+			d.n = (nc > 1 && end < nc ? end * ROOM_CHUNK_TRIS * 3 : b->index_count) - d.i0;
+			if (sort && s_nmapdraw < (int)(sizeof s_mapdraw / sizeof s_mapdraw[0])) {
+				d.d = b->chunks ? chunks_distance(b, c, nc > 1 ? end : b->n_chunks) : 0.0f;
+				s_mapdraw[s_nmapdraw++] = d;
+			} else {
+				map_draw_run(&d, group);
 			}
+			calls++;
 			c = end + 1;
 			while (nc > 1 && c < nc && !vis[c])
 				c++;
 		}
 	}
-	if (off) {
-		C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uModelView, &s_room_mv);
+	if (off)
 		memset(s_box_off, 0, sizeof s_box_off);
-	}
 	return calls;
 }
 
@@ -3449,10 +3501,20 @@ static u32 draw_room_pass(int group)
 	}
 	if (s_map_test == 4 || s_map_test == 5)
 		C3D_FogGasMode(GPU_NO_FOG, GPU_PLAIN_DENSITY, false);
-	calls += draw_room_group(&s_cur, group);
+	bool sort = group == GROUP_OPAQUE && frame_opt(GPUOPT_NEAR);
+	map_state_reset();
+	s_nmapdraw = 0;
+	calls += draw_room_group(&s_cur, group, sort);
 	for (int k = 0; k < s_nnb && s_map_test != 6; k++)
 		if (vis[k])
-			calls += draw_room_group(&s_nb[k], group);
+			calls += draw_room_group(&s_nb[k], group, sort);
+	if (sort) {
+		qsort(s_mapdraw, s_nmapdraw, sizeof s_mapdraw[0], by_distance);
+		for (int k = 0; k < s_nmapdraw; k++)
+			map_draw_run(&s_mapdraw[k], group);
+	}
+	if (s_mapst.moved)
+		map_view(NULL);
 	if ((s_map_test == 4 || s_map_test == 5) && s_cam.mode == CAM_PLAYER)
 		C3D_FogGasMode(GPU_FOG, GPU_PLAIN_DENSITY, false);
 	C3D_CullFace(GPU_CULL_NONE);
@@ -6163,6 +6225,8 @@ int main(void)
 			touchui_menu_close(TOUI_TITLE);
 			touchui_menu_close(TOUI_LEVELS);
 		}
+		if (s_results)
+			bgm_results(s_clear_saving, real_dt);
 		if (s_results && results_update(down)) {
 			stereo_frame(s_opt.stereo, false);
 			perf_crumb("menu frame begin");
@@ -6406,6 +6470,7 @@ int main(void)
 					CombatBody body = { &s_px, &s_py, &s_pz, &s_yaw };
 					EnPlayer ep = combat_enplayer(&body, flash_lit());
 					enemy_set_dark(s_env.dark);
+					maria_set_dark(s_env.dark);
 					enemy_update(&ep, dt);
 					// 0x50b1e0: then the characters' columns push each other apart (0x525ed0); the
 					// boat's own column is not ported

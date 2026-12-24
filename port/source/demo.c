@@ -1421,12 +1421,6 @@ static void morph_char(DemoChar* dc, float motion_frame)
 // the script gives them, and the list lights a scene's characters as it does any other: chrlight.c.
 // A light is on by the key before the frame, its values run from that key to the next.
 
-// main.c sets up the scene's fallback lighting with this; the characters' list needs none of it.
-void demo_set_lighting(C3D_LightEnv* game_env, const float ambient[3], float bright)
-{
-	(void)game_env, (void)ambient, (void)bright;
-}
-
 static void unit3(float* v)
 {
 	float n = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);

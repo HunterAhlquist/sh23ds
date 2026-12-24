@@ -752,9 +752,9 @@ static bool comm_heard(const Enemy* e) { return comm_heard_kind(e, 1); }
 
 // The blow can catch Maria too when she stands in it (the PC tests the attack against every
 // character in reach): once per attack.
-static void blow_maria(Enemy* e, float reach, float arc, float ap)
+static void blow_maria(Enemy* e, int id, float reach, float arc, float ap)
 {
-	if (!e->maria_hit && maria_hit(e->x, e->z, e->yaw, reach, arc, ap))
+	if (!e->maria_hit && maria_hit_id(id, e->x, e->z, e->yaw, reach, arc, ap))
 		e->maria_hit = true;
 }
 
@@ -1152,7 +1152,7 @@ static void scu_attack(Enemy* e, const EnPlayer* p, float dt)
 		// attack 42 (sh2_attack_list at 0x629000): kind 4 spray, ap 7, frames 9..22.
 		float f = e->frame - SCU_ANIM[A_ATTACK].start;
 		if (e->attacking && f >= 9.0f && f <= 22.0f)
-			blow_maria(e, attack_range(p) + 150.0f, 0.4f, 7.0f);
+			blow_maria(e, 42, attack_range(p) + 150.0f, 0.4f, 7.0f);
 		if (e->attacking && !e->attack_hit && f >= 9.0f && f <= 22.0f && p->alive) {
 			float fx = sinf(e->yaw), fz = cosf(e->yaw);
 			float dx = p->x - e->x, dz = p->z - e->z;
@@ -1573,7 +1573,7 @@ static void scu_crawl(Enemy* e, const EnPlayer* p, float dt)
 		// own point: one grab per pass. Until 2026-10-31 the port kept steering it at his feet, and
 		// it grabbed him again each time his second of immunity ran out.
 		if (e->attacking && !e->maria_hit) {
-			blow_maria(e, 250.0f + e->size, 0.6f, 5.0f);
+			blow_maria(e, 43, 250.0f + e->size, 0.6f, 5.0f);
 			e->maria_hit = false;       // rearmed every frame, like the grab on James
 		}
 		if (e->attacking && p->alive) {
@@ -2017,7 +2017,7 @@ static void mkn_attack_hit(Enemy* e, const EnPlayer* p)
 	float f = e->frame - MKN_ANIM[e->anim].start;
 	if (!e->attacking || f < 19.0f || f > 22.99f)
 		return;
-	blow_maria(e, 700.0f, 1.0f, 18.0f);
+	blow_maria(e, e->anim == 3 ? 44 : 45, 700.0f, 1.0f, 18.0f);
 	if (e->attack_hit || !p->alive)
 		return;
 	float dx = p->x - e->x, dz = p->z - e->z;
@@ -2630,7 +2630,7 @@ static void nse_attack_hit(Enemy* e, const EnPlayer* p)
 	float f = e->frame - NSE_ANIM[e->anim].start;
 	if (!e->attacking || f < (a3 ? 15.0f : 13.0f) || f > (a3 ? 18.99f : 16.99f))
 		return;
-	blow_maria(e, 700.0f, 1.0f, a3 ? 20.0f : 15.0f);
+	blow_maria(e, a3 ? 46 : 47, 700.0f, 1.0f, a3 ? 20.0f : 15.0f);
 	if (e->attack_hit || !p->alive)
 		return;
 	float dx = p->x - e->x, dz = p->z - e->z;
@@ -2869,7 +2869,7 @@ static void tyu_attack(Enemy* e, const EnPlayer* p, float dt)
 		e->vx = e->vz = 0.0f;
 		e->slv = 1;
 	}
-	blow_maria(e, 300.0f + e->size * 0.8f, PI, 5.0f);
+	blow_maria(e, 57, 300.0f + e->size * 0.8f, PI, 5.0f);
 	if (!e->attack_hit && p->alive && tyu_gap(e) < 300.0f) {
 		e->attack_hit = true;
 		hit_james(p, 57, 5.0f, e);
@@ -3315,7 +3315,7 @@ static void red_attack_hit(Enemy* e, const EnPlayer* p)
 	float f = e->frame - RED_ANIM[e->anim].start;
 	if (f < ATK[k].f0 || f > ATK[k].f1 + 0.99f)
 		return;
-	blow_maria(e, ATK[k].reach + 400.0f, 1.2f, ATK[k].ap);
+	blow_maria(e, ATK[k].id, ATK[k].reach + 400.0f, 1.2f, ATK[k].ap);
 	if (e->attack_hit || !p->alive)
 		return;
 	float dx = p->x - e->x, dz = p->z - e->z;
@@ -3748,7 +3748,7 @@ static float frame_in(const Enemy* e) { return e->frame - anim_tab(e)[e->anim].s
 // Maria. Returns true when James was hit.
 static bool swing_hit(Enemy* e, const EnPlayer* p, int id, float ap, float reach, float arc)
 {
-	blow_maria(e, reach, arc, ap);
+	blow_maria(e, id, reach, arc, ap);
 	if (e->attack_hit || !p->alive)
 		return false;
 	float dx = p->x - e->x, dz = p->z - e->z;
@@ -4284,7 +4284,7 @@ static bool thrust_hit(Enemy* e, const EnPlayer* p, int id, float ap, float reac
 	float mx, mz, feet, top, mr;
 	if (!e->maria_hit && maria_push_column(&mx, &mz, &feet, &top, &mr)) {
 		float d = hypotf(mx - e->x, mz - e->z);
-		blow_maria(e, reach, atan2f(70.0f + mr, fmaxf(d, 1.0f)), ap);
+		blow_maria(e, id, reach, atan2f(70.0f + mr, fmaxf(d, 1.0f)), ap);
 	}
 	if (e->attack_hit || !p->alive)
 		return false;
@@ -5926,7 +5926,7 @@ static void edi_update(Enemy* e, const EnPlayer* p, float dt)
 			// the ray (0x544870): James or Maria if it reaches them, walls stop it
 			if (p->alive && line_of_sight(e, p) && e->p_dist < 5000.0f &&
 			    fabsf(wrap(dir_to(e->x, e->z, p->x, p->z) - e->yaw)) < 0.12f) {
-				if (p->maria) maria_hit(e->x, e->z, e->yaw, 5000.0f, 0.12f, 24.0f);
+				if (p->maria) maria_hit_id(58, e->x, e->z, e->yaw, 5000.0f, 0.12f, 24.0f);
 				else hit_james(p, 58, 24.0f, e);
 			}
 			e->ival--;

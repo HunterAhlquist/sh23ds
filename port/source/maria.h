@@ -18,10 +18,8 @@ void maria_update(const EnPlayer* p, float dt);
 void maria_draw(const C3D_Mtx* view, int uModelView, int uBones);
 
 // An enemy blow from (x, z) facing yaw, reaching `reach` within `arc` radians to either side:
-// true if it caught her (she takes `ap`).
-bool maria_hit(float x, float z, float yaw, float reach, float arc, float ap);
-// The same with the blow's attack id (0x2a..0x39), which picks her motion (0x52c940) and whether it
-// kills her at once (0x32 and 0x33, the great knife's); maria_hit passes 0x2a.
+// true if it caught her (she takes `ap`). The blow's attack id (0x2a..0x3a) picks her motion (0x52c940)
+// and says whether it kills her at once (0x32 and 0x33, the great knife's).
 bool maria_hit_id(int id, float x, float z, float yaw, float reach, float arc, float ap);
 bool maria_present(void);
 // Whether the room is dark (main.c s_env.dark): how far she sees (0x52ba80). Until it is called she

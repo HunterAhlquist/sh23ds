@@ -22,9 +22,10 @@ typedef struct {
 // half size; e[0] < 0 holds nothing.
 typedef struct { float c[3], e[3]; } RoomBox;
 
-// Each batch is culled in runs of ROOM_CHUNK_TRIS triangles in its own order, so a run of visible
-// chunks is still one draw and the triangles go out in the same order. A multiple of 8, so that a
-// chunk's indices start 16 bytes into the batch's (the alignment the PICA's index address takes).
+// Each batch is culled in runs of ROOM_CHUNK_TRIS triangles, so a run of visible chunks is still one
+// draw. The opaque batches are put in an order by place first (room.c space_order), the others keep the
+// file's, which their blending needs. A multiple of 8, so that a chunk's indices start 16 bytes into the
+// batch's (the alignment the PICA's index address takes).
 // ROOM_GROUP_CHUNKS of them share a box too, so that most chunks need no test of their own.
 #define ROOM_CHUNK_TRIS 32
 #define ROOM_GROUP_CHUNKS 8

@@ -978,11 +978,6 @@ void maria_update(const EnPlayer* p, float dt)
 	M.was_x = M.x, M.was_z = M.z;
 }
 
-bool maria_hit(float x, float z, float yaw, float reach, float arc, float ap)
-{
-	return maria_hit_id(0x2a, x, z, yaw, reach, arc, ap);
-}
-
 bool maria_hit_id(int id, float x, float z, float yaw, float reach, float arc, float ap)
 {
 	if (!maria_present() || !s_loaded)
