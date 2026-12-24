@@ -159,7 +159,7 @@ float env_flash_off_level(const RoomEnv* e, bool have_flashlight, bool flag625)
 	case 0xc0015: case 0xd0025:
 		return 0.3f;                        // 0x8a2bb4
 	case 0xd0029: case 0xd002d: case 0xd0031: case 0xd0039:
-		return 1.0f;                        // 0x8a2bac
+		return 8.0f;                        // 0x8a2bac, x 0x8a2c20 in 0x50a7d0
 	}
 	if (flag625)
 		return 0.3f;                        // 0x8a2bb0
