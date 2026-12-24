@@ -5481,31 +5481,33 @@ static int s_debug_weapon;           // debug.txt "weapon <item>": equipped on t
 static u32 s_dump_frames[8];
 static int s_ndump;
 
-// The top target's last frame into buf (240x400 BGR, as the GPU stores it).
-static void grab_frame(C3D_RenderTarget* top, u32 transfer, u8* buf)
+// A target's last frame into buf (240 x rows BGR, as the GPU stores it: 400 rows on top, 320 below).
+static void grab_rows(C3D_RenderTarget* top, u32 transfer, u8* buf, int rows)
 {
 	gpu_sync();
-	GSPGPU_FlushDataCache(buf, 240 * 400 * 3);
+	GSPGPU_FlushDataCache(buf, 240 * rows * 3);
 	C3D_SyncDisplayTransfer((u32*)top->frameBuf.colorBuf, GX_BUFFER_DIM(top->frameBuf.width, top->frameBuf.height),
-	                        (u32*)buf, GX_BUFFER_DIM(240, 400), transfer);
-	GSPGPU_InvalidateDataCache(buf, 240 * 400 * 3);
+	                        (u32*)buf, GX_BUFFER_DIM(240, rows), transfer);
+	GSPGPU_InvalidateDataCache(buf, 240 * rows * 3);
 }
 
-// A frame as frame_<n>.bmp (240x400 BGR, rows as the GPU stores them: the screen is rotated, tools
+static void grab_frame(C3D_RenderTarget* top, u32 transfer, u8* buf) { grab_rows(top, transfer, buf, 400); }
+
+// A frame as frame_<n>.bmp (240 x rows BGR, rows as the GPU stores them: the screen is rotated, tools
 // rotate it back). Written with one FS call per part, straight from the buffer: stdio's sdmc writes
 // go through a small bounce buffer chunk by chunk, which on the console took long enough for a
 // capture to look like a freeze.
-static void write_frame(const u8* buf, u32 n, const char* suffix)
+static void write_rows(const u8* buf, u32 n, const char* suffix, u32 rows)
 {
 	char path[96];
 	snprintf(path, sizeof path, "/3ds/sh23ds/frame_%lu%s.bmp", (unsigned long)n, suffix);
-	u32 size = 54 + 240 * 400 * 3;
+	u32 size = 54 + 240 * rows * 3;
 	u8 h[54] = { 'B', 'M' };
 	memcpy(h + 2, &size, 4);
 	u32 v = 54; memcpy(h + 10, &v, 4);
 	v = 40; memcpy(h + 14, &v, 4);
 	v = 240; memcpy(h + 18, &v, 4);
-	v = 400; memcpy(h + 22, &v, 4);
+	v = rows; memcpy(h + 22, &v, 4);
 	u16 planes = 1, bpp = 24; memcpy(h + 26, &planes, 2); memcpy(h + 28, &bpp, 2);
 	Handle f;
 	if (R_FAILED(FSUSER_OpenFileDirectly(&f, ARCHIVE_SDMC, fsMakePath(PATH_EMPTY, ""), fsMakePath(PATH_ASCII, path),
@@ -5514,9 +5516,11 @@ static void write_frame(const u8* buf, u32 n, const char* suffix)
 	u32 done;
 	FSFILE_SetSize(f, size);
 	FSFILE_Write(f, &done, 0, h, 54, 0);
-	FSFILE_Write(f, &done, 54, buf, 240 * 400 * 3, FS_WRITE_FLUSH);
+	FSFILE_Write(f, &done, 54, buf, 240 * rows * 3, FS_WRITE_FLUSH);
 	FSFILE_Close(f);
 }
+
+static void write_frame(const u8* buf, u32 n, const char* suffix) { write_rows(buf, n, suffix, 400); }
 
 static void dump_info(u32 n);
 
@@ -5531,6 +5535,10 @@ static void dump_frame(C3D_RenderTarget* top, u32 n)
 	if (stereo_eyes() == 2) {        // a 3D frame: the right eye as frame_<n>_right.bmp (stereo.h)
 		grab_frame(stereo_target(1, top), DISPLAY_TRANSFER_FLAGS, buf);
 		write_frame(buf, n, "_right");
+	}
+	if (touchui_target()) {          // the bottom screen as frame_<n>_bottom.bmp
+		grab_rows(touchui_target(), DISPLAY_TRANSFER_FLAGS, buf, 320);
+		write_rows(buf, n, "_bottom", 320);
 	}
 	linearFree(buf);
 	dump_info(n);

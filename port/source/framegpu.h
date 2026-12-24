@@ -35,6 +35,8 @@ void frame_gpu_parts_enable(bool on);
 // to fit between two refreshes.
 float frame_gpu_ms(void);
 float frame_span_ms(void);
+// perf.txt's "fit" lines: "  15.5:40/2" is 40 frames that took 15.5 to 16 ms, 2 of which missed the refresh
+void frame_fit_text(char* out, size_t size);
 
 // Texture units 1 and 2 off again after a pass that bound a texture to them, t0 and t1 being what
 // units 0 and 1 hold. citro3d 1.7.1 cannot: C3D_TexBind(1, NULL) reads the texture's type, and a unit

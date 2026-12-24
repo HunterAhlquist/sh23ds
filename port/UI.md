@@ -48,7 +48,8 @@ Enhanced Edition's own option has it; they then replace the play page while they
 The PC's own front end, as on the website: no boxes.
 
 - Black with film grain that flickers in place (four noise frames swapped about twelve times a
-  second, held still on the Old 3DS profile) and a soft dark edge.
+  second, held still on the Old 3DS profile and while the top screen's frame takes over 13 ms: the
+  whole page is drawn for it) and a soft dark edge.
 - The PC font. Titles in the big font, centred, between two thin rules that fade out at the ends.
   Labels in the small font, grey, in capitals.
 - Rows in the PC's grey; the chosen row white over a dark red bar that fades out at both ends

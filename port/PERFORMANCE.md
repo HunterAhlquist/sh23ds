@@ -23,7 +23,7 @@ Switches in `debug.txt` on the SD card (`sdmc:/3ds/sh23ds/debug.txt`):
 | Line | Effect |
 | --- | --- |
 | `debughud 1` | bottom screen debug page, with the last second of timings and the free memory |
-| `perflog 1` | appends a line per 60 frames to `perf.txt` (with the free linear memory and the music decoding's share of a core), plus a line for every frame half a refresh over its time (25 ms at 60 fps, 41.7 ms with the 30 fps cap), with the time of each named part of that frame, one per streamed tile and stage model, an `sd` line for each file that the main thread spent 8 ms or more reading (its name, time and size), and after each per-60-frames line a `parts` line with every named part's average and worst over those frames |
+| `perflog 1` | appends a line per 60 frames to `perf.txt` (with the free linear memory and the music decoding's share of a core), plus a line for every frame half a refresh over its time (25 ms at 60 fps, 41.7 ms with the 30 fps cap), with the time of each named part of that frame, one per streamed tile and stage model, an `sd` line for each file that the main thread spent 8 ms or more reading (its name, time and size), and after each per-60-frames line a `parts` line with every named part's average and worst over those frames. `fit  15.5:40/2` counts the last second's frames at 60 fps by the time they took: 40 of 15.5 to 16 ms, of which 2 missed the refresh |
 | `memlog 1` | appends the free linear, VRAM and heap memory to `mem.txt` at boot and after every area change, with the lowest linear free and the highest malloc use since the line before |
 | `memtest N` | warps through ten rooms of different areas N times, one every 150 frames, and logs memory after each (implies `memlog`) |
 | `streamsync 1` | reads streamed tiles, a door's destination and its tiles on the main loop as before, for comparison |
@@ -39,7 +39,7 @@ Switches in `debug.txt` on the SD card (`sdmc:/3ds/sh23ds/debug.txt`):
 | `sdturns 0` | the SD card serves the main thread and the reader thread in the order they ask (`sdturn.c`) |
 | `vtxram 0` | draws every vertex from the main memory, without the copies in VRAM (`vtxmem.h`) |
 | `gputest <bits>` | draws a pass into a corner of 8 x 8 pixels only, so `gputime` shows what it costs without its pixels: 1 the map, 2 the characters, 4 the fog |
-| `gputime 1` | the GPU's own time for each pass, on a console: the frame stops after each and waits for the GPU. The `parts` lines get `g_map`, `g_chr`, `g_decal`, `g_shadow`, `g_water` (with blood and spray), `g_fog`, `g_soft`, `g_ui` and `g_touch`; the frame as a whole is slower for it |
+| `gputime 1` | the GPU's own time for each pass, on a console: the frame stops after each and waits for the GPU (a `pt shot` in the same run counts as a pause of seconds, from the card). The `parts` lines get `g_map`, `g_chr`, `g_decal`, `g_shadow`, `g_water` (with blood and spray), `g_fog`, `g_soft`, `g_ui` and `g_touch`; the frame as a whole is slower for it |
 | `gpucost 1` | the GPU cost model (`source/gpucost.c`): a `gpucost` line every 60 frames with each pass's pixels and vertices per eye (see 3D) |
 | `mapcull 0` | sends every map triangle, as before the map was culled per eye (see 3D), and every character, in view or not (`chr.c` `out_of_view`), for comparing GPU times |
 
@@ -120,6 +120,16 @@ command list without flushing it, and after an early start (`frame_kick`) the GP
 cache has not reached. `frame_split()` flushes first and belongs before every transfer inside a frame. `vtxmem.c` makes at
 most four copies a frame, as citro3d's queue holds 32 commands and panics when it is full.
 
+**What does not pay: facing.** Two thirds of the map triangles sent face away or lie outside the view, but skipping
+the chunks whose triangles all face away would save under 1 % of them (simulated over cc53, cb54, ca15, cc45, ma57 and
+ap34, twelve directions each): walls and ground share the chunks. Sorting the triangles by facing first makes the chunks
+wider and sends a tenth to a half more. Chunks of 16 triangles in place of 32 send 7 % fewer in 45 % more draws.
+
+**The bottom screen.** On the play page the heartbeat moves 30 times a second. Only its corner was redrawn, by a scissor,
+but the backdrop and the grain went out for the whole screen, and what a scissor cuts off still costs the GPU: 1.41 ms a
+frame at `cc53` on a New 3DS XL, 0.38 since both are cut to the corner (`touchui.c` `s_corner`; the same pixels). The grain's
+own flicker, which redraws the page 12 times a second, waits while the top screen's frame takes over 13 ms.
+
 **Freed memory.** The GPU draws a frame while the CPU is in the next one's update, so memory freed there may still be read.
 Giving it straight to a new texture turns a model's indices into picture data, and a GPU that gets those can hang. A walk
 froze a New 3DS as the lift scene `hp_ele` ended: `scene_end` freed its models while the room's full textures were
@@ -131,7 +141,9 @@ memory until `frame_begin` has waited for the GPU. New code needs no `gpu_sync()
 A vertex program that leaves a component of an output register unwritten (`mov outview.xyz, r1`) draws in Azahar and
 hangs a console's GPU; `tools/check_shaders.py` finds it.
 
-`gpuopt` 16 saves 2 to 7 % of the GPU's time in small rooms and nothing measurable in the fog. A warp by the
+`gpuopt` 16 saves 2 to 7 % of the GPU's time in small rooms and nothing measurable in the fog. The same for the shadow
+volumes (no colour read or written) and the grain (no depth) gained nothing on a console: 1.52 ms and 1.0 ms at `cc53`,
+3.2 and 3.0 ms in the fight of ru25, so they stay as they were (2026-12-24). A warp by the
 debug menu, without a door's read ahead, loads in 2.2 to 2.7 s from the console's card.
 
 ## Results

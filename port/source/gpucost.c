@@ -13,6 +13,7 @@ static const char* const NAMES[GC_N] = {
 static struct {
 	bool on;
 	double px[GC_N];
+	double top[GC_N], before[GC_N];   // the worst frame of the 60, in screens, and the sum before this one
 	u32 verts[GC_N], count[GC_N];
 	u32 frames, eye_frames;
 	u32 tick;                    // frames counted, for the map's sampling
@@ -133,6 +134,11 @@ void gpucost_frame(int eyes, const char* where)
 	G.frames++;
 	G.tick++;
 	G.eye_frames += eyes;
+	for (int i = 0; i < GC_N; i++) {
+		const double now = G.px[i] / SCREEN_PX / eyes;
+		G.top[i] = fmax(G.top[i], now - G.before[i]);
+		G.before[i] = now;
+	}
 	if (G.frames < 60)
 		return;
 	char line[400];
@@ -143,7 +149,7 @@ void gpucost_frame(int eyes, const char* where)
 		float kv = (float)G.verts[i] / G.eye_frames / 1000.0f;
 		total += s;
 		if ((s > 0.005 || kv > 0.05f) && len < (int)sizeof line - 40)
-			len += snprintf(line + len, sizeof line - len, "  %s %.2f (%.1f)", NAMES[i], s, kv);
+			len += snprintf(line + len, sizeof line - len, "  %s %.2f/%.1f (%.1f)", NAMES[i], s, G.top[i], kv);
 		if (G.tris[i] > 0.0 && i == GC_MAP && len < (int)sizeof line - 20)
 			len += snprintf(line + len, sizeof line - len, " shown %.0f%% idle batches %.0f%%", 100.0 * G.shown[i] / G.tris[i],
 			                100.0 * G.idle / G.tris[i]);
@@ -154,7 +160,7 @@ void gpucost_frame(int eyes, const char* where)
 		snprintf(line + len, sizeof line - len, "  total %.2f", total);
 	perf_event(where, "gpucost %s", line);
 	for (int i = 0; i < GC_N; i++)
-		G.px[i] = 0.0, G.verts[i] = 0, G.count[i] = 0, G.tris[i] = G.shown[i] = 0.0;
+		G.px[i] = 0.0, G.verts[i] = 0, G.count[i] = 0, G.tris[i] = G.shown[i] = G.top[i] = G.before[i] = 0.0;
 	G.frames = G.eye_frames = 0;
 	G.idle = 0.0;
 }

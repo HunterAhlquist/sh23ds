@@ -1,4 +1,5 @@
 #include "touchui.h"
+#include "framegpu.h"
 #include "audio.h"
 #include "bgm.h"
 #include "combat.h"
@@ -186,6 +187,8 @@ void touchui_init(void)
 	font_pc_color(4, &s_yellow, &dummy);
 	s_dirty = true;
 }
+
+C3D_RenderTarget* touchui_target(void) { return s_target; }
 
 // ---------------------------------------------------------------- what is shown
 
@@ -665,11 +668,27 @@ static void footer(char label_[][16], const u32* key, int n, u32 dim)
 	}
 }
 
+// The play page's top right corner, which holds the condition and nothing else: when only the
+// heartbeat has moved, touchui_frame draws this corner alone and leaves the rest of the screen as
+// it is, instead of building and filling the whole page 30 times a second.
+// Its backdrop and grain are cut to it too: what a scissor cuts off still costs the GPU its pixels (1.4 ms
+// a frame on a console for the whole screen's, next to 16.7 for everything).
+#define COND_X0 216
+#define COND_Y1 76
+
+static bool s_corner;                // this frame draws that corner alone
+
 // The background: black, a dark edge all round.
 static void backdrop(void)
 {
-	rect(0, 0, 320, 240, BG, BG);
 	const u32 edge = 0x000000a0;
+	if (s_corner) {
+		rect(COND_X0, 0, 320, COND_Y1, BG, BG);
+		rect(COND_X0, 0, 320, 26, edge, CLEAR(edge));
+		quad4(290, 0, 320, COND_Y1, CLEAR(edge), edge, CLEAR(edge), edge);
+		return;
+	}
+	rect(0, 0, 320, 240, BG, BG);
 	rect(0, 0, 320, 26, edge, CLEAR(edge));
 	rect(0, 214, 320, 240, CLEAR(edge), edge);
 	quad4(0, 0, 30, 240, edge, CLEAR(edge), edge, CLEAR(edge));
@@ -1286,12 +1305,6 @@ static float ekg(float bx0, float by0, float bx1, float by1, int cond)
 	return bright;
 }
 
-// The play page's top right corner, which holds the condition and nothing else: when only the
-// heartbeat has moved, touchui_frame draws this corner alone and leaves the rest of the screen as
-// it is, instead of building and filling the whole page 30 times a second.
-#define COND_X0 216
-#define COND_Y1 76
-
 // The condition: its label, the heartbeat and its word, which brightens with the beat.
 static void draw_condition(void)
 {
@@ -1664,8 +1677,10 @@ void touchui_frame(void)
 		s_dirty = true;
 	}
 	if (s_grain_ok && profile_new()) {
-		int g = (int)(now / (SYSCLOCK_ARM11 / 12) & 3);   // the grain flickers about 12 times a second
-		if (g != s_grain_frame) {
+		// the grain flickers about 12 times a second, the whole page drawn for it: not while the top screen
+		// has the GPU near its limit (perf_pace), where that page can cost a frame
+		int g = (int)(now / (SYSCLOCK_ARM11 / 12) & 3);
+		if (g != s_grain_frame && frame_span_ms() < 13.0f) {
 			s_grain_frame = g;
 			s_dirty = true;
 		}
@@ -1685,7 +1700,7 @@ void touchui_frame(void)
 	}
 	if ((!s_dirty && !beat) || s_debug)
 		return;
-	bool corner = !s_dirty;                  // only the heartbeat moved: its corner alone (COND_X0)
+	const bool corner = s_corner = !s_dirty;   // only the heartbeat moved: its corner alone (COND_X0)
 	s_dirty = false;
 	s_ekg_drawn = false;
 	s_nsolid = s_ntext = s_nimage = s_nimages = 0;
@@ -1719,7 +1734,10 @@ void touchui_frame(void)
 	if (s_grain_ok) {
 		static const MapVert gv[6] = { { 0, 0, 0, 0 }, { 320, 0, 5, 0 }, { 320, 240, 5, 3.75f },
 		                               { 0, 0, 0, 0 }, { 320, 240, 5, 3.75f }, { 0, 240, 0, 3.75f } };
-		image(&s_grain[s_grain_frame], gv, 6, 0xffffffff);
+		static const float U = COND_X0 / 64.0f, V = COND_Y1 / 64.0f;
+		static const MapVert cv[6] = { { COND_X0, 0, U, 0 }, { 320, 0, 5, 0 }, { 320, COND_Y1, 5, V },
+		                               { COND_X0, 0, U, 0 }, { 320, COND_Y1, 5, V }, { COND_X0, COND_Y1, U, V } };
+		image(&s_grain[s_grain_frame], corner ? cv : gv, 6, 0xffffffff);
 	}
 
 	// the GPU reads the vertices from memory: write them out of the CPU's data cache first

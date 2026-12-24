@@ -1,5 +1,6 @@
 #pragma once
 #include <3ds.h>
+#include <citro3d.h>
 
 // The touch screen as a game screen (port/UI.md): drawn with citro3d in the PC font (font.c) in
 // the PC front end's look instead of the libctru text console. The console still exists, writing
@@ -18,6 +19,7 @@ void touchui_console_init(void);   // first of all: printf goes to the debug pag
 void touchui_init(void);                     // after C3D_Init and consoleInit
 void touchui_input(u32* down, u32* held);    // after the keys are read, before the game uses them
 void touchui_frame(void);                    // inside a C3D frame, before C3D_FrameEnd
+C3D_RenderTarget* touchui_target(void);      // what it drew last, for a picture (main.c dump_frame); NULL none
 
 // A menu (rows the D-pad walks, *sel the row): a tap on a row selects it, a second tap presses A,
 // and on the chosen row's left or right end of a "< value >" row presses left or right. buttons

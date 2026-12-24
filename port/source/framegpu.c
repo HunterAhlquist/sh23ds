@@ -72,8 +72,33 @@ Result __wrap_GX_ProcessCommandList(u32* list, u32 size, u8 flags)
 	return __real_GX_ProcessCommandList(list, size, flags);
 }
 
+// How long a frame may take: of those at 60 fps, by its span in half milliseconds from FIT_FROM on, how many
+// there were and how many missed the refresh, the CPU having come in time.
+#define FIT_FROM 13.0f
+static u16 s_fit[12][2];
+
+static void fit_count(float cpu, float interval)
+{
+	int i = (int)floorf((s_span_ms - FIT_FROM) * 2.0f);
+	if (i < 0 || i >= 12 || cpu > 15.5f || C3D_FrameRate(0.0f) < 59.0f)
+		return;
+	s_fit[i][0]++;
+	s_fit[i][1] += interval > 25.0f;
+}
+
+void frame_fit_text(char* out, size_t size)
+{
+	size_t n = 0;
+	*out = 0;
+	for (int i = 0; i < 12 && n < size; i++)
+		if (s_fit[i][0])
+			n += snprintf(out + n, size - n, "  %.1f:%u/%u", FIT_FROM + i * 0.5f, s_fit[i][0], s_fit[i][1]);
+	memset(s_fit, 0, sizeof s_fit);
+}
+
 void frame_begin(void)
 {
+	const u64 came = svcGetSystemTick();
 	C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
 	gpufree_reap();                  // the GPU has done the last frame
 	s_in_frame = true;
@@ -84,7 +109,10 @@ void frame_begin(void)
 	s_busy = false;
 	s_kicked = false;
 	s_first = 0;
-	s_begin = svcGetSystemTick();
+	const u64 now = svcGetSystemTick();
+	if (s_begin)
+		fit_count((float)(came - s_begin) * k, (float)(now - s_begin) * k);
+	s_begin = now;
 }
 
 // False: nothing had been drawn since the last one

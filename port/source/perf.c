@@ -188,6 +188,10 @@ void perf_frame_end(const char* where)
 					log_add("  %s %.2f/%.2f", P.psum[i].name, P.psum[i].sum / n, P.psum[i].max);
 			log_add("\n");
 		}
+		char fit[200];
+		frame_fit_text(fit, sizeof fit);
+		if (*fit)
+			log_add("%-10s fit%s\n", where, fit);
 		log_flush();
 	}
 	P.npsum = 0;
