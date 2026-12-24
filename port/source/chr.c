@@ -613,7 +613,7 @@ void chr_draw(Character* c, int uBones)
 	for (u32 n = 0; n < 2 * c->n_draws; n++) {
 		u32 i = n < c->n_draws ? n : n - c->n_draws;
 		ChrDraw* d = &c->draws[i];
-		bool transparent = (d->flags & 2) || c->cutout;
+		bool transparent = (d->flags & 2) != 0;
 		if (!transparent != (n < c->n_draws))
 			continue;
 		u32 pose = d->flags >> 8 & 0xff;

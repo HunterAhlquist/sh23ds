@@ -66,9 +66,15 @@ The PC's own front end, as on the website: no boxes.
 - Right column: Condition (the heartbeat and its word), the weapon in hand with its rounds (tap:
   next weapon), then the three healing items with their counts (tap: use one, as the item screen's
   Use does; dim when there are none).
-- Footer: Items, Light (dim without the flashlight), Pause, each with its bound button. The map has
-  no prompt: tapping the map is the way to it. The zoom ring is drawn with the map's pictures so the
-  map never covers it. The map's red marks are cut to its box, as its picture is.
+- Footer: Check (Attack while the weapon is up; Stomp with a downed enemy in reach, on the Aim button
+  until Aim is held, then on Action), Items, Light (dim without the flashlight), Pause, each with its
+  bound button. The map has no prompt: tapping the map is the way to it. The zoom ring is drawn with
+  the map's pictures so the map never covers it. The map's red marks are cut to its box, as its
+  picture is.
+- One red line over the map says what the player should fix, the most pressing first: a room that
+  won't load, game data from an older packer ("Old game data: pack it again", from the pack's
+  `pack.txt` format, `nodata_pack_problem`), a weapon's motions that can't be read, then music that
+  can't play.
 - A new game starts with the map alone (3DS-only, for a first, blind play-through). Each part shows
   the first time James needs it and stays from then on, whatever he has later (`TOUI_SEEN_*` in
   `touchui.h`, kept in the save file):
@@ -92,8 +98,13 @@ The PC's own front end, as on the website: no boxes.
   pause until the next sweep. Faint scan lines behind it light up with the same fade, the line has a
   glow, and the box's inner edge a vignette, all in the condition's colour; the box and its word
   brighten as the point passes the tall stroke. From full health to none, the sweep goes from 1.0 s
-  to 0.5 s and the pause from 0.58 s to 0.08 s. While it shows, the touch screen is drawn 30 times a
-  second (15 on the original 3DS) instead of only on a change.
+  to 0.5 s and the pause from 0.58 s to 0.08 s. While it shows, its corner of the screen (x from 216,
+  y to 76, `touchui.c` `COND_X0`) is drawn again 30 times a second (15 on the original 3DS), alone
+  and cut to that corner, over the page drawn last; the whole page is drawn only on a change, or
+  when the grain flickers on the New 3DS. The three glow layers share one set of mitres per point. In
+  Azahar (the er05 save point, health 60, `perflog 1`), the touch screen's CPU time per frame went
+  from 0.53 ms to 0.33 ms on the New 3DS (0.11 ms without the heartbeat) and from 0.44 ms to 0.22 ms
+  on the original 3DS.
 
 ## The item screen
 

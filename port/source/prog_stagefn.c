@@ -17,6 +17,7 @@
 #include "sfx.h"
 #include "enemy.h"
 #include "game/view/sh2cam.h"
+#include "room.h"
 #include <math.h>
 
 static int s_room = -1, s_room_stage = -1;
@@ -203,6 +204,7 @@ static void cube_room_collision(void)
 // Run once when a stage loads (the map marks one stage leaves for another, flags the stage expects).
 static void stage_init(int stage)
 {
+	room_clear_offsets();                // the lift's maps load in place again (0x47d7a0)
 	switch (stage) {
 	case 5:                              // 0x59e190: map marks carried over from town west
 		if (p_flag(1534)) p_set(1497);
@@ -517,7 +519,8 @@ static void well_wall_tick(int room)
 // 45600 units, speeding up by 6 units a frame each second to 500 a second plus a random 0..300
 // (600 at full speed) and slowing the same way near the bottom; at the bottom flag 314 opens the
 // way out and the save point, and with the prison map the labyrinth map's flag 29 is set too. The
-// PC moves the room's models; the port keeps the timing and the flags.
+// PC moves the room's maps (0x582f30 through 0x47d710: ps67..ps69, the prison room above, the shaft
+// and the labyrinth room below, by the ride's y), and so does the port (room_set_offset).
 //
 // Its sounds (0x582f30): 0x4653 at the gate (0x8d4408) as it starts to close, with the ride's
 // sound 0x4654 begun unheard; that one's level is the lift's speed over its full speed x 0.8
@@ -710,6 +713,18 @@ void prog_stagefn_reload(void)
 	vcSetCamNoise(0);
 }
 
+// A scene's frame. The PC's per-frame stage function runs whatever plays; several only switch map
+// parts by scene number then (stage 45's 0x575f30 shows part 0x37, the bed and the room around it,
+// while scene 0x56 plays). The port's scene branch used to skip all of it, so those parts stayed
+// hidden. The walls, sounds and room code wait for play, as before.
+void prog_stagefn_scene_tick(int stage, float dt)
+{
+	float pos[3], yaw;
+	p_player(pos, &yaw);
+	if (dt > 0.0f)
+		stageparts_tick(stage, bgm_room_id(ev_glb_crd(), pos[0], pos[2]), dt);
+}
+
 void prog_stagefn_tick(int stage, float dt)
 {
 	float pos[3], yaw;
@@ -785,6 +800,10 @@ void prog_stagefn_tick(int stage, float dt)
 				stagewalls_add(0x8d3938);
 			}
 			lift_tick(dt);
+			// 0x582f30: the maps around the cage go up past it as it rides down (0x47d710), at the
+			// bottom (flag 314) and on entering (0x582bd0) they stay at -45600
+			for (u32 id = 0xb0043; id <= 0xb0045; id++)
+				room_set_offset(id, 0.0f, s_lift_y, 0.0f);
 			// 0x5831aa: the lift's two gate leaves (model 0x530, bones 0 and 1) apart by the opening
 			// (450 open), and while they are not wide open each shaken on every axis by up to
 			// half of 1.8 (0x6e2be0) x the lift's speed over its full speed
