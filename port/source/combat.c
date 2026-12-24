@@ -2000,6 +2000,7 @@ bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, 
 		sfx_stop(11045);
 	}
 	const WeaponDef* w = wdef();
+	const int was = s_mode;
 	switch (s_mode) {
 	case M_FREE:
 		if (down & KEY_L) {
@@ -2365,6 +2366,12 @@ bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, 
 	}
 	if (s_mode == M_DYING || s_mode == M_DEAD)
 		s_die_t += dt;
+	// 0x557100: every return to the ready status 0x1a takes the lock again (0x533ca0), from an attack
+	// (0x1c) or a stomp (0x1d) as well as from the raise: the shot or blow that kills the locked enemy
+	// leaves James on the next one. M_RECOVER is the hold status' clip too.
+	if ((was == M_SHOT || was == M_RELOAD || was == M_SWING || was == M_REBOUND || was == M_SPRAY || was == M_STOMP) &&
+	    (s_mode == M_READY || s_mode == M_RECOVER || s_mode == M_RAISE))
+		lock_on(b);
 	if (s_mode == M_READY)
 		s_combo_req = false;
 	else

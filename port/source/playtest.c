@@ -1563,7 +1563,12 @@ static void step(const PtState* st)
 				// legs have stopped (0x557100), so the stick waits for the ready stance
 				if (!gun && nd > 180.0f && strstr(combat_status(), "ready"))
 					s_wpad[1] = 0.7f;
-				if (++a_gap >= (gun ? 10 : 24) && !s_npress && (!gun || locked || !in_gun)) {
+				// The shotgun and the rifle lock only as the weapon comes up (0x557100; 0x5569b0 locks again
+				// for the handgun alone), so one raised before an enemy is in James' sight stays without a
+				// lock: he has it straight ahead by then and shoots along his facing, as a player does.
+				// Waiting for the lock left b10g's pair unshot for 700 s
+				bool ahead = in_gun && fabsf(diff) < 0.1f && nd < 3000.0f && strstr(combat_status(), "ready");
+				if (++a_gap >= (gun ? 10 : 24) && !s_npress && (!gun || locked || ahead || !in_gun)) {
 					a_gap = 0;
 					press(KEY_R | KEY_A, 2, 0);
 				}
