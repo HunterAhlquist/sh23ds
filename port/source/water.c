@@ -5,6 +5,7 @@
 #include "gpucost.h"
 #include "boat.h"
 #include "events.h"
+#include "roomfx.h"
 #include <tex3ds.h>
 #include <math.h>
 #include <stdio.h>
@@ -599,7 +600,7 @@ static void room_tick(const WaterInput* in)
 bool water_step(const float foot[3])
 {
 	// 0x4c7780: in these rooms a step posts class 2 (0x4eb7c0) in place of the blood's class 1.
-	// Its splash sprites (class 0x12) and rings (class 0x10) are not ported, only the wave.
+	// Its spray, drops and rings are roomfx.c's.
 	switch (S.room) {
 	case 0xab:
 		if (!(foot[1] > -10.0f))         // 0x6af024
@@ -617,6 +618,7 @@ bool water_step(const float foot[3])
 	}
 	memcpy(S.step_at, foot, sizeof S.step_at);
 	S.step_on = S.in != NULL;
+	roomfx_water_step(foot, S.room);
 	return true;
 }
 
@@ -709,6 +711,7 @@ void water_reset(void)
 
 void water_update(const WaterInput* in, float dt)
 {
+	roomfx_flashlight(in->flash, in->flash_pos, in->flash_dir, in->flash_end, in->flash_cone);
 	if (in->room != S.room) {
 		// HH_Effect_Object_AutoPost (0x4ca6d0): the room's classes from 0x8942c8. Room 0xe also
 		// gets classes 22, 23 (the boat mask) and 56, room 3 class 55: not ported.
