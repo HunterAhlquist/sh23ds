@@ -1259,15 +1259,14 @@ void fog_set_clip(float near, float far)
 	s_clip_far = far * 0.98f;
 }
 
-typedef struct { float cx, cy, cw; float a[11]; } ClipV;   // a: x y z u v mx my r g b a
+typedef struct { float cx, cy, cw; float a[7]; } ClipV;   // a: x y z u v mx my
 
 static ClipV clip_v(const C3D_Mtx* pv, const FogVtx* f)
 {
 	ClipV c;
 	C3D_FVec p = Mtx_MultiplyFVec4(pv, FVec4_New(f->x, f->y, f->z, 1.0f));
 	c.cx = p.x, c.cy = p.y, c.cw = p.w;
-	float v[11] = { f->x, f->y, f->z, f->u, f->v, f->mx, f->my, f->c[0], f->c[1], f->c[2], f->c[3] };
-	memcpy(c.a, v, sizeof v);
+	memcpy(c.a, f, sizeof c.a);
 	return c;
 }
 
@@ -1280,58 +1279,63 @@ static float plane(const ClipV* v, int k)
 	     : k == 4 ? v->cw - s_clip_near : s_clip_far - v->cw;
 }
 
-static int clip_poly(ClipV* in, int n, ClipV* out, int k)
+// The planes a corner is outside of, one bit each.
+static u32 clip_code(const ClipV* v)
+{
+	u32 code = 0;
+	for (int k = 0; k < 6; k++)
+		code |= (u32)(plane(v, k) < 0.0f) << k;
+	return code;
+}
+
+static int clip_poly(const ClipV* in, int n, ClipV* out, int k)
 {
 	int m = 0;
+	float d[CLIP_MAX];
+	for (int i = 0; i < n; i++)
+		d[i] = plane(&in[i], k);
 	for (int i = 0; i < n; i++) {
+		int next = i + 1 < n ? i + 1 : 0;
 		const ClipV* a = &in[i];
-		const ClipV* b = &in[(i + 1) % n];
-		float da = plane(a, k), db = plane(b, k);
+		const ClipV* b = &in[next];
+		float da = d[i], db = d[next];
 		if (da >= 0.0f && m < CLIP_MAX)
 			out[m++] = *a;
 		if ((da >= 0.0f) != (db >= 0.0f) && m < CLIP_MAX) {
 			float t = da / (da - db);
-			ClipV c;
-			c.cx = a->cx + (b->cx - a->cx) * t, c.cy = a->cy + (b->cy - a->cy) * t, c.cw = a->cw + (b->cw - a->cw) * t;
-			for (int j = 0; j < 11; j++)
-				c.a[j] = a->a[j] + (b->a[j] - a->a[j]) * t;
-			out[m++] = c;
+			ClipV* c = &out[m++];
+			c->cx = a->cx + (b->cx - a->cx) * t, c->cy = a->cy + (b->cy - a->cy) * t, c->cw = a->cw + (b->cw - a->cw) * t;
+			for (int j = 0; j < 7; j++)
+				c->a[j] = a->a[j] + (b->a[j] - a->a[j]) * t;
 		}
 	}
 	return m;
 }
 
-static FogVtx fog_v(const ClipV* c)
+static void fog_v(FogVtx* f, const ClipV* c, const u8 rgba[4])
 {
-	FogVtx f = { c->a[0], c->a[1], c->a[2], c->a[3], c->a[4], c->a[5], c->a[6] };
-	for (int j = 0; j < 4; j++) {
-		float x = c->a[7 + j] + 0.5f;
-		f.c[j] = (u8)(x < 0.0f ? 0.0f : x > 255.0f ? 255.0f : x);
-	}
-	return f;
+	memcpy(f, c->a, sizeof c->a);
+	memcpy(f->c, rgba, 4);
 }
 
-static bool clip_inside(const ClipV* v)
+// The triangle (a, b, c), its corners already in clip space, clipped to the planes any of them is
+// outside of (planes, clip_code) and appended to out as triangles in the sprite's colour, which all
+// its corners have; returns the new count.
+static int clip_tri(const ClipV* a, const ClipV* b, const ClipV* c, u32 planes, const u8 rgba[4], FogVtx* out, int n, int max)
 {
-	for (int k = 0; k < 6; k++)
-		if (plane(v, k) < 0.0f)
-			return false;
-	return true;
-}
-
-// The triangle (a, b, c), its corners already in clip space, clipped and appended to out as
-// triangles; returns the new count.
-static int clip_tri(const ClipV* a, const ClipV* b, const ClipV* c, FogVtx* out, int n, int max)
-{
-	ClipV p[CLIP_MAX], q[CLIP_MAX];
+	ClipV buf[2][CLIP_MAX];
+	ClipV *p = buf[0], *q = buf[1];
 	p[0] = *a, p[1] = *b, p[2] = *c;
 	int m = 3;
 	for (int k = 0; k < 6 && m >= 3; k++) {
+		if (!(planes >> k & 1))
+			continue;
 		m = clip_poly(p, m, q, k);
-		memcpy(p, q, sizeof(ClipV) * m);
+		ClipV* t = p;
+		p = q, q = t;
 	}
 	for (int i = 1; i + 1 < m && n + 3 <= max; i++)
-		out[n++] = fog_v(&p[0]), out[n++] = fog_v(&p[i]), out[n++] = fog_v(&p[i + 1]);
+		fog_v(&out[n++], &p[0], rgba), fog_v(&out[n++], &p[i], rgba), fog_v(&out[n++], &p[i + 1], rgba);
 	return n;
 }
 
@@ -1850,17 +1854,21 @@ static void emit(u8* buf, const C3D_Mtx* proj, const C3D_Mtx* view, const C3D_Mt
 			const FogVtx* s = &vb[(int)order[i][1] * 5];
 			// the corners first: a sprite wholly on the screen (nearly all) goes out as it is
 			ClipV c[5];
-			bool inside = true;
+			u32 code[5], any = 0, all = 63;
 			for (int k = 0; k < 5; k++) {
 				c[k] = clip_v(&pv, &s[k]);
-				inside = inside && clip_inside(&c[k]);
+				code[k] = clip_code(&c[k]);
+				any |= code[k], all &= code[k];
 			}
+			if (all)                         // beyond one of the planes: nothing of it shows
+				continue;
 			for (int k = 0; k < 12; k += 3) {
-				if (inside) {
+				const int i0 = fan[k], i1 = fan[k + 1], i2 = fan[k + 2];
+				if (!(any && (code[i0] | code[i1] | code[i2]))) {
 					if (nv + 3 <= FOG_VERTS - 6)
-						out[nv++] = s[fan[k]], out[nv++] = s[fan[k + 1]], out[nv++] = s[fan[k + 2]];
-				} else {
-					nv = clip_tri(&c[fan[k]], &c[fan[k + 1]], &c[fan[k + 2]], out, nv, FOG_VERTS - 6);
+						out[nv++] = s[i0], out[nv++] = s[i1], out[nv++] = s[i2];
+				} else if (!(code[i0] & code[i1] & code[i2])) {
+					nv = clip_tri(&c[i0], &c[i1], &c[i2], code[i0] | code[i1] | code[i2], s->c, out, nv, FOG_VERTS - 6);
 				}
 			}
 		}
