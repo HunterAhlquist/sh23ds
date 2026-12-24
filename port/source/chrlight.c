@@ -15,8 +15,8 @@
 //
 // What the port leaves out: per-primitive material colours (90% of the PC's character materials
 // are diffuse 0.7 / ambient 0.3, which the port uses for all), James lighting himself with his own
-// flashlight (0x508060), the reflection light and the shadow lights, event and scene lights
-// (cutscenes have demo.c's own), and the light overrides (0x47adf0).
+// flashlight (0x508060), the reflection light and the shadow lights, and the light overrides
+// (0x47adf0) of anything but a cutscene.
 
 #define NSLOT 12
 #define CL_LIGHTS 7                  // fragment lights 0..6 of the characters' own environment
@@ -44,7 +44,11 @@ static struct {
 	C3D_LightEnv own;
 	C3D_Light light[CL_LIGHTS];
 	Slot s[NSLOT];
+	int fake_end;                    // the slot after the record's fake lights
 	Slot fl;                         // the flashlight as a character spot (dark rooms)
+	Slot sc_point[3], sc_par[2], sc_spot;   // a cutscene's lights, kind K_NONE: not on
+	bool dark;                       // the room is dark (gFlashlightAvailable 2)
+	bool spot_set;                   // somebody but James had the scene's spot this frame
 	bool active, james_light;
 	C3D_Mtx view;
 	float amb[3], bright;
@@ -123,6 +127,7 @@ void chrlight_init(C3D_LightEnv* env)
 void chrlight_load(const char* pack_dir, const char* map, const char* variant)
 {
 	memset(L.s, 0, sizeof L.s);
+	L.fake_end = 2;
 	char path[160];
 	snprintf(path, sizeof path, "%s/chrlight.txt", pack_dir);
 	const char* text = text_cached(path);   // read once: this runs on every tile change
@@ -215,6 +220,7 @@ void chrlight_load(const char* pack_dir, const char* map, const char* variant)
 		float k = (1.0f - c) != 0.0f ? 1.0f / (1.0f - c) : 0.0f;
 		s->s_a = k, s->s_b = -(k * c);
 	}
+	L.fake_end = fake_at;
 	for (int i = 0; i < NSLOT; i++)
 		slot_luts(&L.s[i]);
 }
@@ -229,6 +235,13 @@ void chrlight_begin(const C3D_Mtx* view, const float ambient[3], float level, fl
 	for (int i = 0; i < 3; i++)        // 0x50d950 x material ambient 0.3 (0x501190)
 		L.amb[i] = (2.1f * ambient[i] + 0.3f * lv) * 0.3f * bright;
 	L.flash = *fl;
+	L.dark = fl->on || level < 1.0f;     // only dark rooms change the level (main.c s_flash_level)
+	L.sc_spot.kind = K_NONE;
+	L.spot_set = false;
+	for (int i = 0; i < 3; i++)
+		L.sc_point[i].kind = K_NONE;
+	for (int i = 0; i < 2; i++)
+		L.sc_par[i].kind = K_NONE;
 	if (fl->on) {
 		Slot* s = &L.fl;
 		memcpy(s->pos, fl->pos, sizeof s->pos);
@@ -312,6 +325,68 @@ static bool fake_light(const Slot* s, const float* c, float* dir, float* col)
 	return true;
 }
 
+// A scene moves its lights from frame to frame: the tables follow its falloff in steps of 1 unit.
+static void scene_falloff(Slot* s, float start, float end)
+{
+	if (s->luts && fabsf(start - s->start) <= 1.0f && fabsf(end - s->end) <= 1.0f)
+		return;
+	falloff(s, start, end);
+	slot_luts(s);
+}
+
+void chrlight_scene_point(int i, const float pos[3], const float col[3], float start, float end)
+{
+	if (!L.active || i < 0 || i >= 3)    // 0x508a90 reads three
+		return;
+	Slot* s = &L.sc_point[i];
+	s->kind = K_POINT;
+	memcpy(s->pos, pos, sizeof s->pos);
+	memcpy(s->col, col, sizeof s->col);
+	scene_falloff(s, start, end);
+}
+
+void chrlight_scene_parallel(int i, const float dir[3], const float col[3])
+{
+	if (!L.active || i < 1 || i > 2)
+		return;
+	Slot* s = &L.sc_par[i - 1];
+	s->kind = K_PARALLEL;
+	memcpy(s->dir, dir, sizeof s->dir);
+	memcpy(s->col, col, sizeof s->col);
+}
+
+void chrlight_scene_spot(const float pos[3], const float dir[3], const float col[3], float start, float end, float cone)
+{
+	if (!L.active)
+		return;
+	Slot* s = &L.sc_spot;
+	s->kind = K_SPOT;
+	memcpy(s->pos, pos, sizeof s->pos);
+	memcpy(s->dir, dir, sizeof s->dir);
+	memcpy(s->col, col, sizeof s->col);
+	float b = cosf(cone) * -0.8f;        // 0x50d310, as the record's spots
+	if (fabsf(b - s->s_b) > 0.002f)
+		s->luts = false;
+	s->s_a = 1.0f, s->s_b = b;
+	scene_falloff(s, start, end);
+}
+
+// The PC's light list for this frame: the record's slots, 0x47adf0's overrides of slots 2 and 3 where
+// no fake light took them, and the scene's points from the slot after the fakes (0x508a90).
+static int light_list(Slot* list[NSLOT])
+{
+	for (int i = 0; i < NSLOT; i++)
+		list[i] = &L.s[i];
+	for (int i = 0; i < 2; i++)
+		if (L.sc_par[i].kind != K_NONE && 2 + i >= L.fake_end)
+			list[2 + i] = &L.sc_par[i];
+	int at = L.fake_end, n = 0;
+	for (int i = 0; i < 3; i++)
+		if (L.sc_point[i].kind != K_NONE && at < NSLOT)
+			list[at++] = &L.sc_point[i], n++;
+	return n;
+}
+
 typedef struct { Slot* s; float influence; } Pick;
 
 static int by_influence(const void* a, const void* b)
@@ -327,11 +402,13 @@ void chrlight_at(const float pos[3], bool james)
 	if (!L.active)
 		return;
 	C3D_LightEnvBind(L.env);             // (a scene's own lights may have been bound meanwhile)
+	Slot* list[NSLOT];
+	light_list(list);
 	// parallels (UpdateParallels, at most three here): record lights 1..3 and the fakes
 	float pdir[CL_PAR][3], pcol[CL_PAR][3];
 	int g = 0;
 	for (int i = 1; i < NSLOT && g < CL_PAR; i++) {
-		Slot* s = &L.s[i];
+		Slot* s = list[i];
 		if (s->kind != K_PARALLEL)
 			continue;
 		if (s->fake) {
@@ -347,7 +424,7 @@ void chrlight_at(const float pos[3], bool james)
 	Pick pick[NSLOT];
 	int n = 0;
 	for (int i = 0; i < NSLOT; i++) {
-		Slot* s = &L.s[i];
+		Slot* s = list[i];
 		if (s->kind != K_POINT && s->kind != K_SPOT)
 			continue;
 		float d[3] = { pos[0] - s->pos[0], pos[1] - s->pos[1], pos[2] - s->pos[2] };
@@ -358,7 +435,12 @@ void chrlight_at(const float pos[3], bool james)
 		n++;
 	}
 	qsort(pick, n, sizeof pick[0], by_influence);
-	bool fl = L.flash.on && (!james || L.flash.room);   // a room's spot lights James (0x508060)
+	// the scene's spot: for everybody in a dark room (0x508060, 0x508690, 0x5083f0); in a lit one James
+	// has no part in setting it (0x508060 returns early) but keeps what the one drawn before him set
+	bool scene = L.sc_spot.kind != K_NONE && !L.flash.room && (L.dark || !james || L.spot_set);
+	L.spot_set |= scene && !james;
+	Slot* spot = scene ? &L.sc_spot : &L.fl;
+	bool fl = scene || (L.flash.on && (!james || L.flash.room));
 	int room = CL_EXTRA - (fl ? 1 : 0);
 	if (room > profile_chr_point_lights())   // fewer on the low quality level (profile.c)
 		room = profile_chr_point_lights();
@@ -374,6 +456,8 @@ void chrlight_at(const float pos[3], bool james)
 		top = max3(pcol[i]) > top ? max3(pcol[i]) : top;
 	for (int i = 0; i < e; i++)
 		top = max3(ex[i]->col) > top ? max3(ex[i]->col) : top;
+	if (scene && max3(spot->col) > top)
+		top = max3(spot->col);
 	chr_light_range(top * L.bright * 0.7f > 2.0f ? 4 : 2);
 	chr_light_ambient(L.env, L.amb[0], L.amb[1], L.amb[2]);
 	for (int i = 0; i < g; i++)
@@ -381,7 +465,7 @@ void chrlight_at(const float pos[3], bool james)
 	for (int i = 0; i < e; i++)          // packed after the parallels: lights g, g + 1, ...
 		set_extra(&L.light[g + i], ex[i], 1.0f);
 	if (fl)
-		set_extra(&L.light[g + e++], &L.fl, 1.0f);
+		set_extra(&L.light[g + e++], spot, 1.0f);
 	for (int i = g + e; i < CL_LIGHTS; i++)
 		C3D_LightEnable(&L.light[i], false);
 	L.used = g + e;

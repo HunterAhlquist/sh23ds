@@ -21,7 +21,6 @@
 
 #define DEMO_MAX_CHARS 8
 #define DEMO_MAX_LIGHTS 16           // piano_lau has 15 point lights and a spot
-#define GPU_LIGHTS 6                 // scene lights given to the PICA per frame (8 at most)
 #define DEMO_FPS 30.0f
 #define FADE_SECONDS 0.35f
 #define SCREEN_SY 448.0f             // PS2 frame height, the unit of scr_z (gamecam.c)
@@ -251,7 +250,7 @@ static struct {
 	                           // then parallel lights (0x47ae60, 0x47b040, 0x47b6c0 in DdsPlay)
 	float light_base[DEMO_MAX_LIGHTS][2][3];
 	float face_peak;           // largest cluster weight drawn last frame (debug HUD)
-	int lights_used;           // scene lights given to the PICA last frame (debug HUD)
+	int lights_used;           // scene lights on in the last frame (debug HUD)
 	u32 flags;                 // DAT_01f7d3a4: 2 raw values follow (a cut), 4 motions start
 	int loaded;                // integer frame "next" holds (-1 before the first record)
 	int rec_frame;             // frame of the next unread record, 0xffff at the end
@@ -1405,140 +1404,66 @@ static void morph_char(DemoChar* dc, float motion_frame)
 
 // ---------------------------------------------------------------- scene lights
 
-// The PC lights cutscene characters with the lights DdsPlay sets: point lights for characters
-// (0x47ae60, read by the character light list 0x508a90 through 0x47af00), one spot (0x47b040) and
-// overrides of parallel lights 1 and 2 (0x47b6c0). The port keeps James' room light as the ambient
-// and adds those as PICA fragment lights (diffuse, N.L) in a light environment of its own.
-static C3D_LightEnv s_lenv;
-static C3D_Light s_light[GPU_LIGHTS];
-static C3D_LightLutDA s_da[GPU_LIGHTS];
-static float s_da_key[GPU_LIGHTS][2];
-static C3D_LightLut s_spot;
-static float s_spot_key = -1.0f;
-static bool s_lenv_ready;
-static C3D_LightEnv* s_game_env;
-static float s_amb[3] = { 1.0f, 1.0f, 1.0f }, s_bright = 1.0f;
+// The PC adds the lights DdsPlay (0x4a0f30) sets to the room's own for every character: point lights
+// (0x47ae60), overrides of the record's parallel lights 1 and 2 (0x47b6c0) and a spot in the
+// flashlight's place (0x47b040). 0x508a90 puts them in the characters' light list with the colours as
+// the script gives them, and the list lights a scene's characters as it does any other: chrlight.c.
+// A light is on by the key before the frame, its values run from that key to the next.
 
+// main.c sets up the scene's fallback lighting with this; the characters' list needs none of it.
 void demo_set_lighting(C3D_LightEnv* game_env, const float ambient[3], float bright)
 {
-	s_game_env = game_env;
-	memcpy(s_amb, ambient, sizeof s_amb);
-	s_bright = bright;
+	(void)game_env, (void)ambient, (void)bright;
 }
 
-// 0x50cff0: full up to start, falling linearly to nothing at end.
-static float decay_ramp(float d, float start, float end)
+static void unit3(float* v)
 {
-	if (d <= start)
-		return 1.0f;
-	return d >= end ? 0.0f : (end - d) / (end - start);
+	float n = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+	for (int k = 0; k < 3 && n > 1e-6f; k++)
+		v[k] /= n;
 }
 
-static float spot_shape(float x, float half_angle)
+static void scene_lights(float t)
 {
-	float c_out = cosf(half_angle), c_in = cosf(half_angle * 0.7f);
-	float t = (x - c_out) / (c_in - c_out);
-	t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
-	return t * t * (3.0f - 2.0f * t);
-}
-
-static float lut_one(float x, float unused)
-{
-	(void)x, (void)unused;
-	return 1.0f;
-}
-
-static void lights_init(void)
-{
-	static const C3D_Material mat = {
-		{ 1.0f, 1.0f, 1.0f },   // ambient
-		{ 1.0f, 1.0f, 1.0f },   // diffuse
-		{ 0.0f, 0.0f, 0.0f },   // specular0
-		{ 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f },
-	};
-	static C3D_LightLut d0;
-	C3D_LightEnvInit(&s_lenv);
-	C3D_LightEnvMaterial(&s_lenv, &mat);
-	LightLut_FromFunc(&d0, lut_one, 0.0f, false);
-	C3D_LightEnvLut(&s_lenv, GPU_LUT_D0, GPU_LUTINPUT_NH, false, &d0);
-	for (int i = 0; i < GPU_LIGHTS; i++) {
-		C3D_LightInit(&s_light[i], &s_lenv);
-		C3D_LightEnable(&s_light[i], false);
-		s_da_key[i][0] = s_da_key[i][1] = -1.0f;
-	}
-	s_lenv_ready = true;
-}
-
-static void light_lerp(SceneLight* o, const SceneLight* a, const SceneLight* b, float t)
-{
-	for (int k = 0; k < 3; k++) {
-		o->pos[k] = lerp(a->pos[k], b->pos[k], t);
-		o->at[k] = lerp(a->at[k], b->at[k], t);
-		o->col[k] = lerp(a->col[k], b->col[k], t);
-	}
-	for (int k = 0; k < 2; k++) {
-		o->decay[k] = lerp(a->decay[k], b->decay[k], t);
-		o->cone[k] = lerp(a->cone[k], b->cone[k], t);
-	}
-	o->on = b->on;
-}
-
-// Sets up the scene's lights for this frame; false when it has none (James' lighting is used).
-static bool lights_frame(const C3D_Mtx* view, float t)
-{
-	int used = 0;
-	if (!S.n_lights)
-		return false;
-	if (!s_lenv_ready)
-		lights_init();
-	for (int i = 0; i < S.n_lights && i < DEMO_MAX_LIGHTS && used < GPU_LIGHTS; i++) {
-		SceneLight l;
-		light_lerp(&l, &S.last.light[i], &S.next.light[i], t);
-		if (!l.on)
+	S.lights_used = 0;
+	for (int i = 0; i < S.n_lights && i < DEMO_MAX_LIGHTS; i++) {
+		const SceneLight *a = &S.last.light[i], *b = &S.next.light[i];
+		if (!a->on)
 			continue;
-		C3D_Light* g = &s_light[used];
-		float k = 0.5f * s_bright;               // the scripts' colours go up to 2
-		chr_light_color(g, l.col[0] * k, l.col[1] * k, l.col[2] * k, 1.0f);
-		C3D_LightEnable(g, true);
-		if (i >= S.n_point + S.n_spot) {          // parallel: the direction is -position
-			float n = sqrtf(l.pos[0] * l.pos[0] + l.pos[1] * l.pos[1] + l.pos[2] * l.pos[2]);
-			if (n < 1e-4f)
-				n = 1.0f;
-			C3D_FVec d = Mtx_MultiplyFVec4(view, FVec4_New(l.pos[0] / n, l.pos[1] / n, l.pos[2] / n, 0.0f));
-			C3D_LightPosition(g, &d);
-			C3D_LightSpotEnable(g, false);
-			C3D_LightDistAttnEnable(g, false);
-		} else {
-			C3D_FVec wp = FVec4_New(l.pos[0] + S.h->add_x, l.pos[1], l.pos[2] + S.h->add_z, 1.0f);
-			C3D_FVec vp = Mtx_MultiplyFVec4(view, wp);
-			C3D_LightPosition(g, &vp);
-			float st = l.decay[0], en = l.decay[1] > st + 1.0f ? l.decay[1] : st + 1.0f;
-			if (fabsf(st - s_da_key[used][0]) > 1.0f || fabsf(en - s_da_key[used][1]) > 1.0f) {
-				LightLutDA_Create(&s_da[used], decay_ramp, 0.0f, en, st, en);
-				s_da_key[used][0] = st, s_da_key[used][1] = en;
-			}
-			C3D_LightDistAttn(g, &s_da[used]);
-			C3D_LightDistAttnEnable(g, true);
-			bool spot = i >= S.n_point;
-			C3D_LightSpotEnable(g, spot);
-			if (spot) {
-				float dx = l.at[0] - l.pos[0], dy = l.at[1] - l.pos[1], dz = l.at[2] - l.pos[2];
-				C3D_FVec vd = Mtx_MultiplyFVec4(view, FVec4_New(dx, dy, dz, 0.0f));
-				C3D_LightSpotDir(g, vd.x, vd.y, vd.z);
-				float cone = l.cone[0] > 0.05f ? l.cone[0] : 0.5f;
-				if (fabsf(cone - s_spot_key) > 0.01f) {      // one spot per scene in every script
-					LightLut_FromFunc(&s_spot, spot_shape, cone, true);
-					s_spot_key = cone;
-				}
-				C3D_LightSpotLut(g, &s_spot);
-			}
+		float pos[3], col[3], dir[3], decay[2];
+		for (int k = 0; k < 3; k++) {
+			pos[k] = lerp(a->pos[k], b->pos[k], t);
+			col[k] = lerp(a->col[k], b->col[k], t);
+			dir[k] = lerp(a->at[k], b->at[k], t) - pos[k];
 		}
-		used++;
+		for (int k = 0; k < 2; k++)
+			decay[k] = lerp(a->decay[k], b->decay[k], t);
+		if (i < S.n_point) {
+			chrlight_scene_point(i, pos, col, decay[0], decay[1]);
+		} else if (i < S.n_point + S.n_spot) {
+			unit3(dir);
+			chrlight_scene_spot(pos, dir, col, decay[0], decay[1], lerp(a->cone[0], b->cone[0], t));
+		} else {                              // a parallel light's position is where it comes from
+			for (int k = 0; k < 3; k++)
+				dir[k] = -pos[k];
+			unit3(dir);
+			chrlight_scene_parallel(i - S.n_point - S.n_spot + 1, dir, col);
+		}
+		S.lights_used++;
 	}
-	for (int i = used; i < GPU_LIGHTS; i++)
-		C3D_LightEnable(&s_light[i], false);
-	S.lights_used = used;
-	return true;
+}
+
+// Where the PC judges a character's lights (0x50d900): its first bone's place. A scene stands every
+// character on one spot and lets the motions carry them, so that spot says nothing.
+static void root_place(const Character* c, const float at[3], float out[3])
+{
+	const Mtx34 *ib = &c->inv_bind[0], *sk = &c->skin[0];
+	float b[3], m[3];
+	for (int i = 0; i < 3; i++)
+		b[i] = -(ib->m[0][i] * ib->m[0][3] + ib->m[1][i] * ib->m[1][3] + ib->m[2][i] * ib->m[2][3]);
+	for (int i = 0; i < 3; i++)
+		m[i] = sk->m[i][0] * b[0] + sk->m[i][1] * b[1] + sk->m[i][2] * b[2] + sk->m[i][3];
+	out[0] = at[0] - m[0], out[1] = at[1] + m[1], out[2] = at[2] - m[2];   // turned by pi, as drawn
 }
 
 void demo_draw(const C3D_Mtx* view, int uModelView, int uBones)
@@ -1546,9 +1471,7 @@ void demo_draw(const C3D_Mtx* view, int uModelView, int uBones)
 	if (!S.active)
 		return;
 	float t = blend();
-	bool own = s_game_env && lights_frame(view, t);
-	if (own)
-		C3D_LightEnvBind(&s_lenv);
+	scene_lights(t);
 	for (int i = 0; i < S.n_chars; i++) {
 		DemoChar* dc = &S.chars[i];
 		if (!dc->model || !S.next.visible[i])
@@ -1568,13 +1491,11 @@ void demo_draw(const C3D_Mtx* view, int uModelView, int uBones)
 		if (!stereo_eye())               // the second eye of a 3D frame keeps the face (stereo.h)
 			morph_char(dc, mf);
 		float k = char_light(dc);
-		if (own) {
-			chr_light_ambient(&s_lenv, s_amb[0] * k, s_amb[1] * k, s_amb[2] * k);
-		} else {
-			chrlight_at(p, dc->rec->kind >= 0x100 && dc->rec->kind <= 0x103);
-			if (s_light_hook && k != 1.0f)
-				s_light_hook(k);
-		}
+		float root[3];
+		root_place(dc->model, p, root);
+		chrlight_at(root, dc->rec->kind >= 0x100 && dc->rec->kind <= 0x103);
+		if (s_light_hook && k != 1.0f)
+			s_light_hook(k);
 		// James' parts: hhl and hhh James (0x102, 0x103) by 0x540d80, lll and hll James by the
 		// player's 0x52f6a0 in its event state. The port's scenes never show his weapon, and an
 		// unshown weapon leaves both hands open (right 3, left 14; hhh has no hands to swap, hhl no
@@ -1587,11 +1508,9 @@ void demo_draw(const C3D_Mtx* view, int uModelView, int uBones)
 		if (kind == 0x208)
 			chr_set_parts(dc->model, 0, 0, strcmp(S.key, "sankaku") ? 3 : 0);
 		chr_draw(dc->model, uBones);
-		if (!own && s_light_hook && k != 1.0f)
+		if (s_light_hook && k != 1.0f)
 			s_light_hook(1.0f);
 	}
-	if (own)
-		C3D_LightEnvBind(s_game_env);
 }
 
 bool demo_has_kind(int kind)

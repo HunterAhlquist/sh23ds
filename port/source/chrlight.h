@@ -31,6 +31,13 @@ void chrlight_at(const float pos[3], bool james);
 // Port only (no PC counterpart): after chrlight_at, one more point light for that character, with
 // the PC's falloff from start to end. Colours are in the range chrlight_at chose for it.
 void chrlight_add_point(const float pos[3], const float col[3], float start, float end);
+// A cutscene's lights (demo.c), after chrlight_begin and until chrlight_end; every character drawn in
+// between gets them with the room's, as 0x508a90 puts them in the list DdsPlay (0x4a0f30) filled:
+// point light i of three (0x47ae60), an override of the record's parallel light 1 or 2 (0x47b6c0) and
+// one spot (0x47b040), which takes the flashlight's place.
+void chrlight_scene_point(int i, const float pos[3], const float col[3], float start, float end);
+void chrlight_scene_parallel(int i, const float dir[3], const float col[3]);
+void chrlight_scene_spot(const float pos[3], const float dir[3], const float col[3], float start, float end, float cone);
 // After the characters: their lights off, the game's environment bound again.
 void chrlight_end(void);
 // Scales the ambient of the next characters (demo.c's EnemyRevealLighting factor), 1 = normal.
