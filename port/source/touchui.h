@@ -14,6 +14,7 @@ typedef struct { const char* label; u32 key; } TouiButton;
 
 enum { TOUI_TITLE, TOUI_LEVELS, TOUI_PAUSE, TOUI_ITEMS, TOUI_MEMOS, TOUI_SAVE, TOUI_OPTIONS, TOUI_CHOICE, TOUI_MENUS };
 
+void touchui_console_init(void);   // first of all: printf goes to the debug page, not the screen
 void touchui_init(void);                     // after C3D_Init and consoleInit
 void touchui_input(u32* down, u32* held);    // after the keys are read, before the game uses them
 void touchui_frame(void);                    // inside a C3D frame, before C3D_FrameEnd

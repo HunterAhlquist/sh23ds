@@ -5780,7 +5780,7 @@ int main(void)
 		gfxExit();
 		return 0;
 	}
-	consoleInit(GFX_BOTTOM, NULL);
+	touchui_console_init();
 	C3D_Init(C3D_DEFAULT_CMDBUF_SIZE * 4);
 	profile_apply_frame_rate();          // 30 fps on the low quality level (profile.c)
 	audio_init();

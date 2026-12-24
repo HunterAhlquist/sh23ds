@@ -641,7 +641,6 @@ and 23) in `water.c`.
   `itemview.c` now marks its environment to be written on every draw; Azahar never showed the black,
   so this still needs a console check.
 - No PC stop animations; stopping is a speed ramp-down.
-- The text console shows for a moment at boot before the touch screen starts.
 - The EE packs are tested only on a synthetic copy built in the packs' layout, never on the real packs.
 - The cube room's arms sit 75 units lower than the PC's added floors.
 

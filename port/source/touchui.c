@@ -156,14 +156,18 @@ static void grain_init(void)
 	}
 }
 
-void touchui_init(void)
+// The console keeps working for the debug page, into a buffer of its own (the bottom screen's
+// framebuffer layout, 240 x 320 RGB565): from the start, so its text never shows on the screen.
+void touchui_console_init(void)
 {
-	// The console keeps working for the debug page, into a buffer of its own (the bottom screen's
-	// framebuffer layout, 240 x 320 RGB565).
 	consoleInit(GFX_BOTTOM, &s_console);
 	s_offscreen = calloc(240 * 320, 2);
 	if (s_offscreen)
 		s_console.frameBuffer = s_offscreen;
+}
+
+void touchui_init(void)
+{
 	s_target = C3D_RenderTargetCreate(240, 320, GPU_RB_RGBA8, GPU_RB_DEPTH16);   // depth for the item model
 	C3D_RenderTargetSetOutput(s_target, GFX_BOTTOM, GFX_LEFT,
 	                          GX_TRANSFER_FLIP_VERT(0) | GX_TRANSFER_OUT_TILED(0) | GX_TRANSFER_RAW_COPY(0) |
