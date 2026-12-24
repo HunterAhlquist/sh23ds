@@ -3,6 +3,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "boat.h"
+#include "combat.h"
+#include "demo.h"
 #include "events.h"
 #include "stream.h"
 #include "shadow_shbin.h"
@@ -211,8 +214,11 @@ static float far_room(V3 from)
 
 static V3 pull_from(V3* p, V3 L)
 {
-	if (S.parallel)
-		return add(*p, scl(v3(S.dir[0], S.dir[1], S.dir[2]), fminf(S.len, far_room(*p))));
+	if (S.parallel) {
+		V3 D = v3(S.dir[0], S.dir[1], S.dir[2]), q = add(*p, scl(D, fminf(S.len, far_room(*p))));
+		*p = add(*p, scl(D, S.eps));
+		return q;
+	}
 	V3 d = sub(*p, L);
 	float l = sqrtf(dot(d, d));
 	if (l <= 1.0f)
@@ -404,8 +410,17 @@ static void drop_cast(const Character* c, const Mtx34* model, const float pos[3]
 		S.dcasters++;
 }
 
+// 0x5a6bc0: with the plank, the pipe, the chainsaw or the great knife in his hands (0x1dbe8f4 is
+// the kind of the weapon drawn, 0x805..0x808: 0x800 + its grip) the PC tests the maps' shadows and
+// the monsters' (kinds 0x2xx, and 0x104..0x109) against a cone of cos 0.5 in place of the light's.
+static float cone_cos(float cosc)
+{
+	int grip = combat_grip();
+	return grip >= 5 && grip <= 8 && !demo_active() && !boat_active() ? 0.5f : cosc;
+}
+
 // The volumes of c's .kg1 from the light Lw; cull: the spot's range and cone tests (0x444b20)
-static void cast(const Character* c, const Mtx34* model, V3 Lw, bool cull, bool count)
+static void cast(const Character* c, const Mtx34* model, V3 Lw, bool cull, bool count, float cosc)
 {
 	u64 t0 = svcGetSystemTick();
 	const u8* d = c->kg1;
@@ -437,7 +452,7 @@ static void cast(const Character* c, const Mtx34* model, V3 Lw, bool cull, bool 
 				float ca = dot(cw, D) / dist, sa = sqrtf(fmaxf(0.0f, 1.0f - ca * ca));
 				float sr = r / dist, cr = sqrtf(fmaxf(0.0f, 1.0f - sr * sr));
 				// angle to the axis minus the sphere's half angle, against the cone
-				in = ca * cr + sa * sr >= S.cos_cone;
+				in = ca * cr + sa * sr >= cosc;
 			}
 			for (int j = 0; in && j < ngeo && g + 16 <= size; j++) {
 				const s16* h = (const s16*)(d + g);
@@ -459,7 +474,7 @@ static void cast(const Character* c, const Mtx34* model, V3 Lw, bool cull, bool 
 	S.cast_ticks += svcGetSystemTick() - t0;
 }
 
-static void cast_at(const Character* c, const Mtx34* model, const float pos[3])
+static void cast_at(const Character* c, const Mtx34* model, const float pos[3], float cosc)
 {
 	if (stereo_eye())                // the second eye of a 3D frame draws the first one's (stereo.h)
 		return;
@@ -477,14 +492,14 @@ static void cast_at(const Character* c, const Mtx34* model, const float pos[3])
 	V3 at = sub(v3(pos[0], pos[1], pos[2]), Lw);
 	if (!S.parallel && dot(at, at) > (RANGE + 2000.0f) * (RANGE + 2000.0f))
 		return;                                    // the whole character is out of reach
-	cast(c, model, Lw, true, true);
+	cast(c, model, Lw, true, true, cosc);
 }
 
 void shadow_cast(const Character* c, const float pos[3], float yaw)
 {
 	Mtx34 m;
 	model_at(&m, pos, yaw);
-	cast_at(c, &m, pos);
+	cast_at(c, &m, pos, cone_cos(S.cos_cone));
 }
 
 // 0x5abcd0: the placed models the PC keeps out of the shadows by the map James is in
@@ -509,7 +524,7 @@ void shadow_cast_placed(const Character* c, const C3D_Mtx* model, int kind)
 			return;                  // a scaled one (stagemdl.c stay_scale): the volumes take rigid bones
 	}
 	float pos[3] = { m.m[0][3], m.m[1][3], m.m[2][3] };
-	cast_at(c, &m, pos);
+	cast_at(c, &m, pos, S.cos_cone);
 }
 
 void shadow_cast_james(const Character* c, const float pos[3], float yaw, const float* light)
@@ -526,7 +541,7 @@ void shadow_cast_james(const Character* c, const float pos[3], float yaw, const 
 	}
 	if (!S.on || S.parallel || !light)
 		return;
-	cast(c, &m, v3(light[0], light[1], light[2]), false, false);
+	cast(c, &m, v3(light[0], light[1], light[2]), false, false, S.cos_cone);
 }
 
 // ================================================================ the maps' shadow models (.kg2)
@@ -937,7 +952,7 @@ static void map_geom(const Mtx34* w, const s16* h, V3 L, V3 Lw, const MapLight* 
 		V3 Z = v3(-X.z, 0.0f, X.x);      // X x up
 		int mode = 0;
 		float cy = 0.0f;
-		if (prim == 4) {
+		if (prim == 4 && !S.parallel) {  // 0x444a70's case 4 has no clamp
 			if (m->camf && s704 >= 0.0f)
 				mode = 1, cy = L.y;
 			else
@@ -973,13 +988,23 @@ static void map_cast(const MapShd* ms, int glb, const ShadowMapCtx* c)
 		m.camf = dx * k * m.D.x + dz * k * m.D.z > 0.0f;
 	}
 	map_env(&m, glb, ms->map, c);
+	const u8* d = ms->d;
+	u32 size = ms->size, o = 16;
+	if (S.parallel) {
+		// light kind 4 (0x5a6bc0's last part, 0x5a8c20): the light stands 10000 back along its way
+		// from the first object's place, and 0x445030 hands every object to 0x444a70, without the
+		// spot's range and cone tests, the clip kinds or the clamps at the light's height
+		const float* M0 = (const float*)(d + o + 0x20);
+		m.L = sub(v3(M0[12], M0[13], M0[14]), scl(m.D, 10000.0f));
+		m.camf = false;
+		m.clip = 999;
+	}
 	if (m.clip == 666)
 		return;
+	m.cosc = cone_cos(m.cosc);
 	float hl = sqrtf(m.D.x * m.D.x + m.D.z * m.D.z);
 	float hk = hl > 0.0f ? MAP_PULL / hl : 0.0f;
 	m.Lc = v3(m.L.x - m.D.x * hk, m.L.y, m.L.z - m.D.z * hk);
-	const u8* d = ms->d;
-	u32 size = ms->size, o = 16;
 	int nobj = *(const s16*)(d + 4);
 	for (int k = 0; k < nobj && o + 0x60 <= size; k++) {
 		const u8* oh = d + o;
@@ -1033,7 +1058,7 @@ void shadow_cast_maps(const ShadowMapCtx* c)
 	S.map_id = c->map_id;
 	for (int i = 0; i < s_norder; i++)
 		map_poll(&s_map[s_order[i]]);
-	if (!S.on || S.parallel || S.debug == 8)   // room 312's light kind 4 (0x5a54d0 / 0x445030) is not ported
+	if (!S.on || S.debug == 8)
 		return;
 	int glb = (c->map_id >> 16) & 0xffff, map = c->map_id & 0xffff;
 	// 0x5a8370 (0x5a5860 clears 0x1dbe9b8, which 0x5a7a00 reads as no map shadows)
