@@ -1,6 +1,7 @@
-// The fog and clip parts of the stages' PreDraw functions (see stagefog.h). Each function below is
-// the PC's, branch by branch, with the light overrides (0x47b6c0, 0x47ad10, the ambient writes) left
-// out. The PC's demo number is 0 when no scene runs (FUN_0049fe20), its timer gCutsceneTimer.
+// The fog, clip and map light parts of the stages' PreDraw functions (see stagefog.h). Each function
+// below is the PC's, branch by branch, with the characters' light (0x47ad10, and 0x47b6c0 with a
+// negative number, which 0x47b3c0 keeps from the map: stages 34, 35 and 36) left out. The PC's demo
+// number is 0 when no scene runs (FUN_0049fe20), its timer gCutsceneTimer.
 #include "stagefog.h"
 #include "fog.h"
 #include "events.h"
@@ -15,6 +16,9 @@ static bool s_have_rec;
 static int s_last_demo = -2;
 static bool s_forest_req;        // stagefog_event_forest this frame
 static float s_forest_dist, s_forest_add;
+static struct { bool on; float dir[3], col[3]; } s_event_light[3];
+static int s_lights;             // the lights replaced this frame, bit n
+static float s_swing_t;          // time not yet stepped by stage 47's lights
 
 // What a PreDraw function writes; the fields mirror the PC globals.
 typedef struct {
@@ -46,6 +50,53 @@ static void fog_colours(Out* o, u32 fog_rgb, u32 particles)
 		set(o, &o->e->clear_rgb[i], c);
 	}
 	fog_set_color(particles & 0xff, particles >> 8 & 0xff, particles >> 16 & 0xff, particles >> 24);
+}
+
+// 0x47b6c0(dir, col, n): the map's light n (1 or 2) for this frame, dir the way it travels. A dark room
+// has the flashlight in light 0's place and lights 1 and 2 in the first two slots (0x47a8d0). With n 0
+// the PC stores a light that 0x47b3c0 never takes up (the count 0x945920 stays 0), so those calls are
+// left out.
+static void light(Out* o, const float dir[3], const float col[3], int n)
+{
+	int i = o->e->dark ? n - 1 : n;
+	for (int k = 0; k < 3; k++) {
+		o->e->ldir[i][k] = dir[k];
+		o->e->lcol[i][k] = col[k] * 0.25f;     // 0x47a7b0: x 4 x 2^(8 - 12), as the records' colours
+	}
+	s_lights |= 1 << n;
+}
+
+// The ambient terms, record values: 0x945650, 0x945670, 0x945680, 0x945660.
+static void ambient(Out* o, float amb, float bamb, float bcol, float vamb)
+{
+	for (int k = 0; k < 3; k++)
+		o->e->amb[k] = amb, o->e->bamb[k] = bamb, o->e->bcol[k] = bcol, o->e->vamb[k] = vamb;
+}
+
+static void unit(float v[3])
+{
+	float l = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+	if (l > 0.0f)
+		v[0] /= l, v[1] /= l, v[2] /= l;
+}
+
+// The town's light by day: the one before Maria joins, and the one 300 seconds on.
+static const float DAY_DIR[3] = { 0.2509f, 0.239f, 0.939f }, DAY_COL[3] = { 0.45f, 0.45f, 0.4f };     // 0x8e11ec, 0x8e11fc
+static const float DUSK_DIR[3] = { -0.738f, 0.559f, 0.3762f }, DUSK_COL[3] = { 0.8f, 0.4f, 0.35f };   // 0x8e11cc, 0x8e11dc
+
+// 0x595170 and 0x5914a0 (the same with its own copy of the table, 0x8dd548..0x8dd5b0): the ambient
+// and light 1, t seconds after Maria joined
+static void town_light(Out* o, float t)
+{
+	static const float to[3] = { 0.6f, 0.55f, 0.5f };       // 0x8e127c
+	float f = t * (1.0f / 300.0f), dir[3], col[3];
+	for (int i = 0; i < 3; i++) {
+		o->e->amb[i] = 0.65f - (to[i] - 0.65f) * (f - 1.0f);
+		dir[i] = (DUSK_DIR[i] - DAY_DIR[i]) * f + DAY_DIR[i];
+		col[i] = (DUSK_COL[i] - DAY_COL[i]) * f + DAY_COL[i];
+	}
+	unit(dir);
+	light(o, dir, col, 1);
 }
 
 // 0x48c9d0 (event.c; Ghidra's "RadioNoise" is a wrong name): the stage state that the town's and
@@ -109,6 +160,8 @@ static void stage3(Out* o, int demo)
 	clip_far(o, 53000.0f);                    // 0x8ea8c0
 	clip_near(o, 5000.0f);                    // 0x8ea8c4
 	fog_end(o, 53000.0f);
+	static const float dir[3] = { -0.513f, 0.814f, -0.2723f }, col[3] = { 1.25f, 1.25f, 1.25f };   // 0x8ea8a0
+	light(o, dir, col, 1);
 }
 
 // ---------------------------------------------------------------- stage 4, the forest and the graves
@@ -125,6 +178,9 @@ static void forest_fog(Out* o, float dist, float add)
 	fac_end(o, 20.0f - (21.0f - 20.0f) * k);
 	fac_start(o, 235.0f - (234.0f - 235.0f) * k);
 	clip_far(o, 7500.0f - (18000.0f - 7500.0f) * k + add);
+	static const float dir[3] = { -0.93f, 0.116f, -0.349f }, col[3] = { 0.25f, 0.2f, 0.2f };       // 0x8ea510
+	if (!(s_lights & 2))                      // 0x47ade0(1)
+		light(o, dir, col, 1);
 }
 
 // 0x5a05a0 (not a function in Ghidra; read from the disassembly): nothing in demos 3 and 4 (the
@@ -141,6 +197,10 @@ static void stage4(Out* o, int demo, const StageFogIn* in)
 		fog_start(o, 3800.0f);
 		clip_far(o, 30000.0f);
 		fog_colours(o, 0x005a5d69, 0xc8657585);   // 0x8ea54c, 0x8ea550
+		static const float dir[3] = { -0.46f, 0.478f, 0.748f }, col[3] = { 1.85f, 1.2f, 0.95f };   // 0x8ea530, 0x8ea564
+		static const float amb[3] = { 1.0f, 0.9f, 0.8f };                                          // 0x8ea554
+		memcpy(o->e->amb, amb, sizeof amb);
+		light(o, dir, col, 1);
 		return;
 	}
 	if (stage_state(in) == 2) {
@@ -164,6 +224,9 @@ void stagefog_event_forest(float dist, float add)
 // flag 251 (the town at night) leaves alone.
 static void stage5(Out* o, int demo, float timer, const float cam[3], bool flag251, const StageFogIn* in)
 {
+	static const float dir[3] = { -0.9484f, 0.1168f, 0.2948f }, col[3] = { 0.45f, 0.45f, 0.4f };   // 0x8e9ae8
+	if (!flag251)
+		light(o, dir, col, 1);
 	if (demo == 5) {
 		float t = timer <= 115.0f ? timer : 115.0f;
 		fog_end(o, t * 12.173913f + 5500.0f);      // 0x749df8, 0x749df4
@@ -209,6 +272,7 @@ static void town_base(Out* o, float t)
 	fac_end(o, 23.0f);
 	fac_start(o, 240.0f);
 	clip_far(o, 7500.0f);
+	town_light(o, t);
 	float f = t * (1.0f / 300.0f);                          // 0x6a78f8
 	static const float part[4] = { 133.0f, 117.0f, 101.0f, 154.0f }, fog[3] = { 89.6f, 76.8f, 64.0f };
 	int p[4];
@@ -274,16 +338,22 @@ static void stage14(Out* o, int demo, float timer, const StageFogIn* in)
 				fog_end(o, (6000.0f - 5525.0f) * k + 5525.0f);
 				fog_start(o, (3500.0f - 1675.0f) * k + 1675.0f);
 			}
+			light(o, DAY_DIR, DAY_COL, 1);
 			return;
 		}
 		if (!ev_flag(251))
 			town_base(o, t);
 		return;
+	case 0x14:
+		return;
 	case 0x15:
-		if (in->cam[0] <= 12000.0f && j[0] <= 12000.0f)        // 0x721cdc
+		if (in->cam[0] <= 12000.0f && j[0] <= 12000.0f) {      // 0x721cdc
 			town_cuts(o, timer);
+			light(o, DAY_DIR, DAY_COL, 1);
+		}
 		return;
 	case 0x16:   // 0x594750, table 0x8e12a0..0x8e12bc
+		light(o, DAY_DIR, DAY_COL, 1);
 		fac_end(o, 0.0f);
 		clip_far(o, 17000.0f);
 		if (timer >= 968.0f && timer < 1463.0f) {
@@ -300,23 +370,45 @@ static void stage14(Out* o, int demo, float timer, const StageFogIn* in)
 		fog_end(o, 7000.0f);
 		fog_start(o, 2500.0f);
 		return;
-	case 0x18:
-	case 0x1c:
+	case 0x18: {
+		static const float dir[3] = { -0.177f, 0.266f, 0.947f };   // 0x8e120c
+		float f = t * (1.0f / 300.0f), col[3];
 		town_base(o, t);
+		for (int i = 0; i < 3; i++)       // 0x8e128c is 0.4 grey
+			col[i] = (((DUSK_COL[i] - 0.001f) * f + 0.001f) - 0.4f) * f + 0.4f;
+		light(o, dir, col, 2);
 		return;
-	case 0x1b:
+	}
+	case 0x1c: {
+		static const float dir[3] = { -0.935f, 0.35f, -0.0438f }, col[3] = { 0.5f, 0.2f, 0.2f };   // 0x8e123c
 		town_base(o, t);
+		light(o, dir, col, 2);
+		light(o, DUSK_DIR, DUSK_COL, 1);
+		return;
+	}
+	case 0x1b: {
+		static const float dir[3] = { -0.505f, 0.168f, -0.846f }, col[3] = { 0.85f, 0.2f, 0.2f };  // 0x8e121c
+		town_base(o, t);
+		light(o, dir, col, 2);
 		clip_far(o, 10000.0f);
 		if (timer >= 64.0f) {     // 0x69f374
 			fac_end(o, 80.0f);
 			fac_start(o, 255.0f);
 		}
 		return;
+	}
 	case 0x20:
 		fog_end(o, 7000.0f);
 		fog_start(o, 2000.0f);
+		light(o, DUSK_DIR, DUSK_COL, 1);
+		return;
+	default:
+		light(o, DUSK_DIR, DUSK_COL, 1);
 		return;
 	case 0x5c:
+		light(o, DAY_DIR, DAY_COL, 1);
+		for (int i = 0; i < 3; i++)
+			o->e->amb[i] = 0.65f;
 		fog_end(o, 5525.0f);
 		fog_start(o, 1675.0f);
 		fac_end(o, 23.0f);
@@ -333,10 +425,21 @@ static void stage14(Out* o, int demo, float timer, const StageFogIn* in)
 
 // 0x596890 (not a function in Ghidra): in map 0x9000a the near plane at 50 (0x596ab4); its other
 // branches are lights only.
-static void stage12(Out* o)
+// 0x596890. In ap88, the stairwell where Pyramid Head comes down, light 1 is a grey one that turns
+// after the camera's direction, a tenth of the way each frame.
+static void stage12(Out* o, int demo, const StageFogIn* in)
 {
+	static const float col[3] = { 0.3f, 0.3f, 0.3f };       // 0x8e1de8
 	if (o->e->map_id == 0x9000a)
 		clip_near(o, 50.0f);
+	if (o->e->map_id != 0x90058 || demo == 0x13)
+		return;
+	float v[3] = { in->view[0], in->view[1], in->view[2] };
+	if (v[0] == 0.0f && v[1] == 0.0f && v[2] == 0.0f)
+		for (int i = 0; i < 3; i++)
+			v[i] = in->james[i] - in->cam[i];
+	unit(v);
+	light(o, v, col, 1);
 }
 
 // ---------------------------------------------------------------- stage 16, the town's east side
@@ -362,6 +465,7 @@ static void stage16(Out* o, const StageFogIn* in)
 	fog_start(o, 1675.0f);
 	fac_end(o, 23.0f);
 	fac_start(o, 240.0f);
+	town_light(o, t);
 	float f = t * (1.0f / 300.0f);
 	fog_set_color(133, 117, 101, 154);
 	static const float to[3] = { 89.6f, 76.8f, 64.0f };
@@ -441,7 +545,93 @@ static void stage51(Out* o, int demo, float timer)
 		clip_near(o, 100.0f);
 }
 
+// ---------------------------------------------------------------- the hotel's last rooms and the end
+
+// 0x5771a0, map 0xd0025: the ambient terms either side of x -23000 (0x70fff0), 0x8cb25c and 0x8cb29c.
+// The PC writes the room's record as well.
+static void stage44(Out* o, const float cam[3])
+{
+	if (o->e->map_id != 0xd0025)
+		return;
+	if (cam[0] > -23000.0f) {
+		ambient(o, 0.45f, 6.45f, 5.4f, 0.675f);
+	} else {
+		static const float amb[3] = { 0.775f, 0.625f, 0.625f }, vamb[3] = { 4.925f, 4.0f, 4.0f };
+		ambient(o, 0.0f, 0.045f, 22.4f, 0.0f);
+		memcpy(o->e->amb, amb, sizeof amb);
+		memcpy(o->e->vamb, vamb, sizeof vamb);
+	}
+}
+
+// 0x575f80: light 2 in four of the burning hotel's maps, outside scenes (0x8ca774, 0x8ca764)
+static void stage45(Out* o, int demo)
+{
+	static const float dir[3] = { 0.1f, 0.9f, 0.1f }, col[3] = { 0.4f, 0.4f, 0.4f };
+	int m = o->e->map_id;
+	if (demo == 0 && (m == 0xd0029 || m == 0xd002d || m == 0xd0031 || m == 0xd0039))
+		light(o, dir, col, 2);
+}
+
+// 0x575840: lights 1 and 2 swing like fire light, each part of their directions on a spring of its own
+// (tables 0x8c9bb0..0x8c9c40), a step a frame of the PC's 30.
+static void stage47(Out* o)
+{
+	static const float rest[2][3] = { { -0.8f, 0.2f, 0.25f }, { 0.8f, -0.1f, 0.3f } };
+	static const float k[2][3] = { { 70.0f, 40.5f, 70.0f }, { 85.0f, 90.0f, 40.0f } };
+	static const float col[2][3] = { { 0.6f, 0.4f, 0.3f }, { 0.5f, 0.3f, 0.1f } };
+	static float cur[2][3] = { { -0.6f, 0.35f, -0.1f }, { 0.55f, 0.4f, -0.05f } };
+	static float was[2][3] = { { -0.6f, 0.35f, -0.1f }, { 0.55f, 0.4f, -0.05f } };
+	for (; s_swing_t >= 1.0f / 30.0f; s_swing_t -= 1.0f / 30.0f)
+		for (int l = 0; l < 2; l++)
+			for (int i = 0; i < 3; i++) {
+				float x = cur[l][i];
+				cur[l][i] = x + x - was[l][i] - (x - rest[l][i]) * k[l][i] * (1.0f / 1800.0f);   // 0x70b058
+				was[l][i] = x;
+			}
+	for (int l = 0; l < 2; l++) {
+		float d[3] = { cur[l][0], cur[l][1], cur[l][2] };
+		unit(d);
+		light(o, d, col[l], l + 1);
+	}
+}
+
+// 0x440820, 0x441810, 0x43f9d0 and 0x5751a0 (stages 48 to 51, the same numbers in each): while flag 510
+// is clear, the stairs seen from above y -16000 (0x6388a0) and from below have ambient terms of their
+// own, and below light 1 is out (its colour is never written: 0x935594) and light 2 shines down.
+static void last_stairs(Out* o, const float cam[3])
+{
+	static const float none[3] = { 0.0f, 0.0f, 0.0f }, side[3] = { 1.0f, 0.0f, 0.0f };             // 0x7b3388
+	static const float down[3] = { 0.0178f, 0.9999f, 0.023f }, col[3] = { 1.7f, 1.7f, 1.7f };      // 0x7b3398
+	if (ev_flag(510))
+		return;
+	if (cam[1] <= -16000.0f) {
+		ambient(o, 0.55f, 0.8f, 22.4f, 0.3571f);
+		return;
+	}
+	ambient(o, 0.725f, 2.745f, 11.4f, 0.05f);
+	light(o, side, none, 1);
+	light(o, down, col, 2);
+}
+
 // ----------------------------------------------------------------
+
+void stagefog_event_light(int n, const float dir[3], const float col[3])
+{
+	if (n < 1 || n > 2)
+		return;
+	s_event_light[n].on = true;
+	memcpy(s_event_light[n].dir, dir, 12);
+	memcpy(s_event_light[n].col, col, 12);
+}
+
+void stagefog_tick(float dt)
+{
+	s_swing_t += dt;
+	if (s_swing_t > 0.5f)
+		s_swing_t = 0.5f;
+}
+
+int stagefog_lights(void) { return s_lights; }
 
 void stagefog_record(const RoomEnv* rec)
 {
@@ -459,7 +649,8 @@ bool stagefog_frame(RoomEnv* e, const StageFogIn* in)
 	// A scene that ends leaves its values on the PC until the next write. Where the port does not
 	// have a stage's play branch, the record comes back instead (and the stages that do write in
 	// play overwrite it below).
-	if (d != s_last_demo && d == 0 && s_last_demo > 0 && s_have_rec) {
+	bool scene_over = d != s_last_demo && d == 0 && s_last_demo > 0 && s_have_rec;
+	if (scene_over) {
 		fog_end(&o, s_rec.fog_end);
 		fog_start(&o, s_rec.fog_start);
 		fac_end(&o, s_rec.fog_far_f);
@@ -472,8 +663,21 @@ bool stagefog_frame(RoomEnv* e, const StageFogIn* in)
 		}
 		if (s_rec.fogp[0] >= 0)
 			fog_set_color(s_rec.fogp[0], s_rec.fogp[1], s_rec.fogp[2], s_rec.fogp[3]);
+		memcpy(e->amb, s_rec.amb, sizeof e->amb), memcpy(e->bamb, s_rec.bamb, sizeof e->bamb);
+		memcpy(e->bcol, s_rec.bcol, sizeof e->bcol), memcpy(e->vamb, s_rec.vamb, sizeof e->vamb);
 	}
 	s_last_demo = d;
+	// 0x47abb0: the replaced lights last a frame, then the record's are back
+	s_lights = 0;
+	if (s_have_rec) {
+		memcpy(e->ldir, s_rec.ldir, sizeof e->ldir);
+		memcpy(e->lcol, s_rec.lcol, sizeof e->lcol);
+	}
+	for (int n = 1; n < 3; n++)
+		if (s_event_light[n].on) {
+			s_event_light[n].on = false;
+			light(&o, s_event_light[n].dir, s_event_light[n].col, n);
+		}
 	night_town(&o, in, d);           // the frame setup's, ahead of the stage's PreDraw
 	if (s_forest_req) {
 		s_forest_req = false;
@@ -483,13 +687,20 @@ bool stagefog_frame(RoomEnv* e, const StageFogIn* in)
 	case 3: stage3(&o, d); break;
 	case 4: stage4(&o, d, in); break;
 	case 5: stage5(&o, d, timer, cam, flag251, in); break;
-	case 12: stage12(&o); break;
+	case 12: stage12(&o, d, in); break;
 	case 16: stage16(&o, in); break;
 	case 14: stage14(&o, d, timer, in); break;
 	case 27: stage27(&o, d); break;
 	case 37: stage37(&o, d); break;
 	case 38: stage38(&o, d, timer); break;
-	case 51: stage51(&o, d, timer); break;
+	case 44: stage44(&o, cam); break;
+	case 45: stage45(&o, d); break;
+	case 47: stage47(&o); break;
+	case 48: case 49: case 50: last_stairs(&o, cam); break;
+	case 51:
+		stage51(&o, d, timer);
+		last_stairs(&o, cam);
+		break;
 	}
 	return o.changed;
 }

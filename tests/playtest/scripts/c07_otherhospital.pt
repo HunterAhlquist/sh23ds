@@ -9,9 +9,10 @@ pt until flag 210 1 60
 pt until flag 212 1 60
 pt idle
 pt expect flag 214 1
-# the siren fades out over four seconds once the hospital has turned (0x58c040)
+# the siren fades out over four seconds once the hospital has turned (0x58c040), and the courtyard's
+# rain (0x4db8, 0x58bff0) goes on
 pt wait 5
-pt expect loops 0
+pt expect loops 1
 pt ev 21
 pt ev 13
 pt expect stage 26

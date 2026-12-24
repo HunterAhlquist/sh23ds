@@ -15,10 +15,13 @@
 #include "stagemdl.h"
 #include "npc.h"
 #include "sfx.h"
+#include "radio.h"
+#include "stagefog.h"
 #include "enemy.h"
 #include "game/view/sh2cam.h"
 #include "room.h"
 #include <math.h>
+#include <string.h>
 
 static int s_room = -1, s_room_stage = -1;
 
@@ -28,60 +31,92 @@ static int s_room = -1, s_room_stage = -1;
 // remember the room it began in: the sound manager (0x5167e0) counts each slot's clock, which the
 // stage code reads (0x515510) to set the sound's level (0x5169a0), and stops the sound when James
 // is in another room. The port keeps the clock and the room rule; the levels come from the stage
-// code below. Both sounds kept so far have no place of their own, so they play in the middle.
-typedef struct { int id; float t; } Keep;
+// code below and from prog_stagesnd.c.
+typedef struct {
+	int id;
+	float t;
+	bool full;               // flag 4: at its level whatever the distance, panned by its place
+	float level, at[3];
+} Keep;
 static Keep s_keep[4];
 static float frand(void);
 
-void prog_keep_sound(int id, float level)
+static Keep* keep_find(int id)
 {
-	Keep* k = NULL;
 	for (int i = 0; i < 4; i++)
 		if (s_keep[i].id == id)
-			k = &s_keep[i];
-	for (int i = 0; i < 4 && !k; i++)
-		if (!s_keep[i].id)
-			k = &s_keep[i];
-	if (!k)
-		return;
-	k->id = id, k->t = 0.0f;
-	sfx_play(id, level, 0.0f);
+			return &s_keep[i];
+	return NULL;
 }
 
-// 0x515510: the seconds a kept sound has had, -1 when it is not kept
-static float keep_time(int id)
+// sfx.c takes the distance off a sound that has a place, so a full one's level is raised by as much
+static float keep_out(const Keep* k)
 {
-	for (int i = 0; i < 4; i++)
-		if (s_keep[i].id == id)
-			return s_keep[i].t;
-	return -1.0f;
+	return k->full ? k->level / fmaxf(0.02f, sfx_distance_level(k->at)) : k->level;
+}
+
+void prog_keep_play(int id, float level, const float* at, bool full)
+{
+	Keep* k = keep_find(id);
+	if (!k)
+		k = keep_find(0);
+	if (!k)
+		return;
+	k->id = id, k->t = 0.0f, k->level = level, k->full = at && full;
+	if (playtest_active())
+		playtest_log("keep sound %#x at %.2f", id, level);
+	if (!at) {
+		sfx_play(id, level, 0.0f);
+		return;
+	}
+	memcpy(k->at, at, sizeof k->at);
+	sfx_play_at(id, keep_out(k), at);
+}
+
+void prog_keep_sound(int id, float level) { prog_keep_play(id, level, NULL, false); }
+
+// 0x515510: the seconds a kept sound has had, -1 when it is not kept
+float prog_keep_time(int id)
+{
+	const Keep* k = keep_find(id);
+	return k ? k->t : -1.0f;
+}
+
+void prog_keep_rewind(int id)            // 0x515510 with 1: its clock from nothing again
+{
+	Keep* k = keep_find(id);
+	if (k)
+		k->t = 0.0f;
 }
 
 // 0x515b60 for a kept sound
-static void keep_stop(int id)
+void prog_keep_stop(int id)
 {
-	for (int i = 0; i < 4; i++)
-		if (s_keep[i].id == id)
-			s_keep[i].id = 0;
+	Keep* k = keep_find(id);
+	if (k)
+		k->id = 0;
 	sfx_stop(id);
 }
 
 // 0x5169a0: a kept sound's level, 1 at the most; under 0 stops it
-static void keep_level(int id, float v)
+void prog_keep_level(int id, float v)
 {
-	if (keep_time(id) < 0.0f)
+	Keep* k = keep_find(id);
+	if (!k)
 		return;
-	if (v < 0.0f)
-		keep_stop(id);
-	else
-		sfx_set_volume(id, v > 1.0f ? 1.0f : v);
+	if (v < 0.0f) {
+		prog_keep_stop(id);
+		return;
+	}
+	k->level = v > 1.0f ? 1.0f : v;
+	sfx_set_volume(id, keep_out(k));
 }
 
 static void keep_clear(void)
 {
 	for (int i = 0; i < 4; i++)
 		if (s_keep[i].id)
-			keep_stop(s_keep[i].id);
+			prog_keep_stop(s_keep[i].id);
 }
 
 // ---------------------------------------------------------------- stage 22, the hospital's siren
@@ -91,9 +126,9 @@ static void keep_clear(void)
 // their room (0x30) up to a sixth for each Flesh Lip's lost health, a quarter a second (flag 209),
 // then to full at 0.4 a second once they are dead (210); in room 0x49 on to full until the
 // hospital has turned (214) and then down by a quarter a second. Room 0x4c has a sound (0x9c8a)
-// 2000 from James every few seconds (0x1d864ac) while no enemy is left in play. Not ported: room
-// 0x49's sound 0x4db8 and its effect task (0x4ee510, flag 216). The port stops the siren when it
-// has faded out, where the PC leaves it playing unheard.
+// 2000 from James every few seconds (0x1d864ac) while no enemy is left in play. Room 0x49's rain
+// (0x4db8, flag 216) is heard (prog_stagesnd.c), its drops (0x4ee510) are not drawn. The port stops
+// the siren when it has faded out, where the PC leaves it playing unheard.
 static float s_siren22, s_h22_t;
 
 void prog_siren22_start(void)
@@ -143,6 +178,7 @@ static void hospital22_tick(int room, const float* me, float dt)
 // ---------------------------------------------------------------- stage 34, the labyrinth's first part
 
 static float s_lift_gate = 450.0f, s_lift_gv, s_lift_t, s_lift_y, s_lift_step, s_lift_accel_end;
+static float s_lift_sx, s_lift_sz;       // 0x1d861f4, 0x1d861fc
 static float s_lift_arr_t, s_lift_open, s_lift_ov, s_fan;   // 0x1d8621c, 0x1d86210, 0x1d86214
 
 static int ring_outer(void) { return p_flag(317) | p_flag(318) << 1; }   // EvProgControlCube's rings
@@ -166,7 +202,7 @@ static void labyrinth_room(int room)
 		ev_flag_set(326, table[a * 4 + b] > 1);
 	} else if (room == 0x78) {
 		s_lift_gv = s_lift_step = s_lift_accel_end = s_lift_t = 0.0f;
-		s_lift_arr_t = s_lift_open = s_lift_ov = 0.0f;
+		s_lift_arr_t = s_lift_open = s_lift_ov = s_lift_sx = s_lift_sz = 0.0f;
 		vcSetCamNoise(0);
 		if (p_flag(314)) {
 			p_set(653);                 // 0x1f7d630 |= 0x2000: the lift is down, 0x582f30 leaves it be
@@ -182,21 +218,54 @@ static void labyrinth_room(int room)
 	}
 }
 
-// 0x583960 case 0x87: the cube room's collision. The doors the rings leave shut get a wall
-// (0x5228e0 with 0x8d3a28, the south door, while 325 is clear, and 0x8d3ac8, the north one, while
-// 326 is), and of the cube's four arms only those the rings line up are open: the others get a
-// ceiling at floor height (0x522910 with 0x8d3d48 north, 0x8d3c08 east, 0x8d3ca8 south, 0x8d3b68
-// west), which the port turns into the arm's outline as walls.
-// 0x583960, room 0x87: the walls across the cube room's two ways while they are shut (0x8d3a28 the
-// south one without 325, 0x8d3ac8 the north one without 326). The arms of the cross are floors the
-// PC adds by ring (0x522910 with 0x8d3d48 north, 0x8d3c08 east, 0x8d3ca8 south, 0x8d3b68 west) at
-// y 0 over the room's own at y 75; the port has no added floors and leaves them at 75.
+// Room 0x89 after EvProgMariaIsAlive (0x582750): Maria's motion there (0xd4a) plays once, with eight
+// steps heard at the frames of 0x540b10 (0x4a57 at 0.5; the PC's list ends after them and its next
+// read is past it). When it is over 0x583960 puts her at 0x8d43e8 with 0xd4b and sets 328.
+static int s_cell_step;
+
+static void cell_maria_tick(void)
+{
+	static const s8 at[8] = { 0x24, 0x2a, 0x2e, 0x32, 0x37, 0x3c, 0x41, 0x46 };
+	static const float where[3] = { 19985.1699f, 236.209991f, 20228.7012f };   // 0x8d4184
+	static const float m[3] = { 19558.5098f, 161.695007f, 21320.5f };          // 0x8d43e8
+	int f = npc_frame(0x106, 0xd4a);
+	if (f < 0)
+		s_cell_step = 0;
+	else if (s_cell_step < 8 && f >= at[s_cell_step]) {
+		sfx_play_at(0x4a57, 0.5f, where);
+		s_cell_step++;
+	}
+	if (p_flag(327) && !p_flag(328) && npc_ended(0x106)) {
+		npc_place(0x106, 0xd4b, m, 3.1415927f);
+		p_set(328);                     // FLAGW_320 |= 0x100
+	}
+}
+
+// 0x583960 case 0x87: the cube room's collision. The walls across its two ways while they are shut
+// (0x5228e0 with 0x8d3a28, the south one, without 325, and 0x8d3ac8, the north one, without 326), and
+// the covers level with the floor over the four gutters, 75 deep, that run out from the cube: which
+// of them lie there goes by the rings (0x522910 with 0x8d3d48 north, 0x8d3c08 east, 0x8d3ca8 south,
+// 0x8d3b68 west), and in the others James steps down.
 static void cube_room_collision(void)
 {
+	static const float north[4][3] = { { 20285, 0, -19210 }, { 19715, 0, -19210 }, { 19715, 0, -18125 }, { 20285, 0, -18125 } };
+	static const float east[4][3] = { { 20790, 0, -20285 }, { 20790, 0, -19715 }, { 21975, 0, -19715 }, { 21975, 0, -20285 } };
+	static const float south[4][3] = { { 19715, 0, -20790 }, { 20285, 0, -20790 }, { 20285, 0, -21825 }, { 19715, 0, -21825 } };
+	static const float west[4][3] = { { 19210, 0, -19715 }, { 19210, 0, -20285 }, { 18075, 0, -20285 }, { 18075, 0, -19715 } };
 	if (!p_flag(325))
 		stagewalls_add(0x8d3a28);
 	if (!p_flag(326))
 		stagewalls_add(0x8d3ac8);
+	int outer = p_flag(317) | p_flag(318) << 1, inner = p_flag(319) | p_flag(320) << 1;
+	bool two_one = outer == 2 && inner == 1, two_two = outer == 2 && inner == 2;
+	if (outer == 0 || two_one)
+		col_extra_floor(north, 4);
+	if (!two_one)
+		col_extra_floor(east, 4);
+	if (!two_two)
+		col_extra_floor(south, 4);
+	if (!two_one)
+		col_extra_floor(west, 4);
 }
 
 // ---------------------------------------------------------------- stage inits (Stage_Data +0x18)
@@ -223,6 +292,9 @@ static void stage_init(int stage)
 		break;
 	case 15:                             // 0x591da0
 		p_clear(15);
+		break;
+	case 46:                             // 0x575b00: the static EvProgVideoReplay forced ends here
+		radio_set_mode(RADIO_ENEMIES);
 		break;
 	// The last boss's stages hold the music they load (0x1f837d0) until EvProgMaryBeforeBattle lets
 	// it start with the scene (prog_hotel.c), so the boss theme opens on its intro there.
@@ -306,9 +378,10 @@ static void frame_sounds(int stage, int room, const float* me)
 	case 39:                             // 0x57db00, room 0xa8
 		if (room == 0xa8 && me[0] > -15455.0f) {
 			p_set(2070);
-			if (!p_flag(549) && !p_flag(384)) {
+			if (!p_flag(549) && !p_flag(384)) {   // unheard, and done, with an enemy in play
 				float at[3] = { me[0] + frand() * 1500.0f, me[1], me[2] - frand() * 1500.0f };
-				sfx_play_at(0x9cfe, 1.0f, at);
+				if (!enemy_within(me[0], me[2], 1e9f))
+					sfx_play_at(0x9cfe, 1.0f, at);
 				p_set(549);
 			}
 		}
@@ -349,19 +422,29 @@ static void room_npcs(int stage, int room)
 		}
 		break;
 	case 14:
-		// 0x593d70: Laura (motion 0xb55, 0x8e1048) until 150, unless 510. Her doll (0x408, 0x8e1068,
-		// motion 0x282b) is not placed (port/STATUS.md).
+		// 0x593d70: Laura (motion 0xb55, 0x8e1048) until 150, unless 510, with the letter she reads
+		// (0x408, 0x8e1068, motion 0x282b)
 		if (!p_flag(510) && !p_flag(150)) {
 			static const float l[3] = { 21431.5254f, 639.424255f, 49436.8984f };
 			npc_place(0x104, 0xb55, l, pi);
+			static const float letter[3] = { 21570.7109f, 600.974976f, 49437.6016f };
+			npc_place(0x408, 0x282b, letter, 0.0f);
 		}
+		// 0x594e10: once Laura has gone (150) and until Maria joins (152), the stage's first frame runs
+		// EvProgMariaMeetingStandby, so she waits in the park after a load too. (0x593fa0 would put a
+		// missing 0x106 back at 0x1d86630, which nothing writes.)
+		if (p_flag(150) && !p_flag(152))
+			prog_maria_standby();
 		break;
 	case 15:
-		// 0x591dd0: Eddie in room 0xb (motion 0x12c2, 0x8dd8f4) once 159 is set, until 251. The pizza
-		// (0x42e, 0x8dd934, motion 0x282d) is not placed (port/STATUS.md).
+		// 0x591dd0: Eddie in room 0xb (motion 0x12c2, 0x8dd8f4) once 159 is set, until 251, and
+		// the pizza (0x42e, 0x8dd934, motion 0x282d). The table and the ball (0x431, 0x42f) are in the
+		// stage's own list (stagemdl.c)
 		if (room == 0xb && p_flag(159) && !p_flag(251)) {
 			static const float e[3] = { 15148.0098f, 167.173523f, 17269.3691f };
 			npc_place(0x108, 0x12c2, e, pi);
+			static const float pizza[3] = { 15094.127f, -441.493835f, 17609.9648f };
+			npc_place(0x42e, 0x282d, pizza, pi);
 		}
 		break;
 	case 20:
@@ -379,11 +462,13 @@ static void room_npcs(int stage, int room)
 		}
 		break;
 	case 37:
-		// 0x57f480: Eddie lying in room 0x90 after the fight (378; motion 0x12c3, 0x8cfd0c). His
-		// gun (0x42a, 0x8cfd2c) is not placed (port/STATUS.md).
+		// 0x57f480: Eddie lying in room 0x90 after the fight (378; motion 0x12c3, 0x8cfd0c) and his
+		// gun (0x42a, 0x8cfd2c)
 		if (room == 0x90 && p_flag(378)) {
 			static const float e[3] = { 140814.766f, 424.165009f, -100284.82f };
 			npc_place(0x108, 0x12c3, e, pi);
+			static const float gun[3] = { 140490.766f, -7.185046f, -100389.664f };
+			npc_place(0x42a, 0, gun, 0.0f);
 		}
 		break;
 	case 48: case 50: case 51:
@@ -475,6 +560,35 @@ static void room_enter(int stage, int room)
 		if (room == 0x79 && !p_flag(332))
 			p_clear(633);
 		break;
+	case 36:
+		// 0x5803c0. The gallows room (0x8c): the pulled ropes (355..360) hang 155.5 lower
+		if (room == 0x8c)
+			for (int i = 0; i < 6; i++)
+				stagemdl_lift(0x41c, i, p_flag(355 + i) ? 155.5f : 0.0f);
+		// The corpses' room (0x8b) after a rope that was not the innocent man's (343..348 all clear):
+		// each pulled rope's flag goes, 365 lets the four Lying Figures into the manacles' room (0x86;
+		// Enemy_List condition 0x280, 0x48f5b0), and the dead among them (ids 205..208, 0x1f7d9f8 &=
+		// 0xfffe1fff) are back
+		if (room == 0x8b) {
+			bool innocent = false, pulled = false;
+			for (int i = 343; i <= 348; i++)
+				innocent |= p_flag(i);
+			for (int i = 355; i <= 360 && !innocent; i++)
+				if (p_flag(i))
+					p_clear(i), pulled = true;
+			if (pulled) {
+				u8 dead[ENEMY_KILLED_BYTES];
+				enemy_killed_get(dead);
+				for (int i = 205; i <= 208; i++)
+					dead[i >> 3] &= (u8)~(1 << (i & 7));
+				enemy_killed_set(dead);
+				p_set(365);
+			}
+		}
+		// The room with the manacles (0x86): the rack stays up once the key has turned them (367)
+		if (room == 0x86)
+			stagemdl_lift(0x43a, 0, p_flag(367) ? -1000.0f : 0.0f);
+		break;
 	case 56:
 		// 0x571a30: leaving the candle's light (710) for another room puts it out, and the attic
 		// room (0xc7) stops a voice still speaking (0x49fe30 with nothing)
@@ -486,6 +600,7 @@ static void room_enter(int stage, int room)
 	default:
 		break;
 	}
+	prog_stagesnd_enter(stage, room);
 }
 
 // ---------------------------------------------------------------- per-frame functions
@@ -721,8 +836,11 @@ void prog_stagefn_scene_tick(int stage, float dt)
 {
 	float pos[3], yaw;
 	p_player(pos, &yaw);
-	if (dt > 0.0f)
+	if (dt > 0.0f) {
 		stageparts_tick(stage, bgm_room_id(ev_glb_crd(), pos[0], pos[2]), dt);
+		npc_tick(dt);
+		prog_stagesnd_scene(stage, dt);
+	}
 }
 
 void prog_stagefn_tick(int stage, float dt)
@@ -744,11 +862,14 @@ void prog_stagefn_tick(int stage, float dt)
 	stagewalls_tick(stage, room, pos);  // the walls the PC adds with clAddDynamicWall (stagewalls.c)
 	if (dt <= 0.0f)
 		return;
+	stagefog_tick(dt);
 	frame_sounds(stage, room, pos);
 	stageparts_tick(stage, room, dt);   // the map part switches (stageparts.c)
 	for (int i = 0; i < 4; i++)
 		if (s_keep[i].id)
 			s_keep[i].t += dt;
+	npc_tick(dt);
+	prog_stagesnd_tick(stage, room, pos, yaw, dt);
 	switch (stage) {
 	case 12:
 		// 0x596660, the stairwell (room 0x21): the siren EvProgApartBossSiren began comes up over
@@ -759,15 +880,15 @@ void prog_stagefn_tick(int stage, float dt)
 		if (room == 0x21) {
 			if (p_flag(148) && !p_flag(149)) {
 				p_set(149);             // FLAGW_128 |= 0x200000
-				keep_stop(0x2716);
+				prog_keep_stop(0x2716);
 			}
-			float t = keep_time(0x2716);
+			float t = prog_keep_time(0x2716);
 			if (t >= 0.0f)
-				keep_level(0x2716, !p_flag(148) ? t * 0.45454544f : 1.0f - t * 0.29411763f);
-			t = keep_time(0x3e95);
+				prog_keep_level(0x2716, !p_flag(148) ? t * 0.45454544f : 1.0f - t * 0.29411763f);
+			t = prog_keep_time(0x3e95);
 			if (t >= 0.0f) {
 				float v = t < 4.5f ? t + t : 1.0f - (t - 4.5f) * 0.6666667f;
-				keep_level(0x3e95, v);
+				prog_keep_level(0x3e95, v);
 				if (v < 0.0f)
 					p_set(526);         // FLAGW_512 |= 0x4000
 			}
@@ -801,9 +922,15 @@ void prog_stagefn_tick(int stage, float dt)
 			}
 			lift_tick(dt);
 			// 0x582f30: the maps around the cage go up past it as it rides down (0x47d710), at the
-			// bottom (flag 314) and on entering (0x582bd0) they stay at -45600
+			// bottom (flag 314) and on entering (0x582bd0) they stay at -45600. While it rides they
+			// also shake, by a whole -3..2 units in x and z each frame (0x1d861f4 and 0x1d861fc), and
+			// stay where the last frame of the ride left them
+			if (p_flag(313) && !p_flag(314)) {
+				s_lift_sx = (float)(p_rand() % 6 - 3);
+				s_lift_sz = (float)(p_rand() % 6 - 3);
+			}
 			for (u32 id = 0xb0043; id <= 0xb0045; id++)
-				room_set_offset(id, 0.0f, s_lift_y, 0.0f);
+				room_set_offset(id, s_lift_sx, s_lift_y, s_lift_sz);
 			// 0x5831aa: the lift's two gate leaves (model 0x530, bones 0 and 1) apart by the opening
 			// (450 open), and while they are not wide open each shaken on every axis by up to
 			// half of 1.8 (0x6e2be0) x the lift's speed over its full speed
@@ -814,6 +941,8 @@ void prog_stagefn_tick(int stage, float dt)
 		} else if (room == 0x84 && !p_flag(330)) {
 			// the wire across the way until the cutter takes it (0x8d3de8)
 			stagewalls_add(0x8d3de8);
+		} else if (room == 0x89) {
+			cell_maria_tick();
 		} else if (room == 0x87) {
 			cube_room_collision();
 		}

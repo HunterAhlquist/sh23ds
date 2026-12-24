@@ -1,5 +1,7 @@
 #include "npc.h"
 #include "prog_int.h"
+#include "sfx.h"
+#include "radio.h"
 #include "i18n.h"
 #include "bgm.h"
 #include "stagemdl.h"
@@ -47,6 +49,7 @@ static int s38_end_rebirth(Prog* p)
 {
 	PROG_BEGIN(p)
 	PROG_STEP(p, 0x16, p_demo(p, DEMO_END_REBIRTH))
+		prog_keep_stop(0x3cf0);         // state 0x28: the lake's sound
 		p_lock(p, false);
 		p_game_end(8);
 	PROG_END(p)
@@ -78,14 +81,28 @@ static int s39_no_label_can(Prog* p)
 	return p_picture_msg(p, "htl_p_can_close", 2);
 }
 
-// 0x57d570 EvProgGetLightbulb: the can opener on the can; a light bulb was inside.
+// 0x57d570 EvProgGetLightbulb: the can opener on the can; a light bulb was inside. The opener goes on
+// each second over the picture, three tenths quieter each time (states 2 and 3; over the scene:
+// prog_stagesnd.c).
+static int can_picture(Prog* p)
+{
+	p->timer += p->dt;
+	if (p->timer > 1.0f && p->work[0] < 3) {
+		static const float at[3] = { -60360.0f, -595.5f, -18637.0f };   // 0x8cf388
+		p->timer -= 1.0f;
+		sfx_play_at(0x44c5, 0.8f * (1.0f - 0.3f * (float)++p->work[0]), at);
+	}
+	return p_picture(p, "htl_p_can_open");
+}
+
 static int s39_get_lightbulb(Prog* p)
 {
 	PROG_BEGIN(p)
 		p_set(2085);                    // FLAGW_2080 |= 0x60
 		p_set(2086);
 	PROG_STEP(p, 0x16, p_demo(p, DEMO_CAN))
-	PROG_STEP(p, 2, p_picture(p, "htl_p_can_open"))
+		p->timer = 0.0f, p->work[0] = 0;
+	PROG_STEP(p, 2, can_picture(p))
 	PROG_STEP(p, 10, p_message(p, 3))
 	PROG_STEP(p, 0x12, p_item_get_quiet(p, 0x47, 9))
 		p_picture_hide();
@@ -752,6 +769,7 @@ static int s42_video_replay(Prog* p)
 		p_set(527);                     // FLAGW_512 |= 0x8000
 		p_set(627);                     // FLAGW_608 |= 0x80000
 		p_place(59947.35f, 0.0f, 19132.5f, 3.1415927f);
+		radio_set_mode(RADIO_FORCED);   // DAT_01f7d584 = 3: static, radio off or not, until stage 46
 		p_lock(p, false);
 	PROG_END(p)
 }
@@ -1101,6 +1119,7 @@ static int end_before_battle_maria(Prog* p)
 {
 	PROG_BEGIN(p)
 	PROG_STEP(p, 0x16, p_demo(p, DEMO_MARY_BEFORE_BATTLE))
+		npc_delete(0x109);              // 0x4917b0(0x109)
 		p_bgm_hold(false);              // state 0xd: DAT_01f837d0 = 0
 		p_set(33);                      // FLAGW_32 |= 2
 		p_lock(p, false);

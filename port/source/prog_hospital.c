@@ -24,11 +24,14 @@ static int s15_eddie_and_laura(Prog* p)
 }
 
 // After both pizza scenes Eddie sits on at 0x8dd8f4 (motion 0x12c2, facing pi; 0x591a40 and 0x591c10
-// step 0xd). The pizza box and the other props (0x42e, 0x431, 0x42f) are not placed (port/STATUS.md).
+// step 0xd), with the pizza (0x42e, motion 0x282d, 0x8dd934). They also put the table and the ball back
+// at 0x8dd914 and 0x8dd954 (0x431, 0x42f), where the stage's own list has them (stagemdl.c).
 static void eddie_at_pizza(void)
 {
 	static const float at[3] = { 15148.0098f, 167.173523f, 17269.3691f };
 	npc_place(0x108, 0x12c2, at, 3.1415927f);
+	static const float pizza[3] = { 15094.127f, -441.493835f, 17609.9648f };
+	npc_place(0x42e, 0x282d, pizza, 3.1415927f);
 }
 
 // 0x591a40 EvProgEddieEatPizza

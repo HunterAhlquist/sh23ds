@@ -7,7 +7,8 @@
 // plane as a wall the way collision.py makes a .cld wall); here is when each goes up, by the PC's
 // room (0x495220) and flags. Like the rooms' walls they stop James only from their front
 // (clCheckHitDynamicWallCollision 0x525030 tests them with clCheckColumn2WallHit 0x522b50; collide.h).
-// The dynamic floors (clAddDynamicFloor 0x522910) of stages 7 and 34 are left out.
+// The dynamic floors (clAddDynamicFloor 0x522910) are in room208_floors (stage 7) and
+// prog_stagefn.c cube_room_collision (stage 34).
 #include "stagewalls.h"
 #include "collide.h"
 #include "perf.h"
@@ -92,6 +93,30 @@ static int tile_base(const float* me, int base)
 	return tx * 32 + tz - base;
 }
 
+// 0x59bca0, room 208: the tops of the furniture that stands in the way, before the clock is moved
+// and "What was that!?" has played (flag 69) 0x8e5628 and 0x8e56c8, after it 0x8e54e8
+static void room208_floors(bool after)
+{
+	static const float before1[4][3] = { { -59059.5f, -534.6f, 20554.3f }, { -58598.0f, -534.6f, 19710.0f },
+	                                     { -59078.0f, -534.6f, 19592.2f }, { -59500.5f, -534.6f, 20020.9f } };
+	static const float before2[4][3] = { { -58072.0f, -497.2f, 19396.6f }, { -57680.0f, -497.2f, 19396.6f },
+	                                     { -57680.5f, -497.2f, 18850.4f }, { -58670.5f, -497.2f, 18850.4f } };
+	static const float after1[3][3] = { { -58274.0f, -528.7f, 19554.6f }, { -58778.0f, -528.7f, 18850.6f },
+	                                    { -58778.0f, -528.7f, 19295.1f } };
+	static const float after2[4][3] = { { -58778.0f, -528.7f, 18850.6f }, { -58274.0f, -528.7f, 19554.6f },
+	                                    { -57703.0f, -528.7f, 19554.6f }, { -57703.0f, -528.7f, 18850.6f } };
+	static const float after3[4][3] = { { -58778.0f, -528.7f, 19295.1f }, { -58979.5f, -528.7f, 19496.8f },
+	                                    { -58594.5f, -528.7f, 19870.9f }, { -58274.0f, -528.7f, 19554.6f } };
+	if (!after) {
+		col_extra_floor(before1, 4);
+		col_extra_floor(before2, 4);
+	} else {
+		col_extra_floor(after1, 3);
+		col_extra_floor(after2, 4);
+		col_extra_floor(after3, 4);
+	}
+}
+
 // 0x59ef10 (stage 5): its tile switch, the walls only
 static void town_east_tile(int id)
 {
@@ -168,6 +193,7 @@ void stagewalls_tick(int stage, int room, const float* me)
 			} else {
 				ADD(0x8e5088);
 			}
+			room208_floors(f(69));
 			if (!f(82))
 				ADD(0x8e4ef8);
 			else
@@ -182,6 +208,8 @@ void stagewalls_tick(int stage, int room, const float* me)
 	case 21:  // 0x58d2d0
 		if (room == 0x2b)
 			ADD(f(203) ? 0x8da5c0 : 0x8da430);   // the same walls, materials 0xc and 9
+		// the converter leaves two of each list's four planes out: the ledge's top at y -150, behind the
+		// face at z -21450 that stops James, and the slope over it, 25 units past that face at most
 		break;
 	case 26:  // 0x588bf0
 		if (room == 0x59) {
