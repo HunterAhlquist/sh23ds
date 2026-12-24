@@ -649,6 +649,7 @@ static const char* area_music(const char* area)
 
 static void load_current(void)
 {
+	u64 t0 = svcGetSystemTick();
 	neighbours_clear();
 	stream_flush(s_nareas ? s_areas[s_area] : "");
 	if (s_loaded) {
@@ -667,7 +668,8 @@ static void load_current(void)
 	}
 	char cpath[160];
 	snprintf(cpath, sizeof cpath, PACK_DIR "/bg/%s/%s.s3l", s_areas[s_area], s_rooms[s_room]);
-	u64 t0 = svcGetSystemTick();
+	perf_part("ld_free", t0);
+	t0 = svcGetSystemTick();
 	// the files the reader thread fetched while the door faded out (warp_prefetch), if any
 	StreamJob* pre = stream_take_named(s_areas[s_area], s_rooms[s_room]);
 	stream_drop_prefetch();
@@ -961,12 +963,14 @@ static void apply_warp(void)
 	}
 	s_async_arrival = false;
 	perf_crumb("door: room loaded");
+	u64 ts = svcGetSystemTick();
 	if (s_opt.camera == 1) {             // the behind camera's rays find this room ready (camray.h)
 		camray_warm(&s_cur);
 		for (int i = 0; i < s_nnb; i++)
 			camray_warm(&s_nb[i]);
 	}
-	u64 ts = svcGetSystemTick();
+	perf_part("ld_ray", ts);
+	ts = svcGetSystemTick();
 	stagemdl_preload(ev_stage(), s_px, s_pz);   // the placed models in range, behind the fade
 	perf_part("ld_stagemdl", ts);
 	stream_drop_files();                 // read ahead for enemies that did not come after all
@@ -6031,7 +6035,7 @@ static void compare_frames(const C3D_Mtx* proj, const C3D_Mtx* mv, const C3D_Mtx
 			file = !file;
 		}
 		frame_opt_set(P[k].opt < 0 ? opt : P[k].opt);
-		s_map_cull = P[k].cull;
+		s_map_cull = chr_cull = P[k].cull;
 		frame_kick_enable(P[k].kick);
 		vtxmem_enable(P[k].vtx);
 		// on a console the first picture with the procedural fade (GPUOPT_FADE off) after one with the
@@ -6086,7 +6090,7 @@ static void compare_frames(const C3D_Mtx* proj, const C3D_Mtx* mv, const C3D_Mtx
 			room_swap_file(&s_nb[i]);
 	}
 	frame_opt_set(opt);
-	s_map_cull = cull;
+	s_map_cull = chr_cull = cull;
 	frame_kick_enable(true);
 	vtxmem_enable(true);
 	fprintf(s_at_log, " %s\n", supersample_status());
@@ -6199,7 +6203,7 @@ int main(void)
 			if (!strcmp(key, "flashpc")) s_flash_pc = val != 0, s_env_dirty = true;   // 0: the beam before the PC's formula
 			if (!strcmp(key, "perflog")) s_perflog = val != 0;
 			if (!strcmp(key, "gpucost")) gpucost_enable(val != 0);   // the GPU cost model (gpucost.h)
-			if (!strcmp(key, "mapcull")) s_map_cull = val != 0;
+			if (!strcmp(key, "mapcull")) s_map_cull = chr_cull = val != 0;
 			if (!strcmp(key, "mapmips")) room_set_map_mipmaps(val != 0);   // the map's mipmaps (room.c)     // the map culled per eye (box_test)
 			if (!strcmp(key, "memlog")) s_memlog = val != 0;
 			if (!strcmp(key, "memtest")) s_memtest = val;

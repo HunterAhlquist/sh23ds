@@ -41,7 +41,7 @@ Switches in `debug.txt` on the SD card (`sdmc:/3ds/sh23ds/debug.txt`):
 | `gputest <bits>` | draws a pass into a corner of 8 x 8 pixels only, so `gputime` shows what it costs without its pixels: 1 the map, 2 the characters, 4 the fog |
 | `gputime 1` | the GPU's own time for each pass, on a console: the frame stops after each and waits for the GPU. The `parts` lines get `g_map`, `g_chr`, `g_decal`, `g_shadow`, `g_water` (with blood and spray), `g_fog`, `g_soft`, `g_ui` and `g_touch`; the frame as a whole is slower for it |
 | `gpucost 1` | the GPU cost model (`source/gpucost.c`): a `gpucost` line every 60 frames with each pass's pixels and vertices per eye (see 3D) |
-| `mapcull 0` | sends every map triangle, as before the map was culled per eye (see 3D), for comparing GPU times |
+| `mapcull 0` | sends every map triangle, as before the map was culled per eye (see 3D), and every character, in view or not (`chr.c` `out_of_view`), for comparing GPU times |
 
 The log lines are kept in memory and written once a second, after the frame's timing has been
 taken, because an SD card write costs tens of milliseconds and would otherwise show up as the very

@@ -41,8 +41,12 @@ static bool wait_and_reap(void)
 // The allocator has no lock, so all of this is the main thread's (threadGetCurrent is NULL there)
 static bool hold(void* p)
 {
-	if (!p || threadGetCurrent() || !frame_gpu_reads())
+	if (!p || threadGetCurrent())
 		return false;
+	if (!frame_gpu_reads()) {
+		gpufree_reap();              // a door: the old room's memory is all there for the new one
+		return false;
+	}
 	if (s_n == HELD)
 		return !wait_and_reap();     // closing: lost, the process ends
 	s_held[s_n++] = p;

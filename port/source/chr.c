@@ -591,6 +591,40 @@ static Tex3DS_Texture tex_import(const void* d, long n, C3D_Tex* t)
 	return r;
 }
 
+// Character.ball, for out_of_view below
+static void balls_make(Character* c)
+{
+	float lo[CHR_MAX_BONES][3], hi[CHR_MAX_BONES][3];
+	for (u32 b = 0; b < c->n_bones; b++)
+		for (int k = 0; k < 3; k++)
+			lo[b][k] = 1e9f, hi[b][k] = -1e9f;
+	for (u32 i = 0; i < c->n_draws; i++) {
+		const ChrDraw* d = &c->draws[i];
+		for (u32 n = 0; n < d->index_count; n++) {
+			const float* p = (const float*)((const u8*)c->vertices + d->indices[n] * CHR_VERTEX_SIZE);
+			const u8* q = (const u8*)&p[5];      // four palette slots x 3, four weights
+			for (int j = 0; j < 4; j++) {
+				u32 b = d->palette[q[j] / 3 % CHR_PALETTE_MAX];
+				if (!q[4 + j] || b >= c->n_bones)
+					continue;
+				for (int k = 0; k < 3; k++) {
+					lo[b][k] = fminf(lo[b][k], p[k]);
+					hi[b][k] = fmaxf(hi[b][k], p[k]);
+				}
+			}
+		}
+	}
+	for (u32 b = 0; b < c->n_bones; b++) {
+		float r = 0.0f;
+		for (int k = 0; k < 3; k++) {
+			float h = (hi[b][k] - lo[b][k]) * 0.5f;
+			c->ball[b][k] = lo[b][k] + h;
+			r += h * h;
+		}
+		c->ball[b][3] = hi[b][0] < lo[b][0] ? -1.0f : sqrtf(r) * 1.02f + 1.0f;
+	}
+}
+
 bool chr_load(Character* c, const char* dir, const char* name, char* err, size_t errlen)
 {
 	memset(c, 0, sizeof *c);
@@ -697,6 +731,7 @@ bool chr_load(Character* c, const char* dir, const char* name, char* err, size_t
 	memset(c->parts, 0xff, sizeof c->parts);
 	parts_from_layout(c, name);
 	sort_make(c);
+	balls_make(c);
 	return true;
 }
 
@@ -1012,8 +1047,54 @@ void chr_pose_blend(Character* c, const Anim* a, float frame, ChrBlend* b, float
 	pose_finish_look(c, local, b);
 }
 
+// Whether nothing of it can be in view: every bone's ball is outside the same side of the view volume. A
+// vertex lies between where its bones put it, so inside the balls' hull. 3DS-only, and no pixel changes. The
+// view's sides come from the uniforms, as in sort_view.
+bool chr_cull = true;
+
+static bool out_of_view(const Character* c, int uBones)
+{
+	if (!chr_cull || c->live || uBones < 8)
+		return false;
+	const C3D_FVec* P = &C3D_FVUnif[GPU_VERTEX_SHADER][uBones - 8];
+	const C3D_FVec* M = &C3D_FVUnif[GPU_VERTEX_SHADER][uBones - 4];
+	float clip[4][4], side[6][4];
+	for (int r = 0; r < 4; r++)
+		for (int k = 0; k < 4; k++)
+			clip[r][k] = P[r].x * M[0].c[3 - k] + P[r].y * M[1].c[3 - k] + P[r].z * M[2].c[3 - k] + P[r].w * M[3].c[3 - k];
+	for (int i = 0; i < 6; i++) {        // x, y in -w..w, z in -w..0
+		float n = 0.0f;
+		for (int k = 0; k < 4; k++) {
+			side[i][k] = i == 5 ? -clip[2][k] : clip[3][k] + (i & 1 ? -clip[i >> 1][k] : clip[i >> 1][k]);
+			n += k < 3 ? side[i][k] * side[i][k] : 0.0f;
+		}
+		n = n > 0.0f ? 1.0f / sqrtf(n) : 0.0f;
+		for (int k = 0; k < 4; k++)
+			side[i][k] *= n;
+	}
+	int out = 0x3f;
+	for (u32 b = 0; b < c->n_bones && out; b++) {
+		const float* o = c->ball[b];
+		if (o[3] < 0.0f)
+			continue;
+		const Mtx34* s = &c->skin[b];
+		float at[3], scale = 0.0f;
+		for (int r = 0; r < 3; r++)
+			at[r] = s->m[r][0] * o[0] + s->m[r][1] * o[1] + s->m[r][2] * o[2] + s->m[r][3];
+		for (int k = 0; k < 3; k++)
+			scale = fmaxf(scale, s->m[0][k] * s->m[0][k] + s->m[1][k] * s->m[1][k] + s->m[2][k] * s->m[2][k]);
+		const float r = o[3] * (scale > 1.01f ? sqrtf(scale) : 1.0f);
+		for (int i = 0; i < 6; i++)
+			if (out >> i & 1 && side[i][0] * at[0] + side[i][1] * at[1] + side[i][2] * at[2] + side[i][3] >= -r)
+				out &= ~(1 << i);
+	}
+	return out != 0;
+}
+
 void chr_draw(Character* c, int uBones)
 {
+	if (out_of_view(c, uBones))
+		return;
 	C3D_BufInfo* bi = C3D_GetBufInfo();
 	BufInfo_Init(bi);
 	BufInfo_Add(bi, c->live ? c->vertices : vtxmem(c->vertices, c->n_vertices * CHR_VERTEX_SIZE, VTX_MODEL),

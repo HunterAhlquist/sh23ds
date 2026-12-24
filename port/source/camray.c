@@ -12,20 +12,22 @@
 #define MAX_ROOMS 16
 #define CELL 300.0f                      // world units (500 to the metre)
 #define MAX_CELLS 64                     // a side; larger areas get larger cells
-#define STEP 1500                        // triangles a frame for a grid made during play (camray_set)
+#define STEP 5000                        // triangles or vertices a frame for a grid made during play (camray_set)
 #define REF(b, t) ((u32)(b) << 18 | (u32)(t))
 
-// A grid is made in three passes over the room's opaque triangles (their bounds, the refs per cell,
-// the refs), all at once behind a door's black (camray_warm) or STEP triangles a frame for a room
-// streamed in during play. Until it is ready that room's triangles are not tested.
-enum { G_BOUNDS, G_COUNT, G_FILL, G_READY, G_FAILED };
+// A grid is made in five passes: the opaque triangles' vertices marked, their bounds, the cell of each
+// vertex, then over the triangles again the refs per cell and the refs. All at once behind a door's
+// black (camray_warm) or STEP triangles or vertices a frame for a room streamed in during play. Until
+// it is ready that room's triangles are not tested.
+enum { G_MARK, G_BOUNDS, G_PLACE, G_COUNT, G_FILL, G_READY, G_FAILED };
 
 typedef struct {
 	const Room* room;                    // the room it is for, found by its vertices (NULL: free)
 	const void* vertices;
 	u32 n_vertices, n_indices;
 	int state;
-	u32 bi, ti;                          // where the pass goes on: batch, triangle
+	u32 bi, ti;                          // where the pass goes on: batch, triangle (or vertex)
+	u8* at;                              // while it is made: each vertex's cell + 1, x and z; 0: not opaque
 	float lo[2], hi[2];                  // the bounds on the ground plane
 	float x0, z0, cell;
 	int nx, nz;
@@ -48,6 +50,7 @@ static void grid_free(Grid* g)
 	free(g->start);
 	free(g->refs);
 	free(g->cur);
+	free(g->at);
 	memset(g, 0, sizeof *g);
 }
 
@@ -80,39 +83,33 @@ static Grid* find(const Room* r, bool make)
 			continue;
 		grid_free(g);
 		g->room = r, g->vertices = r->vertices, g->n_vertices = r->n_vertices, g->n_indices = r->n_indices;
-		g->state = G_BOUNDS;
+		g->state = G_MARK;
 		return g;
 	}
 	return NULL;
-}
-
-// The cells a triangle's ground-plane box covers
-static void cells_of(const Grid* g, const Room* r, const u16* ix, int c[4])
-{
-	float lx = 1e30f, hx = -1e30f, lz = 1e30f, hz = -1e30f;
-	for (int k = 0; k < 3; k++) {
-		const float* p = vtx(r, ix[k]);
-		lx = fminf(lx, p[0]), hx = fmaxf(hx, p[0]), lz = fminf(lz, p[2]), hz = fmaxf(hz, p[2]);
-	}
-	c[0] = (int)((lx - g->x0) / g->cell), c[1] = (int)((lz - g->z0) / g->cell);
-	c[2] = (int)((hx - g->x0) / g->cell), c[3] = (int)((hz - g->z0) / g->cell);
-	c[0] = c[0] < 0 ? 0 : c[0], c[1] = c[1] < 0 ? 0 : c[1];
-	c[2] = c[2] >= g->nx ? g->nx - 1 : c[2], c[3] = c[3] >= g->nz ? g->nz - 1 : c[3];
 }
 
 // The end of a pass: the next one set up
 static bool pass_end(Grid* g)
 {
 	g->bi = g->ti = 0;
-	if (g->state == G_BOUNDS) {
+	switch (g->state) {
+	case G_MARK:
+		g->lo[0] = g->lo[1] = 1e30f, g->hi[0] = g->hi[1] = -1e30f;
+		g->state = G_BOUNDS;
+		return true;
+	case G_BOUNDS:
 		if (g->lo[0] > g->hi[0] || g->room->n_batches >= (1u << 14))
 			return false;
 		g->cell = fmaxf(CELL, fmaxf(g->hi[0] - g->lo[0], g->hi[1] - g->lo[1]) / MAX_CELLS + 1.0f);
 		g->x0 = g->lo[0], g->z0 = g->lo[1];
 		g->nx = (int)((g->hi[0] - g->lo[0]) / g->cell) + 1, g->nz = (int)((g->hi[1] - g->lo[1]) / g->cell) + 1;
 		g->start = calloc(g->nx * g->nz + 1, sizeof(u32));
-		g->state = G_COUNT;
+		g->state = G_PLACE;
 		return g->start != NULL;
+	case G_PLACE:
+		g->state = G_COUNT;
+		return true;
 	}
 	int ncell = g->nx * g->nz;
 	if (g->state == G_COUNT) {
@@ -127,21 +124,82 @@ static bool pass_end(Grid* g)
 		return true;
 	}
 	free(g->cur);
+	free(g->at);
 	g->cur = NULL;
+	g->at = NULL;
 	g->state = G_READY;
 	camray_stat[3]++;
 	return true;
 }
 
-// Up to budget triangles more of g's passes (0: to the end); true when it is ready.
+// The two passes over the vertices, from g->ti: the ground-plane bounds of those marked, and the cell of
+// each. Returns how many it did.
+static u32 vertex_step(Grid* g, u32 most)
+{
+	u32 n = g->n_vertices - g->ti < most ? g->n_vertices - g->ti : most;
+	const u8* v = (const u8*)g->vertices + g->ti * ROOM_VERTEX_SIZE;
+	u8* at = g->at + g->ti * 2;
+	float lx = g->lo[0], lz = g->lo[1], hx = g->hi[0], hz = g->hi[1];
+	for (u32 i = 0; i < n; i++, v += ROOM_VERTEX_SIZE, at += 2) {
+		if (!at[0])
+			continue;
+		const float x = ((const float*)v)[0], z = ((const float*)v)[2];
+		if (g->state == G_BOUNDS) {
+			lx = x < lx ? x : lx, hx = x > hx ? x : hx;
+			lz = z < lz ? z : lz, hz = z > hz ? z : hz;
+		} else {                         // + 1, as 0 is a vertex left out
+			at[0] = (u8)((int)((x - g->x0) / g->cell) + 1);
+			at[1] = (u8)((int)((z - g->z0) / g->cell) + 1);
+		}
+	}
+	g->lo[0] = lx, g->lo[1] = lz, g->hi[0] = hx, g->hi[1] = hz;
+	g->ti += n;
+	return n;
+}
+
+// The three passes over the triangles, from g->bi and g->ti: their vertices marked, the refs per cell
+// counted, the refs written. Reading the vertices themselves here took a console 85 ms in a hospital room.
+static u32 tri_step(Grid* g, u32 most)
+{
+	const RoomBatch* b = &g->room->batches[g->bi];
+	const u32 count = opaque(b) ? b->index_count / 3 : 0;
+	const u32 n = count - g->ti < most ? count - g->ti : most;
+	const u16* ix = b->indices + g->ti * 3;
+	u8* at = g->at;
+	for (u32 i = 0; i < n; i++, ix += 3) {
+		u8 *p = at + ix[0] * 2, *q = at + ix[1] * 2, *r = at + ix[2] * 2;
+		if (g->state == G_MARK) {
+			p[0] = q[0] = r[0] = 1;
+			continue;
+		}
+		int x0 = p[0], x1 = p[0], z0 = p[1], z1 = p[1];
+		x0 = q[0] < x0 ? q[0] : x0, x1 = q[0] > x1 ? q[0] : x1, z0 = q[1] < z0 ? q[1] : z0, z1 = q[1] > z1 ? q[1] : z1;
+		x0 = r[0] < x0 ? r[0] : x0, x1 = r[0] > x1 ? r[0] : x1, z0 = r[1] < z0 ? r[1] : z0, z1 = r[1] > z1 ? r[1] : z1;
+		for (int z = z0 - 1; z < z1; z++)
+			for (int x = x0 - 1; x < x1; x++) {
+				int k = z * g->nx + x;
+				if (g->state == G_COUNT)
+					g->start[k + 1]++;
+				else
+					g->refs[g->cur[k]++] = REF(g->bi, g->ti + i);
+			}
+	}
+	g->ti += n;
+	if (g->ti >= count)
+		g->bi++, g->ti = 0;
+	return n;
+}
+
+// Up to budget triangles or vertices more of g's passes (0: to the end); true when it is ready.
 static bool grid_step(Grid* g, u32 budget)
 {
 	const Room* r = g->room;
-	if (!g->bi && !g->ti && g->state == G_BOUNDS)
-		g->lo[0] = g->lo[1] = 1e30f, g->hi[0] = g->hi[1] = -1e30f;
-	for (u32 done = 0; g->state < G_READY;) {
-		if (g->bi >= r->n_batches) {
-			if (!pass_end(g)) {
+	if (g->state == G_MARK && !g->at)
+		g->at = calloc(g->n_vertices, 2);
+	for (u32 left = budget ? budget : ~0u; g->state < G_READY;) {
+		bool verts = g->state == G_BOUNDS || g->state == G_PLACE;
+		if (!g->at || (verts ? g->ti >= g->n_vertices : g->bi >= r->n_batches)) {
+			if (!g->at || !pass_end(g)) {
 				const Room* keep = g->room;
 				grid_free(g);
 				g->room = keep, g->vertices = keep->vertices, g->n_vertices = keep->n_vertices;
@@ -150,33 +208,10 @@ static bool grid_step(Grid* g, u32 budget)
 			}
 			continue;
 		}
-		const RoomBatch* b = &r->batches[g->bi];
-		if (g->ti >= (opaque(b) ? b->index_count / 3 : 0)) {
-			g->bi++, g->ti = 0;
-			continue;
-		}
-		if (budget && done++ >= budget)
+		if (budget && !left)
 			return false;
-		const u16* ix = b->indices + g->ti * 3;
-		if (g->state == G_BOUNDS) {
-			for (int k = 0; k < 3; k++) {
-				const float* p = vtx(r, ix[k]);
-				g->lo[0] = fminf(g->lo[0], p[0]), g->hi[0] = fmaxf(g->hi[0], p[0]);
-				g->lo[1] = fminf(g->lo[1], p[2]), g->hi[1] = fmaxf(g->hi[1], p[2]);
-			}
-		} else {
-			int c[4];
-			cells_of(g, r, ix, c);
-			for (int z = c[1]; z <= c[3]; z++)
-				for (int x = c[0]; x <= c[2]; x++) {
-					int k = z * g->nx + x;
-					if (g->state == G_COUNT)
-						g->start[k + 1]++;
-					else
-						g->refs[g->cur[k]++] = REF(g->bi, g->ti);
-				}
-		}
-		g->ti++;
+		u32 did = verts ? vertex_step(g, left) : tri_step(g, left);
+		left -= budget ? did : 0;
 	}
 	return g->state == G_READY;
 }
