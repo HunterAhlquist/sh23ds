@@ -5948,6 +5948,7 @@ static void compare_frames(const C3D_Mtx* proj, const C3D_Mtx* mv, const C3D_Mtx
 			return;
 	const int opt = frame_opt_get();
 	const bool cull = s_map_cull;
+	s_anim_dt = 0.0f;                    // the characters' poses stand too (the next frame sets it again)
 	bool file = false;                   // the rooms' triangles stand in the file's order
 	for (int k = 0; k < NP; k++) {
 		if (file == P[k].order) {
