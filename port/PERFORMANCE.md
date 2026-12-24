@@ -181,7 +181,7 @@ The c3d cpu column includes everything the main thread does between `C3D_FrameBe
 `C3D_FrameEnd`, so the shadow volumes show up there: 1.5 ms of building for two casters plus the
 two stencil passes and the darkening quad.
 
-**Cha**Shadow volumes.** With the flashlight on they are the pass that fills the most: each volume is a sheaf of long walls away
+**Shadow volumes.** With the flashlight on they are the pass that fills the most: each volume is a sheaf of long walls away
 from the light, drawn twice into the stencil buffer. Up to 7 screens of 400 x 240 in the fight with the hotel's two Pyramid
 Heads (ru25), where a console's GPU went from 7 ms a frame to 17 and more, and up to 18 for a room's own shadow model
 (ap42). Sweeps of the rooms miss them unless they say `lit` (TESTING.md), as a new game has no flashlight.
@@ -189,9 +189,13 @@ Heads (ru25), where a console's GPU went from 7 ms a frame to 17 and more, and u
 Each lit run of a strip and each face of a map object is a closed volume of its own, as on the PC, so an edge that two of
 them share got two walls on the same spot, one counted up and one down. `shadow.c` `wall()` now holds an object's walls
 until it is done and drops such pairs (`gpuopt` 128): half the walls of the 83 character shadow models, six in ten of a
-monster's.
+monster's. Azahar, screens of stencil: ap42 18.3 to 8.9, ap46 10.7 to 3.5, ps45 14.3 to 10.7, the middle room 1.1 to 0.8; a
+Lying Figure in the light 1.8 to 1.0, a nurse 3.1 to 1.4, a Pyramid Head 2.1 to 1.1. Not timed on a console yet.
 
-rop shadows of the lit rooms cost less: about 230 triangles and 0.4 ms of CPU for a Lying
+The rooms' volumes stop at `MAP_TRIS` triangles a frame. At 4,096 two rooms lost shadows to it (the hotel's rr25 and the
+bowling alley's bw05); they need 4,960 at most without the pairs, and the limit is now 6,144.
+
+The drop shadows of the lit rooms cost less: about 230 triangles and 0.4 ms of CPU for a Lying
 Figure, one translucent draw. The fog's wall test runs over the walls within 5000 of the fog
 centre (3 to 6 in the town and the prison), and the Eddie rooms add up to 48 blow puffs to the
 fog sprites.

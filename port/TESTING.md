@@ -77,7 +77,8 @@ something that moves by itself. Pictures that differ much are saved as `frame_<n
 A new game has no flashlight, so the rooms above are the unlit ones: `autotest warps 0 570 compare lit` gives James the
 light. The same day with it, 234 rooms, 1,768 views: as above, but the see-through parts' order 27 pixels at most, the soft filter
 by up to 59 of 255 on 1,541 pixels (bw09: looked at, the same to the eye at five times the size), and the walls left out of the shadow volumes
-12 pixels at most. For fights and scenes, `pt compare 100` in a playtest script runs the same test on the frame it stands at and
+change 1 to 48 pixels in some 30 views, dots along a shadow's edge, with two larger: 491 pixels by 2 of 255 on a wall that
+is all but black (th05) and 143 pixels, 10 of them by more than 16 (ru53, one run in ten). For fights and scenes, `pt compare 100` in a playtest script runs the same test on the frame it stands at and
 on every hundredth after it, in `pt fast` too. Views where `again` or `plain2` is not 0 hold something that goes on
 with every drawing (a flash, the motion blur) and say nothing. Thirteen fights and walks, 783 steady views: the shadow walls
 10 pixels at most, the map, the buffer switches, the early start and the vertices in VRAM none.

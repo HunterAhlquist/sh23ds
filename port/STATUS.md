@@ -209,7 +209,8 @@ Details and commands are in TESTING.md. In short:
   models; 234 rooms look the same with the GPU shortcuts on and off, but for the finest detail under the
   soft filter (TESTING.md). On the console 15 doors took 6.4 s of black in all, 37.3 before the archives. Not run there
   yet: the hold on freed memory (`gpufree.c`) against the freeze at the end of `hp_ele`, the skipped
-  characters (`chr.c` `out_of_view`) and the faster camera grid (`camray.c`).
+  characters (`chr.c` `out_of_view`), the faster camera grid (`camray.c`) and the shadow volumes without the
+  walls that cancel (`shadow.c`).
 - 2026-12-23, on a New 3DS XL without a button press (`tools/console/console.py`): builds and changed
   pack files go over Wi-Fi, playtest scripts and timed scenes run and bring their logs back, and a
   crash (on the main thread, on another one, or an abort) is back in the test agent after 28 to 30 s,

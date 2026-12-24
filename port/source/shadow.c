@@ -247,6 +247,8 @@ static void maps_release(void);
 // and the other down: nothing comes of the two but their pixels, and the walls are nine tenths of what
 // the volumes fill. So an object's walls wait here until it is done, such pairs drop out, and the
 // rest are drawn. A pair that is missed (the list was full in between) only costs its pixels.
+// Where a surface lies in the pair's own plane (edge on to the light, so all but black) the two did not
+// quite cancel; without them it is evenly in shadow.
 #define WALLS 1024
 #define WALL_HASH 2048
 
@@ -872,7 +874,7 @@ void shadow_cast_demo(const Character* c, const C3D_Mtx* model, int kind)
 #define MAP_EPS 4.0f             // 3DS-only (shadow_cast_maps)
 #define MAX_OFF 64
 #define MAP_WAIT 8               // frames the reader thread gets before the file is read here
-#define MAP_TRIS 4096
+#define MAP_TRIS 6144            // the most a room asked for in 570 arrivals: 4,960 (bw05); half of MAX_VERTS
 
 typedef struct {
 	char name[16];               // the room file, "ap104"
