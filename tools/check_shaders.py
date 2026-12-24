@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 """Checks the vertex programs (port/source/*.v.pica) for what Azahar draws and a console's GPU hangs on:
-an output register's component written twice, or an output register only partly written.
-
-Reads straight through a program; a component written in both arms of a branch would be reported, so
-write outputs outside of branches.
+an output register with a component that is never written, "mov outview.xyz, r1" for one (2026-12-24, New
+3DS XL: the first room after it never finished). A second write to a component is fine there.
 """
 import glob
 import os
@@ -17,7 +15,7 @@ NO_DEST = ('cmp', 'nop', 'end', 'emit', 'setemit', 'jmpc', 'jmpu', 'call', 'call
 
 def check(path):
     outs, written, bad = {}, {}, []
-    for no, line in enumerate(open(path), 1):
+    for line in open(path):
         line = line.split(';')[0].strip()
         m = re.match(r'\.out\s+(\S+)\s+(\S+)', line)
         if m and m[1] != '-':
@@ -26,10 +24,7 @@ def check(path):
         m = re.match(r'([a-z]\w*)\s+([A-Za-z_]\w*)(?:\.([xyzwrgbastpq]+))?\s*,', line)
         if not m or m[1] in NO_DEST or m[2] not in outs:
             continue
-        for c in m[3] or 'xyzw':
-            if c in written.setdefault(m[2], set()):
-                bad.append('%s:%d: %s.%s is written a second time' % (path, no, m[2], c))
-            written[m[2]].add(c)
+        written.setdefault(m[2], set()).update(m[3] or 'xyzw')
     for name in outs:
         missing = ''.join(c for c in 'xyzw' if c not in written.get(name, ()))
         if missing:

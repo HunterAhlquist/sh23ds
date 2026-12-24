@@ -740,6 +740,7 @@ static Character* load_model(const char* pack_dir, int upto, const DemChar* rec,
 	}
 	*own = true;
 	*morph = morph_load(dir, model, c);
+	c->live = *morph != NULL;
 	return c;
 }
 

@@ -50,6 +50,7 @@ typedef struct {
 	void* kg1;                   // <name>.kg1 shadow model (shadow.c), NULL when there is none
 	u32 kg1_size;
 	struct ChrSort* sort;        // chr.c: the transparent triangles, sorted for each view; NULL: none
+	bool live;                   // the vertices change while it is drawn (a scene's faces): no copy (vtxmem.h)
 	u32 parts[4];                // poses drawn, one bit each (draw flags bits 8..15); all at load
 } Character;
 

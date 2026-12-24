@@ -1,6 +1,7 @@
 #include "itemview.h"
 #include "chr.h"
 #include "skin_shbin.h"
+#include "vtxmem.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -192,6 +193,7 @@ C3D_Tex* itemview_render(int item, float angle)
 	if (!s_ready)
 		init();
 	if (!s_rt) {
+		vtxmem_clear();
 		if (!C3D_TexInitVRAM(&s_rt_tex, RT_SIZE, RT_SIZE, GPU_RGBA8))
 			return NULL;
 		s_rt = C3D_RenderTargetCreateFromTex(&s_rt_tex, GPU_TEXFACE_2D, 0, GPU_RB_DEPTH16);

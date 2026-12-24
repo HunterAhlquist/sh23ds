@@ -1,4 +1,5 @@
 #include "room.h"
+#include "vtxmem.h"
 #include "t3xcap.h"
 #include "stream.h"
 #include "perf.h"
@@ -841,6 +842,7 @@ void room_free(Room* room)
 			}
 	free(room->chunk_mem);
 	free(room->batches);
+	vtxmem_drop(room->vertices);
 	if (room->vertices)
 		linearFree(room->vertices);
 	memset(room, 0, sizeof *room);

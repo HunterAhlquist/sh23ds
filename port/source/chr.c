@@ -1,4 +1,5 @@
 #include "chr.h"
+#include "vtxmem.h"
 #include "gpucost.h"
 #include "sdio.h"
 #include <math.h>
@@ -729,6 +730,7 @@ void chr_free(Character* c)
 				linearFree(c->draws[i].indices);
 	free(c->draws);
 	free(c->sort);
+	vtxmem_drop(c->vertices);
 	if (c->vertices)
 		linearFree(c->vertices);
 	for (u32 i = 0; i < CHR_MAX_TEX; i++)
@@ -1014,7 +1016,8 @@ void chr_draw(Character* c, int uBones)
 {
 	C3D_BufInfo* bi = C3D_GetBufInfo();
 	BufInfo_Init(bi);
-	BufInfo_Add(bi, c->vertices, CHR_VERTEX_SIZE, 5, 0x43210);
+	BufInfo_Add(bi, c->live ? c->vertices : vtxmem(c->vertices, c->n_vertices * CHR_VERTEX_SIZE, VTX_MODEL),
+		CHR_VERTEX_SIZE, 5, 0x43210);
 	// Consecutive draws often use the same palette, texture and texenv: only what changes is sent
 	// (each palette slot is three uniform vectors, and citro3d re-sends whatever is written).
 	const ChrDraw* prev = NULL;

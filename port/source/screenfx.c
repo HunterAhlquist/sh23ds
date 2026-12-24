@@ -1,5 +1,6 @@
 #include "screenfx.h"
 #include "screenfx_shbin.h"
+#include "vtxmem.h"
 #include "demo.h"
 #include "stereo.h"
 #include <math.h>
@@ -41,6 +42,7 @@ static void acc_make(int i)
 	if (S.acc[i].rt || S.failed)
 		return;
 	C3D_Tex* t = &S.acc[i].tex;
+	vtxmem_clear();
 	if (C3D_TexInitVRAM(t, ACC_W, ACC_H, GPU_RGBA8)) {
 		S.acc[i].rt = C3D_RenderTargetCreateFromTex(t, GPU_TEXFACE_2D, 0, -1);   // no depth
 		if (S.acc[i].rt) {

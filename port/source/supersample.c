@@ -1,4 +1,5 @@
 #include "supersample.h"
+#include "vtxmem.h"
 #include "framegpu.h"
 #include "picture.h"
 #include "quality.h"
@@ -53,6 +54,7 @@ static bool make_big(int lv)
 {
 	if (S.big)
 		return S.big_level == lv;
+	vtxmem_clear();
 	S.big = C3D_RenderTargetCreate(LEVEL[lv].w, LEVEL[lv].h, GPU_RB_RGBA8, GPU_RB_DEPTH24_STENCIL8);
 	if (!S.big)
 		return false;
@@ -63,6 +65,7 @@ static bool make_big(int lv)
 static bool make_soft(int i)
 {
 	C3D_Tex* tex = &S.soft[i].tex;
+	vtxmem_clear();
 	if (!C3D_TexInitVRAM(tex, i ? 512 : 256, 512, GPU_RGBA8))
 		return false;
 	// the stencil is shadow.c's, as on the screen's target

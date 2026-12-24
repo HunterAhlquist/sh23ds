@@ -34,6 +34,7 @@ Switches in `debug.txt` on the SD card (`sdmc:/3ds/sh23ds/debug.txt`):
 | `fogsprites N`, `shadows 0/1`, `framecap 0/30/60`, `tiledist N`, `fogfill N` | override one `quality.h` knob (see Frame rate) for a test; `fogfill` in tenths of a screen, 0 for no limit |
 | `framekick 0` | hands the GPU the whole frame at its end, as before the early starts (`source/framegpu.c`), for comparison |
 | `gpuopt <bits>` | which of the GPU shortcuts are on, 95 for all (the default): 1 the map without the fragment light unit while no flashlight shines (the same picture), 2 the Picture's soft pass in one draw instead of five (`picture.c`: a pixel's four corners weigh a little differently), 4 the fog sprites' fade from a small texture instead of the procedural one (within 4 of 255), 8 the fog sprites without the rim whose alpha comes to less than 1.5 of 255 (24 to 31 % of their area in the streets), 16 each pass has the GPU read and write only the buffers it needs (`frame_access`); 64 the map's triangles ordered by place as a room loads (`room.c` `space_order`: half the vertices and half the draws in the forest and the streets, the same picture). Tried and taken out: the early depth test over the map's solid parts (0 to 0.6 ms saved, and rubbish on a console's screen that Azahar does not show), and the solid parts from near to far (nothing saved: the GPU tests the depth after the texturing). TESTING.md, "Do the GPU shortcuts change the picture?", is the check for any of these |
+| `vtxram 0` | draws every vertex from the main memory, without the copies in VRAM (`vtxmem.h`) |
 | `gputest <bits>` | draws a pass into a corner of 8 x 8 pixels only, so `gputime` shows what it costs without its pixels: 1 the map, 2 the characters, 4 the fog |
 | `gputime 1` | the GPU's own time for each pass, on a console: the frame stops after each and waits for the GPU. The `parts` lines get `g_map`, `g_chr`, `g_decal`, `g_shadow`, `g_water` (with blood and spray), `g_fog`, `g_soft`, `g_ui` and `g_touch`; the frame as a whole is slower for it |
 | `gpucost 1` | the GPU cost model (`source/gpucost.c`): a `gpucost` line every 60 frames with each pass's pixels and vertices per eye (see 3D) |
@@ -93,6 +94,26 @@ the GPU's last command, which has to fit into 16.7 ms, and the frames of 210 tha
 
 In small rooms, whose frames are half empty, a few more now count as over 17 ms. None is over 18.2: the frame is
 measured from one wake-up after the vertical blank to the next, and no refresh is missed.
+
+**What the vertices cost** (2026-12-24, `gputest`, `vtxram`). Not the vertex program: a map program of 33 instructions in
+place of 51 and a character program of 44 in place of 61 took the same time (7.59 and 7.51 ms of map in `ca15`),
+so the longer ones, long proven, stayed. Not the order of the triangles either: the .map's strips are short and share
+few vertices (1.6 vertices a triangle in `ca15`, whatever the order). It is reading them from the main memory. `vtxmem.c`
+draws from copies in the VRAM the render targets leave free, 2 to 5 MB: the models first, then the map tiles drawn last.
+The copies go when a target needs the room. GPU ms per frame, average over four views, without and with:
+
+| Room | Map | Characters | All |
+| --- | --- | --- | --- |
+| `ca15` forest path | 7.7 / 6.7 | 1.8 / 1.3 | 15.8 / 14.4 |
+| `ca13` forest path, lake | 7.1 / 6.3 | 1.6 / 1.2 | 15.7 / 14.5 |
+| `cb54` street | 4.8 / 3.8 | 1.6 / 1.2 | 13.3 / 11.8 |
+| `cb46` street | 5.0 / 3.8 | 1.0 / 0.8 | 12.8 / 11.3 |
+| `cb03` street | 3.0 / 2.4 | 1.1 / 0.8 | 10.7 / 9.3 |
+| `cc76` street | 1.8 / 1.8 | 1.8 / 1.4 | 10.7 / 9.7 |
+| `ap100` apartments | 3.5 / 3.1 | 1.0 / 0.8 | 7.1 / 6.5 |
+
+A vertex program that leaves a component of an output register unwritten (`mov outview.xyz, r1`) draws in Azahar and
+hangs a console's GPU; `tools/check_shaders.py` finds it.
 
 `gpuopt` 16 saves 2 to 7 % of the GPU's time in small rooms and nothing measurable in the fog. A warp by the
 debug menu, without a door's read ahead, loads in 2.2 to 2.7 s from the console's card.

@@ -47,7 +47,7 @@ it to play normally.
 | `rendermode <n>` / `batch <n>` / `freeze 1` / `ambient <percent>` | renderer experiments |
 
 The playtest commands include `ev <n>`, `use <item>`, `combine <a> <b>`, `press <buttons>`,
-`answer <k>`, `kill`, `attack`, `expect flag <n> <0|1>`, `expect bgm <page>` (the music's situation
+`answer <k>`, `kill`, `attack`, `movies 1` (movies play instead of counting as watched), `expect flag <n> <0|1>`, `expect bgm <page>` (the music's situation
 page, logging the layers' levels), `expect loops <n>` (looping sounds playing), `where` (stage, map,
 room and the step sound under James), `save` / `load <name>` and `fast 1`;
 `riddle <levels> <command>` runs the command only on those riddle levels (`riddle 2,3 press A`). With

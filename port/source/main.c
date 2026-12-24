@@ -74,6 +74,7 @@
 extern u32 camray_stat[4];   // camray.c: the rays' work, for debug.txt "tpcam"
 #include "game/view/sh2cam.h"
 #include "logio.h"
+#include "vtxmem.h"
 #include "map.h"
 #include "movie.h"
 #include "movsubs.h"
@@ -3402,7 +3403,7 @@ static void map_draw_run(const MapDraw* d, int group)
 		s_mapst.moved = off != NULL;
 		C3D_BufInfo* bi = C3D_GetBufInfo();
 		BufInfo_Init(bi);
-		BufInfo_Add(bi, r->vertices, ROOM_VERTEX_SIZE, 4, 0x3210);
+		BufInfo_Add(bi, vtxmem(r->vertices, r->n_vertices * ROOM_VERTEX_SIZE, VTX_MAP), ROOM_VERTEX_SIZE, 4, 0x3210);
 		s_mapst.r = r;
 	}
 	RoomMaterial* m = &r->materials[b->material < r->n_materials ? b->material : 0];
@@ -5974,22 +5975,22 @@ static u32 draw_top(const PictureTarget* t, const C3D_Mtx* proj, const C3D_Mtx* 
 // frame_<n>_all.bmp and frame_<n>_plain.bmp, n = room * 10 + view (a shortcut alone: over 1000 pixels).
 static void compare_frames(const C3D_Mtx* proj, const C3D_Mtx* mv, const C3D_Mtx* ortho, u32 clear)
 {
-	static const struct Way { const char* name; int opt; bool order, cull, kick; } ONE[] = {
+	static const struct Way { const char* name; int opt; bool order, cull, kick, vtx; } ONE[] = {
 		{ "warm", 0, false, false, false },   // not compared: what the first draw of a frozen frame settles
-		{ "plain", 0, false, false, false }, { "all", -1, true, true, true },
-		{ "again", -1, true, true, true }, { "map", GPUOPT_MAP, false, false, false },
+		{ "plain", 0, false, false, false }, { "all", -1, true, true, true, true },
+		{ "again", -1, true, true, true, true }, { "map", GPUOPT_MAP, false, false, false },
 		{ "soft", GPUOPT_SOFT, false, false, false }, { "fade", GPUOPT_FADE, false, false, false },
 		{ "rim", GPUOPT_RIM, false, false, false }, { "access", GPUOPT_ACCESS, false, false, false },
 		{ "order", 0, true, false, false }, { "cull", 0, true, true, false },
-		{ "kick", 0, false, false, true },
+		{ "kick", 0, false, false, true }, { "vtx", 0, false, false, false, true },
 	};
 	// "... steady": as the game draws, ten times in a row, and the plain way after it and after itself
 	static const struct Way STEADY[] = {
 		{ "warm", 0, false, false, false }, { "plain", 0, false, false, false },
-		{ "all", -1, true, true, true }, { "again", -1, true, true, true }, { "s3", -1, true, true, true },
-		{ "s4", -1, true, true, true }, { "s5", -1, true, true, true }, { "s6", -1, true, true, true },
-		{ "s7", -1, true, true, true }, { "s8", -1, true, true, true }, { "s9", -1, true, true, true },
-		{ "s10", -1, true, true, true }, { "p1", 0, false, false, false }, { "p2", 0, false, false, false },
+		{ "all", -1, true, true, true, true }, { "again", -1, true, true, true, true }, { "s3", -1, true, true, true, true },
+		{ "s4", -1, true, true, true, true }, { "s5", -1, true, true, true, true }, { "s6", -1, true, true, true, true },
+		{ "s7", -1, true, true, true, true }, { "s8", -1, true, true, true, true }, { "s9", -1, true, true, true, true },
+		{ "s10", -1, true, true, true, true }, { "p1", 0, false, false, false }, { "p2", 0, false, false, false },
 	};
 	const struct Way* P = s_at_steady ? STEADY : ONE;
 	const int NP = s_at_steady ? (int)(sizeof STEADY / sizeof *STEADY) : (int)(sizeof ONE / sizeof *ONE);
@@ -6013,6 +6014,7 @@ static void compare_frames(const C3D_Mtx* proj, const C3D_Mtx* mv, const C3D_Mtx
 		frame_opt_set(P[k].opt < 0 ? opt : P[k].opt);
 		s_map_cull = P[k].cull;
 		frame_kick_enable(P[k].kick);
+		vtxmem_enable(P[k].vtx);
 		// on a console the first picture with the procedural fade (GPUOPT_FADE off) after one with the
 		// texture comes out wrong, which only this test ever draws: once more then
 		static bool faded;
@@ -6066,6 +6068,7 @@ static void compare_frames(const C3D_Mtx* proj, const C3D_Mtx* mv, const C3D_Mtx
 	frame_opt_set(opt);
 	s_map_cull = cull;
 	frame_kick_enable(true);
+	vtxmem_enable(true);
 	fprintf(s_at_log, " %s\n", supersample_status());
 	fflush(s_at_log);
 }
@@ -6187,6 +6190,7 @@ int main(void)
 			if (!strcmp(key, "framekick")) frame_kick_enable(val != 0);
 			if (!strcmp(key, "gputime")) frame_gpu_parts_enable(val != 0);
 			if (!strcmp(key, "gputest")) frame_test_set(val);
+			if (!strcmp(key, "vtxram")) vtxmem_enable(val != 0);
 			if (!strcmp(key, "gpuopt")) frame_opt_set(val);
 			if (!strcmp(key, "sdlegacy")) sdsim_legacy = val != 0;   // reads as before the read-ahead, for A/B tests
 			if (!strcmp(key, "shadowdebug")) shadow_debug(val);

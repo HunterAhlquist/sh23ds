@@ -1,4 +1,5 @@
 #include "stereo.h"
+#include "vtxmem.h"
 #include <math.h>
 #include <stdio.h>
 
@@ -52,6 +53,7 @@ int stereo_frame(bool on, bool world)
 	if (want && !S.right) {
 		// made the first time it is needed, so a 2DS or a player with 3D off never spends the VRAM
 		// (750 KB: colour and depth, the same formats as the left target)
+		vtxmem_clear();
 		S.right = C3D_RenderTargetCreate(240, 400, GPU_RB_RGBA8, GPU_RB_DEPTH24_STENCIL8);
 		if (S.right)
 			C3D_RenderTargetSetOutput(S.right, GFX_TOP, GFX_RIGHT, S.transfer);
