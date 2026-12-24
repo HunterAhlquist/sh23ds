@@ -245,8 +245,12 @@ static bool line_ok(const Grid* g, int ia, int ja, int la, int ib, int jb, int l
 	return layer_near(g, ib, jb, y) == lb;
 }
 
+void (*nav_busy)(void);
+
 static int plan(const Collision* c, const float start[3], const float goal[3], float* out, int max, bool* partial, float* ys)
 {
+	if (nav_busy)
+		nav_busy();
 	*partial = false;
 	if (!c || !c->n_floors)
 		return 0;

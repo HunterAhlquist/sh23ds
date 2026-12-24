@@ -11,5 +11,7 @@ const float* nav_last_heights(void);
 // Open areas: a route over every tile of the area (a folder of bg, or two as "ca,cb") (x, y, z waypoints a few thousand units apart,
 // the goal last), for walks longer than the loaded tiles reach. 0 when there is none.
 int nav_area_route(const char* area, const float start[3], const float goal[3], float* out, int max);
+// Called at every plan: a route over a whole area takes many seconds on a console (devlink_beat). May be NULL.
+extern void (*nav_busy)(void);
 // The floor of the whole open area under (x, z) nearest to y_ref.
 bool nav_area_floor(const char* area, float x, float z, float y_ref, float* y);

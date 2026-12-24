@@ -103,6 +103,7 @@ static char s_walk_goal_map[8];          // the map the walk's goal is in ("" no
 static int area_route_any(const char* map, const char* goal_map, const float s[3], const float g[3], float* out, int max,
                           char used[8])
 {
+	nav_busy = devlink_beat;
 	snprintf(used, 8, "%.2s", map);
 	int n = nav_area_route(used, s, g, out, max);
 	if (n > 0 || !goal_map || !goal_map[0] || !open_area(goal_map) || !strncmp(map, goal_map, 2))

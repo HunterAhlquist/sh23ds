@@ -205,6 +205,8 @@ static bool unhex(u8* out, const char* s, int n)
 
 static struct { char text[LOG_SIZE]; u32 end; LightLock lock; } L;   // end counts every byte ever logged
 
+void devlink_beat(void) { D.beat++; }
+
 void devlink_log(const char* line)
 {
 	if (!D.role)

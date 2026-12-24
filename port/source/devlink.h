@@ -34,6 +34,10 @@ void devlink_log(const char* line);
 // path NULL. args: more argv entries, separated by tabs, or NULL. False without Luma's loader.
 bool devlink_run(const char* path, const char* args);
 
+// The main loop is still at work inside one long step (the playthrough driver looking for a way across
+// the town takes over 30 s on a console): the freeze watch starts counting again.
+void devlink_beat(void);
+
 // What the listener is doing, for the agent's screen.
 const char* devlink_status(void);
 
@@ -42,5 +46,6 @@ const char* devlink_status(void);
 static inline void devlink_start(const char* role) { (void)role; }
 static inline void devlink_set_report(void (*fn)(char* out, size_t size)) { (void)fn; }
 static inline void devlink_log(const char* line) { (void)line; }
+static inline void devlink_beat(void) { }
 
 #endif

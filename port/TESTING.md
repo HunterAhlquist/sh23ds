@@ -239,7 +239,8 @@ the logs back without anyone touching the console. The parts, all 3DS-only:
   the game (`port/source/devlink.c`). Releases are built without it.
 - **Recovery**: a crash in the game's own code, `svcBreak` or a main loop that stands for 30 seconds
   writes `crash.txt` (registers, the callers on the stack, the loop's last steps) and restarts the
-  console. With Luma's autoboot it comes back in the agent (the kernel resets the hardware: after a
+  console. (The playthrough driver's search for a way across the town takes longer than that on a
+  console; it tells the watch it is at work, `devlink_beat`.) With Luma's autoboot it comes back in the agent (the kernel resets the hardware: after a
   restart through APT, Luma leaves the autoboot out and the console ends at the HOME Menu). A crash in
   the system's own code still ends on Luma's screen, which waits for a button.
 
