@@ -86,6 +86,7 @@ typedef struct {
 	int op;
 	char path[128];
 	float volume, layer0;
+	float start;                     // seconds into the file to start at (audio_play_layers_at)
 } Req;
 static Req s_req[2];                 // music, voice
 
@@ -110,7 +111,7 @@ static char s_problem[64];           // audio_problem(): what the player should 
 
 static void chan_update(Chan* c);
 static void chan_stop(Chan* c);
-static bool play_unlocked(Chan* c, const char* path, float volume, float layer0);
+static bool play_unlocked(Chan* c, const char* path, float volume, float layer0, float start);
 
 static void retry_after_failure(int i, const Req* r)
 {
@@ -146,7 +147,7 @@ static void service(void)
 		if (r.op == REQ_STOP) {
 			chan_stop(c);
 		} else if (r.op == REQ_PLAY) {
-			if (play_unlocked(c, r.path, r.volume, r.layer0)) {
+			if (play_unlocked(c, r.path, r.volume, r.layer0, r.start)) {
 				s_retry[i].waiting = false;
 			} else {
 				chan_stop(c);
@@ -175,7 +176,7 @@ static void refill_thread(void* arg)
 	}
 }
 
-static void request(Chan* c, int op, const char* path, float volume, float layer0)
+static void request(Chan* c, int op, const char* path, float volume, float layer0, float start)
 {
 	Req* r = &s_req[c == &s_voice];
 	LightLock_Lock(&s_req_lock);
@@ -184,6 +185,7 @@ static void request(Chan* c, int op, const char* path, float volume, float layer
 		snprintf(r->path, sizeof r->path, "%s", path);
 	r->volume = volume;
 	r->layer0 = layer0;
+	r->start = start;
 	LightLock_Unlock(&s_req_lock);
 	if (s_thread)
 		LightEvent_Signal(&s_wake);
@@ -586,7 +588,7 @@ static void chan_stop(Chan* c)
 static void chan_stop_locked(Chan* c)
 {
 	if (s_ok)
-		request(c, REQ_STOP, NULL, 0.0f, 0.0f);
+		request(c, REQ_STOP, NULL, 0.0f, 0.0f, 0);
 	else
 		chan_stop(c);
 }
@@ -603,7 +605,58 @@ void audio_set_gains(float music, float voice)
 }
 void audio_stop_voice(void) { chan_stop_locked(&s_voice); }
 
-static bool play_unlocked(Chan* c, const char* path, float volume, float layer0)
+// Moves a stream just opened to sample "start" (rounded down to its 32-sample frames). An AIX file
+// is skipped a chunk group at a time on the chunk headers alone, so nothing skipped is read or
+// decoded; the predictors start from zero, which is inaudible after the first few samples.
+static void seek(Stream* s, u32 start)
+{
+	u32 frames = start / 32;
+	if (s->loop && start >= s->loop_end_sample && s->loop_end_sample > s->loop_start_sample)
+		frames = (s->loop_start_sample + (start - s->loop_start_sample) % (s->loop_end_sample - s->loop_start_sample)) / 32;
+	else if (!s->loop && s->total_samples && start >= s->total_samples)
+		return;
+	if (!s->aix) {
+		s->sample_pos = frames * 32;
+		return;
+	}
+	u32 done = 0;
+	for (;;) {
+		Layer* l0 = &s->layer[0];
+		u32 have = l0->len > l0->pos ? (l0->len - l0->pos) / (18 * l0->channels) : 0;
+		if (frames - done < have) {
+			u32 skip = frames - done;
+			for (int i = 0; i < s->nlayers; i++)
+				s->layer[i].pos += skip * 18 * s->layer[i].channels;
+			done += skip;
+			break;
+		}
+		done += have;
+		for (int i = 0; i < s->nlayers; i++)
+			s->layer[i].pos = s->layer[i].len;
+		// whole chunk groups (one chunk per layer) that end before the target: headers only
+		u8 hd[16];
+		while (sread_at(s, s->aix_next_chunk, hd, 16) == 16 && !memcmp(hd, "AIXP", 4) && hd[8] == 0) {
+			u32 n = (be32(hd + 4) - 8) / (18 * l0->channels);
+			if (done + n > frames)
+				break;
+			u32 at = s->aix_next_chunk;
+			for (int i = 0; i < s->nlayers; i++) {
+				if (sread_at(s, at, hd, 16) != 16 || memcmp(hd, "AIXP", 4))
+					break;
+				at += 8 + be32(hd + 4);
+			}
+			s->aix_next_chunk = at;
+			done += n;
+		}
+		if (!aix_fill(s, false)) {             // the end: play from the start
+			restart(s, 0);
+			return;
+		}
+	}
+	s->sample_pos = done * 32;
+}
+
+static bool play_unlocked(Chan* c, const char* path, float volume, float layer0, float start)
 {
 	chan_stop(c);
 	if (!s_ok)
@@ -637,6 +690,8 @@ static bool play_unlocked(Chan* c, const char* path, float volume, float layer0)
 			return false;
 		}
 	}
+	if (start > 0.0f)
+		seek(s, (u32)(start * (float)s->rate));
 	s->layer[0].vol = s->layer[0].target = layer0;
 	c->volume = volume;
 	ndspChnReset(c->ch);
@@ -665,19 +720,22 @@ static bool play_unlocked(Chan* c, const char* path, float volume, float layer0)
 // This only asks for the stream (service() opens it, on the refill thread when there is one) and
 // answers true; a file that turns out to be missing or unreadable is tried a few more times, then
 // stays silent (audio_voice_playing turns false; audio_problem names a music file).
-static bool play(Chan* c, const char* path, float volume, float layer0)
+static bool play(Chan* c, const char* path, float volume, float layer0, float start)
 {
 	if (!s_ok)
 		return false;
-	request(c, REQ_PLAY, path, volume, layer0);
+	request(c, REQ_PLAY, path, volume, layer0, start);
 	return true;
 }
 
 // Layer 0 plays alone until the caller mixes in others.
-bool audio_play_music(const char* path, float volume) { return play(&s_music, path, volume, 1.0f); }
+bool audio_play_music(const char* path, float volume) { return play(&s_music, path, volume, 1.0f, 0); }
 
 // Every layer starts silent (the first buffers are decoded before the caller can set volumes).
-bool audio_play_layers(const char* path, float volume) { return play(&s_music, path, volume, 0.0f); }
+bool audio_play_layers(const char* path, float volume) { return play(&s_music, path, volume, 0.0f, 0); }
+
+// The same from "seconds" into the file (past its loop end, around the loop).
+bool audio_play_layers_at(const char* path, float volume, float seconds) { return play(&s_music, path, volume, 0.0f, seconds); }
 
 // Cutscene voices: no loop (the voice ADX files have no loop points), one at a time. Each file is
 // brought to the dialogue's loudness (levels.h); a pack with no measurement plays it 2 dB up.
@@ -687,7 +745,7 @@ bool audio_play_voice(const char* path, float volume)
 	const char* slash = strrchr(path, '/');
 	snprintf(dir, sizeof dir, "%.*s", slash ? (int)(slash - path) : 0, path);
 	float g = levels_gain(dir, slash ? slash + 1 : path, -1, LEVEL_VOICE, LEVEL_PEAK_VOICE, 1.26f);
-	return play(&s_voice, path, volume * g, 1.0f);
+	return play(&s_voice, path, volume * g, 1.0f, 0);
 }
 
 // Seconds of the voice heard so far, < 0 before the DSP has started on it (demo.c holds the scene
@@ -775,7 +833,7 @@ static void chan_update(Chan* c)
 			// A looping stream only runs dry when its file stops reading: open it again (from its
 			// start) rather than leave the music off until the next page.
 			if (c == &s_music && (c->s.loop || c->s.aix)) {
-				Req r = { REQ_PLAY, "", c->volume, c->layer0 };
+				Req r = { REQ_PLAY, "", c->volume, c->layer0, 0 };
 				memcpy(r.path, c->path, sizeof r.path);
 				snprintf(s_status, sizeof s_status, "read error, again");
 				retry_after_failure(0, &r);

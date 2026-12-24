@@ -738,15 +738,45 @@ static Character* load_model(const char* pack_dir, int upto, const DemChar* rec,
 
 // What the PC programs do while their scene plays (they run every frame beside DramaDemoMain; the
 // port's wait for the whole request): set a flag the stage's bgm_control reads once gCutsceneTimer
-// passes a frame, or the BGM page between two scenes of one program (frame -1: at the start).
-typedef struct { const char* key; float frame; short flag, page; } Cue;
+// passes a frame, or the BGM page between two scenes of one program (frame -1: at the start), or
+// let a held page start (0x1f837d0 = 0).
+typedef struct { const char* key; float frame; short flag, page; bool go; } Cue;
 static const Cue s_cues[] = {
-	{ "tenbou", 1400.0f, 517, -1 },      // 0x5a0a30 EvProgLetterFromMary (_DAT_006b61a8)
-	{ "piano_lau_b", 243.0f, 528, -1 },  // 0x57beb0 EvProgLauraPlayPiano state 0x17 (_DAT_00715f0c)
-	{ "mar_dead_b", -1.0f, 0, 0x17 },    // 0x587f10 EvProgMariaKilled state 6
-	{ "mar_dead_b", 380.0f, 522, -1 },   // its state 0x18 (_DAT_00729388)
-	{ "tomatta", -1.0f, 527, 0x25 },     // 0x577fa0 EvProgVideoReplay state 6
+	{ "tenbou", 1400.0f, 517, -1, false },      // 0x5a0a30 EvProgLetterFromMary (_DAT_006b61a8)
+	{ "piano_lau_b", 243.0f, 528, -1, false },  // 0x57beb0 EvProgLauraPlayPiano state 0x17 (_DAT_00715f0c)
+	{ "mar_dead_b", -1.0f, 0, 0x17, false },    // 0x587f10 EvProgMariaKilled state 6
+	{ "mar_dead_b", 380.0f, 522, -1, false },   // its state 0x18 (_DAT_00729388)
+	{ "tomatta", -1.0f, 527, 0x25, false },     // 0x577fa0 EvProgVideoReplay state 6
+	// 0x440c80, the Maria ending's EvProgMaryBeforeBattle: past frame 600 (_DAT_0063b830) of its
+	// longer scene, flag 531 and the boss theme. The other three endings start it on frame 0.
+	{ "end_maria_a", 600.0f, 531, -1, true },
 };
+
+// 3DS: the scenes before the last battle start the boss theme where the PC does (frame 0, or the
+// cue above), and its intro peaks as the scene ends. Skipped, the theme starts at that peak: the
+// point it would have reached on the scene's last frame. The PC plays it on from wherever it was
+// (near its start), and in the Maria ending skipped before frame 600 the battle has no music at all
+// (0x440c80's last step clears the hold but never sets flag 531, which 0x4411c0 needs).
+typedef struct { const char* key; float start; } BossIntro;
+static const BossIntro s_boss_intro[] = {
+	{ "mry_yarinaoshi_a", 0.0f },   // Leave, 0x43fe30
+	{ "end_maria_a", 600.0f },      // Maria, 0x440c80
+	{ "end_suicide_a", 0.0f },      // In Water, 0x43eac0
+	{ "end_rebirth_a", 0.0f },      // Rebirth, 0x574860
+};
+
+static void boss_intro_skipped(void)
+{
+	for (u32 i = 0; i < sizeof s_boss_intro / sizeof *s_boss_intro; i++) {
+		if (strcmp(S.key, s_boss_intro[i].key))
+			continue;
+		float end = (float)S.h->total_frames - 1.0f;          // gCutsceneTimer on the last frame
+		ev_flag_set(531, true);
+		bgm_hold(false);
+		bgm_start_at(end > s_boss_intro[i].start ? (end - s_boss_intro[i].start) / DEMO_FPS : 0.0f);
+		return;
+	}
+}
 
 static void scene_cues(void)
 {
@@ -759,6 +789,8 @@ static void scene_cues(void)
 			ev_flag_set(c->flag, true);
 		if (c->page >= 0)
 			bgm_set_page(c->page);
+		if (c->go)
+			bgm_hold(false);
 	}
 }
 
@@ -1161,6 +1193,7 @@ bool demo_update(u32 down, float dt)
 		track_stop();
 		if (S.active) {
 			S.closing = true;
+			boss_intro_skipped();
 			if (S.voice_started)
 				audio_stop_voice();
 		}

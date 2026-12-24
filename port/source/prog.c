@@ -498,6 +498,7 @@ static void choice_title(const char* text)
 int prog_demo_number(void) { return s_demo_no; }
 void p_demo_number(int n) { s_demo_no = n; }
 void p_bgm_page(int page) { bgm_set_page(page); }
+void p_bgm_hold(bool on) { bgm_hold(on); }
 
 bool prog_update(u32 down, u32 held, float dt)
 {

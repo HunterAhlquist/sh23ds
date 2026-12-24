@@ -98,9 +98,21 @@ static void stage_init(int stage)
 	case 15:                             // 0x591da0
 		p_clear(15);
 		break;
+	// The last boss's stages hold the music they load (0x1f837d0) until EvProgMaryBeforeBattle lets
+	// it start with the scene (prog_hotel.c), so the boss theme opens on its intro there.
+	case 48:                             // 0x440320 (the glb_crd it also sets stays with the stage data)
+	case 50:                             // 0x43f4d0
+	case 51:                             // 0x574c50
+		p_bgm_hold(true);
+		break;
 	case 49:                             // 0x4410a0
 		p_set(45);
 		p_set(168);
+		p_bgm_hold(true);
+		break;
+	case 53:                             // 0x5745a0: until EvProgWishStart's scene ends (flag 668)
+		if (!p_flag(668))
+			p_bgm_hold(true);
 		break;
 	}
 }

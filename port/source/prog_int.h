@@ -73,6 +73,7 @@ void p_fade(int type);
 void p_se(int id);
 void p_demo_number(int n);                          // DAT_01f7d3c4 = n, every frame the program wants it
 void p_bgm_page(int page);                          // FUN_005155e0
+void p_bgm_hold(bool on);                           // DAT_01f837d0: SeBgmManager holds the page asked for
 void p_place(float x, float y, float z, float yaw); // CharaSetPos(jms, pos, yaw)
 void p_place_keep_yaw(float x, float y, float z);
 void p_player(float pos[3], float* yaw);

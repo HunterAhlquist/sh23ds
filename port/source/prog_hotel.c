@@ -1081,24 +1081,30 @@ static const ProgFn s_stage47[3] = { NULL, s47_angela_in_fire, s47_fire_damage }
 
 // ================================================================ stages 48..51: the endings
 
-// EvProgMaryBeforeBattle (0x43fe30, 0x440c80, 0x43eac0, 0x574860): the last corridor, flag 531.
+// EvProgMaryBeforeBattle (0x43fe30, 0x43eac0, 0x574860): the last corridor, flag 531. Its first
+// frame clears the hold the stage init put on the music (0x1f837d0 = 0, 0x43ff0e), so the boss
+// theme starts from its beginning as the scene does and its intro runs with it into the fight.
 static int end_before_battle(Prog* p)
 {
 	PROG_BEGIN(p)
 		p_set(531);                     // FLAGW_512 |= 0x80000
+		p_bgm_hold(false);
 	PROG_STEP(p, 0x16, p_demo(p, DEMO_MARY_BEFORE_BATTLE))
 		npc_delete(0x109);              // step 0xd: 0x4917b0(0x109), Mary becomes the boss
 		p_lock(p, false);
 	PROG_END(p)
 }
 
-// end_maria's version also sets flag 33 when it ends (0x440c80).
+// The Maria ending's (0x440c80): its scene is longer, so flag 531 and the hold wait for frame 600
+// of it (demo.c's cue for end_maria_a). Its last step lets the music go in any case and sets flag 33.
 static int end_before_battle_maria(Prog* p)
 {
-	if (!end_before_battle(p))
-		return 0;
-	p_set(33);                          // FLAGW_32 |= 2
-	return 1;
+	PROG_BEGIN(p)
+	PROG_STEP(p, 0x16, p_demo(p, DEMO_MARY_BEFORE_BATTLE))
+		p_bgm_hold(false);              // state 0xd: DAT_01f837d0 = 0
+		p_set(33);                      // FLAGW_32 |= 2
+		p_lock(p, false);
+	PROG_END(p)
 }
 
 // EvProgMaryFall (0x4400c0, 0x440f40, 0x43ed60, 0x574b00)

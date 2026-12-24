@@ -19,6 +19,8 @@ void bgm_update(int stage, int glb_crd, const float pos[3], float dt);
 // once the old ones are out), until the next warp or stage change picks the stage's page again.
 void bgm_set_page(int page);
 bool bgm_page_pending(void);   // the page asked for has not started yet (0x1f837c8 != 0)
+void bgm_start_at(float seconds);   // 3DS: restart the page that far in, its tracks at full at once
+void bgm_hold(bool on);        // 0x1f837d0: a page asked for waits until a program lets it start
 void bgm_warped(void);         // a warp: SeBgmChange picks the page again, as the PC does on a load
 void bgm_set_music_box(bool on);   // 0x1d85fa4: the music box plays with the boxes in a wrong order
 
