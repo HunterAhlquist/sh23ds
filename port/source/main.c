@@ -1835,24 +1835,15 @@ static ChrFlash s_chrflash;          // the flashlight for chrlight.c (character
 static bool s_chr_begun;             // draw_demo has set up chrlight for the scene
 static int s_level_room = -1;        // PC room id the Enhanced Edition room levels were checked for
 static bool s_chr_nofog;             // characters drawn without fog (final boss room, see below)
-static int s_uLightDir, s_uLightCol, s_uGain, s_uVgain, s_uBase;
+static int s_uLightDir, s_uLightCol, s_uAmb, s_uGain, s_uVgain, s_uBase;
 
-// The colour of the world program (world.v.pica): gain * (lights + amb) + vgain * vertex colour + base.
-// What all vertices share is worked out here.
-static void world_colour(const float gain[3], const float amb[3], const float vgain[3], float base)
-{
-	const float u8 = 1.0f / 255.0f;
-	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uGain, gain[0], gain[1], gain[2], 0.0f);
-	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uVgain, vgain[0] * u8, vgain[1] * u8, vgain[2] * u8, u8);
-	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uBase, gain[0] * amb[0] + base, gain[1] * amb[1] + base,
-		gain[2] * amb[2] + base, 0.0f);
-}
-
-// And the vertices' own colour alone: the interface, lines and quads.
+// The vertices' own colour alone: the interface, lines and quads.
 static void world_colour_plain(void)
 {
-	static const float none[3] = { 0, 0, 0 }, one[3] = { 1, 1, 1 };
-	world_colour(none, none, one, 0.0f);
+	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uGain, 0.0f, 0.0f, 0.0f, 0.0f);
+	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uAmb, 0.0f, 0.0f, 0.0f, 0.0f);
+	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uVgain, 1.0f, 1.0f, 1.0f, 1.0f);
+	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uBase, 0.0f, 0.0f, 0.0f, 0.0f);
 }
 
 // Record variant for the current state (LIGHTING.md): the town at night (game flag 251), the
@@ -2310,7 +2301,10 @@ static void material_uniforms(const RoomMaterial* m, bool lit)
 		for (int i = 0; i < 3; i++)
 			gain[i] *= k, vgain[i] *= k;
 	}
-	world_colour(gain, amb, vgain, base);
+	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uGain, gain[0], gain[1], gain[2], 0.0f);
+	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uAmb, amb[0], amb[1], amb[2], 0.0f);
+	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uVgain, vgain[0], vgain[1], vgain[2], 1.0f);
+	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uBase, base, base, base, 0.0f);
 }
 
 static void use_skin_program(void)
@@ -2334,15 +2328,16 @@ static void setup_pipeline(void)
 	s_uModelView = shaderInstanceGetUniformLocation(s_prog.vertexShader, "modelView");
 	s_uLightDir = shaderInstanceGetUniformLocation(s_prog.vertexShader, "lightDir");
 	s_uLightCol = shaderInstanceGetUniformLocation(s_prog.vertexShader, "lightCol");
+	s_uAmb = shaderInstanceGetUniformLocation(s_prog.vertexShader, "amb");
 	s_uGain = shaderInstanceGetUniformLocation(s_prog.vertexShader, "gain");
 	s_uVgain = shaderInstanceGetUniformLocation(s_prog.vertexShader, "vgain");
 	s_uBase = shaderInstanceGetUniformLocation(s_prog.vertexShader, "base");
 	// the program without the flashlight's outputs (map_plain) takes the uniforms set for the other
 	shaderProgramInit(&s_plain_prog);
 	shaderProgramSetVsh(&s_plain_prog, &DVLB_ParseFile((u32*)worldplain_shbin, worldplain_shbin_size)->DVLE[0]);
-	static const char* const UNIFORM[7] = { "projection", "modelView", "lightDir", "lightCol", "gain", "vgain", "base" };
+	static const char* const UNIFORM[8] = { "projection", "modelView", "lightDir", "lightCol", "amb", "gain", "vgain", "base" };
 	s_plain_ok = true;
-	for (int i = 0; i < 7; i++)
+	for (int i = 0; i < 8; i++)
 		s_plain_ok = s_plain_ok && shaderInstanceGetUniformLocation(s_plain_prog.vertexShader, UNIFORM[i]) ==
 		                           shaderInstanceGetUniformLocation(s_prog.vertexShader, UNIFORM[i]);
 
