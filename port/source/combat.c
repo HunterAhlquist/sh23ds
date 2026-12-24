@@ -2490,7 +2490,7 @@ void combat_weapon_shadow(const float pos[3], float yaw, const float* light)
 {
 	if (!s_ok || !s_wmodel_ok || demo_active() || boat_active())   // not drawn in the boat (above)
 		return;
-	shadow_cast_james(&s_wmodel, pos, yaw, light);
+	shadow_cast_james(&s_wmodel, pos, yaw, light, true);
 }
 
 // PlayerCheckModelParts (0x52f6a0) picks one right hand (poses 3..13), one left hand (14..20) and

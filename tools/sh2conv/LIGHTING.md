@@ -478,7 +478,10 @@ programs.
   model's full `hhh_jms.kg1` (CharaDataLoadExec 0x493260, record 0x7d8688; the bones 0..40 match).
   James and his weapon get their own light (sh2shd_get_jms_shadow_env 0x5acaf0, Draw_Jms_Shadow
   0x509870): a room's own spot as a point light (kind 5, room 205), self shadows under his
-  flashlight (kinds 1 to 3, not ported), never the flashlight's spot. Maria's pairing is unchecked.
+  flashlight (kinds 1 to 3, not ported), never the flashlight's spot. Maria following James
+  (`lll_mar`, kind 0x105) and the one played (`lxx_mar`, 0x10e) take `hhh_mar.kg1` (0x493260, 0x493430)
+  with eight bones renumbered (0x5aab50: 27, 29, 30, 32, 38..41 to 20..23, 29..32), Eddie's `lll_edi`
+  takes `hhh_edi.kg1` as it is (`chr_kg1_path` in `chr.c`).
 - **Which shadows.** `0x5a8370` picks one of two kinds every frame. In a dark room
   (`gFlashlightAvailable` 2, set from the record's NightOrDay by `0x47b200`) whose record has
   ShadowDarkNess (+0x0e, `0x47bb00`) set, `0x5aad70` draws the stencil shadows below. The light is
@@ -526,9 +529,15 @@ feet that fades out higher up the body. The port draws them the same way (`shado
 The distance factor `0x5a7730` computes per character (0.3..1) is stored but not used by the PC's
 drawing code, so the port leaves it out.
 
-Not ported: shadows from other light kinds (point, parallel, James' "self" shadow of `0x5a6560`),
-shadow casting map objects (`.kg2`), items and weapons, the per-room exclusions (`0x5abcd0`), and
-cutscene shadows (each scene has its own shadow light).
+The foot that alpha counts from is the lowest of three joints (`0x5a9910`: 8, 29, 30 for James; 9, 20, 22
+for Maria following, 9, 27, 30 in scenes; 9, 34, 36 Angela; 11, 20, 21 and 9, 13, 14 the first two enemy kinds),
+or the origin for the other kinds. Who casts: in a lit room only kinds 0x100 to 0x211 (`0x509470`), so
+stage-placed props (0x4xx, 0x5xx) do so in dark rooms alone; `0x5abcd0` leaves some characters out by map, and
+`0x5acf30` leaves James out in a few scenes. The floor is the character's own (+0xc8), a fixed height in some
+maps (`0x5ab830`) and scenes (`0x5add90`); cutscenes have their own colours and alphas (`0x5adbf0`).
+
+Not ported: shadows from other light kinds (James' "self" shadow of `0x5a6560`) and the tilt of a drop
+shadow with a sloping floor (`0x5a6ad0`).
 
 ## 12. Confidence
 

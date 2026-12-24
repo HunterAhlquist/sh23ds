@@ -531,16 +531,18 @@ Ordered by weight. Each line names where the work starts.
 - The lights' gain of 1.2 over the PC's shader output (`main.c` bright_scale) is the port's, from
   0.1.2, at every Brightness Level. Movies (`movie.c`) do not get the brightness pass, which the
   PC's gamma ramp also covers.
-- Shadows (`shadow.c`): the flashlight, an event's spot and the dark rooms' cutscenes cast them. Not ported:
-  the shadows James throws on himself (light kinds 1 to 3 and 8, 0x5acaf0, 0x5acf30) and the drop shadows
-  of cutscenes in lit rooms (0x5adbf0, 0x5add90).
+- Shadows (`shadow.c`): the flashlight, an event's spot and the dark rooms' cutscenes cast them, and the drop
+  shadows lie under everyone in lit rooms, their cutscenes included (0x5adbf0, 0x5add90). Not ported:
+  the shadows James throws on himself (light kinds 1 to 3 and 8, 0x5acaf0). In the drop shadows the floor
+  counts as level (the PC tilts them with it, 0x5a6ad0), and of the per-map exclusions (0x5abcd0) the
+  slope test of apartment map 0x40 and prison map 0x25's 0x542e60 are left out. For other people than James
+  the floor (+0xc8) is taken as 0 in scenes without a fixed one: nothing found writes it.
   Besides characters (16 a frame, sh2shd_add_char 0x5a5c70) the PC casts from up to four loaded maps'
   shadow models, the `.kg2` next to each map (0x512e40, sh2shd_add_map 0x5a4ed0, 0x5a8630), with
   per-map clip kinds and lengths (sh2shd_get_shadow_env_bg 0x5ac0a0: the 3F bars cast every
   geometry, 8000 long), and from stage-placed props with a `.kg1` (kinds 0x4xx and 0x5xx, never the
   pickups); all ported (`shadow.c`, `stagemdl.c`, `stageparts.c` for the stage code's switches).
-  Not ported: the cutscene shadow env
-  (0x5ac5d0, 0x5ae060), the light kinds of 0x5ad1e0 for props (they take the flashlight spot like the
+  Not ported: the light kinds of 0x5ad1e0 for props (they take the flashlight spot like the
   enemies), and the own-light rooms other than ap42 and 312 with the flashlight off. The map volumes
   are the port's closed, depth-fail ones, started 4 units behind their face and capped at 6144
   triangles a frame; a volume that does not fit is dropped whole, and no far cap goes past the

@@ -6495,7 +6495,9 @@ static void want_model(int m, void (*want)(const char* path))
 	char path[128];
 	snprintf(path, sizeof path, "%s/chr/%s/%s.s3c", s_pack, MODEL_NAME[m], file);
 	want(path);                     // the reader thread adds its textures
-	snprintf(path, sizeof path, "%s/chr/%s/%s.kg1", s_pack, MODEL_NAME[m], file);
+	char dir[96];
+	snprintf(dir, sizeof dir, "%s/chr/%s", s_pack, MODEL_NAME[m]);
+	chr_kg1_path(path, sizeof path, dir, file);
 	want(path);
 	if (m != MDL_TY2 && m != MDL_TY3) {
 		snprintf(path, sizeof path, "%s/chr/%s/%s.s3a", s_pack, MODEL_NAME[m], file);
@@ -6823,6 +6825,15 @@ static int model_for_kind(int kind)
 	     : kind == 0x207 ? MDL_NSE : kind == 0x20b ? MDL_XOO : kind == 0x208 ? MDL_RED
 	     : kind == 0x204 ? MDL_PAP : kind == 0x209 ? MDL_ONI : kind == 0x206 ? MDL_BOS : kind == 0x20a ? MDL_ARM
 	     : kind == 0x20c ? MDL_TY2 : kind == 0x20d ? MDL_TY3 : -1;
+}
+
+// The PC's kind of a monster that stands here, for what goes by it elsewhere (shadow.c)
+static int kind_of_model(int m)
+{
+	return m == MDL_EDI ? 0x205 : m == MDL_IKE ? 0x203 : m == MDL_SCU ? 0x200 : m == MDL_MKN ? 0x201
+	     : m == MDL_TYU ? 0x202 : m == MDL_NSE ? 0x207 : m == MDL_XOO ? 0x20b : m == MDL_RED ? 0x208
+	     : m == MDL_PAP ? 0x204 : m == MDL_ONI ? 0x209 : m == MDL_BOS ? 0x206 : m == MDL_ARM ? 0x20a
+	     : m == MDL_TY2 ? 0x20c : 0x20d;
 }
 
 void enemy_prefetch_stage(int stage, void (*want)(const char* path))
@@ -7219,7 +7230,7 @@ void enemy_draw(const C3D_Mtx* view, int uModelView, int uBones, float dt)
 		chrlight_at(at, false);         // the PC's per-character light list (chrlight.c)
 		if (e->kind == EN_KIND_RED && e->ctrl == 4 && e->type == 0)
 			red_bars_glow(e, view);     // port only: behind the bars
-		shadow_cast(c, at, e->yaw);     // its flashlight shadow, if it has a .kg1 (shadow.c)
+		shadow_cast(c, at, e->yaw, kind_of_model(e->model));   // its flashlight shadow, if it has a .kg1 (shadow.c)
 		if (e->kind == EN_KIND_RED)     // the Great Knife (part 3): enREDInitData (0x4bf2d0) hides it
 			chr_set_parts(c, 0, 0, e->status == 0xc ? 0 : 3);   // behind the bars (status 0xc)
 		chr_draw(c, uBones);

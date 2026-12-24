@@ -634,6 +634,46 @@ static void balls_make(Character* c)
 	free(seen);
 }
 
+bool chr_kg1_path(char* out, size_t n, const char* dir, const char* name)
+{
+	// The load records (0x493260, 0x493430, the scenes' from 0x8c0000 on) give the models whose own .kg1 is
+	// empty another's: its parts sit on the same joints of both
+	static const char* const PAIR[][2] = {
+		{ "hll_jms", "hhh_jms" }, { "lll_jms", "hhh_jms" }, { "hhl_jms", "hhh_jms" }, { "lll_edi", "hhh_edi" },
+		{ "lll_mar", "hhh_mar" }, { "lxx_mar", "hhh_mar" },
+	};
+	for (u32 i = 0; i < sizeof PAIR / sizeof *PAIR; i++)
+		if (!strcmp(name, PAIR[i][0])) {
+			int len = strcmp(name, "lxx_mar") ? (int)strlen(dir) : (int)(strrchr(dir, '/') - dir);
+			snprintf(out, n, "%.*s%s/%s.kg1", len, dir, dir[len] ? "/mar" : "", PAIR[i][1]);
+			return i >= 4;
+		}
+	snprintf(out, n, "%s/%s.kg1", dir, name);
+	return false;
+}
+
+// 0x5aab50: hhh_mar.kg1's bones in lll_mar and lxx_mar (kinds 0x105 and 0x10e)
+static void kg1_maria(Character* c)
+{
+	static const u8 from[8] = { 27, 29, 30, 32, 38, 39, 40, 41 }, to[8] = { 20, 21, 22, 23, 29, 30, 31, 32 };
+	u8* d = c->kg1;
+	if (!d || c->kg1_size < 16)
+		return;
+	u32 o = 16;
+	for (int k = *(const s16*)(d + 4); k > 0 && o + 0x60 <= c->kg1_size; k--) {
+		s16* bone = (s16*)(d + o + 4);
+		for (int i = 0; i < 8; i++)
+			if (*bone == from[i]) {
+				*bone = to[i];
+				break;
+			}
+		int ngeo = *(const s16*)(d + o + 6);
+		o += 0x60;
+		for (; ngeo > 0 && o + 16 <= c->kg1_size; ngeo--)
+			o += 16u * (u32)*(const s16*)(d + o + 6);
+	}
+}
+
 bool chr_load(Character* c, const char* dir, const char* name, char* err, size_t errlen)
 {
 	memset(c, 0, sizeof *c);
@@ -729,10 +769,12 @@ bool chr_load(Character* c, const char* dir, const char* name, char* err, size_t
 			draft_add(c, i, path);
 	}
 	free(d);
-	snprintf(path, sizeof path, "%s/%s.kg1", dir, name);   // shadow model, optional (shadow.c)
+	bool maria = chr_kg1_path(path, sizeof path, dir, name);   // shadow model, optional (shadow.c)
 	long kg1_size = 0;
 	c->kg1 = read_file(path, &kg1_size);
 	c->kg1_size = c->kg1 ? (u32)kg1_size : 0;
+	if (maria)
+		kg1_maria(c);
 	for (u32 b = 0; b < c->n_bones; b++)   // bind pose until the first chr_pose
 		for (int r = 0; r < 3; r++)
 			for (int k = 0; k < 4; k++)
@@ -751,18 +793,6 @@ void chr_set_parts(Character* c, int a, int b, int d)
 	c->parts[a >> 5] |= 1u << (a & 31);
 	c->parts[b >> 5] |= 1u << (b & 31);
 	c->parts[d >> 5] |= 1u << (d & 31);
-}
-
-bool chr_load_kg1(Character* c, const char* path)
-{
-	long size = 0;
-	void* d = read_file(path, &size);
-	if (!d)
-		return false;
-	free(c->kg1);
-	c->kg1 = d;
-	c->kg1_size = (u32)size;
-	return true;
 }
 
 void chr_free(Character* c)

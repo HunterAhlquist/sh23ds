@@ -11,6 +11,7 @@
 #include "sfx.h"
 #include "stereo.h"
 #include "water.h"
+#include "shadow.h"
 
 // The PC keeps all of this in shMariaWork (sh2mar at 0x1fb3860; the PS2 beta's struct gives the
 // members' names). Each frame (0x539ea0) runs her damage step (0x52d280), the trail she follows
@@ -1076,6 +1077,7 @@ void maria_draw(const C3D_Mtx* view, int uModelView, int uBones)
 		neck_pose();
 	}
 	float at[3] = { M.x, M.y, M.z };
+	shadow_cast(&s_chr, at, M.yaw, 0x105);
 	chrlight_at(at, false);
 	chr_draw(&s_chr, uBones);
 }

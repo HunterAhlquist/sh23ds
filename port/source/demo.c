@@ -858,6 +858,12 @@ static bool ahead_step(const char* pack, const char* key)
 			continue;
 		for (int k = 0; k < 3; k++) {
 			snprintf(path, sizeof path, "%s/chr/%.16s/%.16s.%s", pack, c[i].dir, c[i].model, ext[k]);
+			if (k == 2) {
+				char dir[96], model[17];
+				snprintf(dir, sizeof dir, "%s/chr/%.16s", pack, c[i].dir);
+				snprintf(model, sizeof model, "%.16s", c[i].model);
+				chr_kg1_path(path, sizeof path, dir, model);
+			}
 			if (stream_file_state(path) == -1)
 				stream_want_file(path);
 		}

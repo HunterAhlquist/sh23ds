@@ -2837,7 +2837,7 @@ static void head_update(const circlePosition* cp, u32 gheld, float dt, bool on)
 
 // Character shadows this frame (shadow.c): in the dark rooms the PC casts stencil shadows from
 // James' flashlight, where the record has ShadowDarkNess set (0x47bb00); elsewhere the drop
-// shadows. In cutscenes only the dark rooms' (shadow.c, "cutscenes"). The darkness is the Enhanced Edition's, faded in over about 33 frames when the
+// shadows, in cutscenes too (shadow.c, "cutscenes"). The darkness is the Enhanced Edition's, faded in over about 33 frames when the
 // flashlight comes on, as EE's SetShadowFading does (3 of 100 a frame).
 static float s_clip_far;                 // (defined with the projection, below)
 
@@ -2854,14 +2854,13 @@ static void shadow_frame(bool paused)
 	}
 	// 0x5a8370: the lit rooms (gFlashlightAvailable 1) and the dark ones whose record has no
 	// ShadowDarkNess get the drop shadows instead
-	if (s_cam.mode == CAM_PLAYER && s_state == ST_GAME && !demo_active() && (!s_env.dark || s_env.shadow == 0)) {
+	if (s_cam.mode == CAM_PLAYER && s_state == ST_GAME && (!s_env.dark || s_env.shadow == 0)) {
 		fade = 0.0f;
 		if (!quality()->drop_shadows) {
 			shadow_begin(s_chrflash.pos, s_chrflash.dir, s_chrflash.cone, 0.0f);
 			return;
 		}
-		const float* eye = view_eye();
-		shadow_begin_drop(s_env.map_id, eye);
+		shadow_begin_drop(s_env.map_id, scene ? s_fogf.eye : view_eye(), !s_env.dark, s_have_col ? &s_col : NULL);
 		return;
 	}
 	// 0x5aad70 lights two rooms' shadows its own way (by the map at James' feet, 0x5abf70): hotel room
@@ -3030,7 +3029,7 @@ static void draw_james(const C3D_Mtx* proj, const C3D_Mtx* view)
 	// Under the Otherworld hotel's lamp the light is kind 5 as well (0x5ad1e0, glb 0xd map 0x19).
 	const ChrSpot* ev = demo_active() ? NULL : stagefog_spot();
 	const float* by = s_chrflash.room ? s_chrflash.pos : ev && s_env.dark ? ev->pos : NULL;
-	shadow_cast_james(&s_james, jat, s_yaw, by);
+	shadow_cast_james(&s_james, jat, s_yaw, by, false);
 	combat_set_parts(move_last()->state);
 	if (!in_his_head(s_px, s_py, s_pz)) {
 		chr_draw(&s_james, s_uBones);
@@ -6303,10 +6302,6 @@ int main(void)
 	{
 		char err[128];
 		s_have_james = chr_load(&s_james, PACK_DIR "/chr/jms", "hll_jms", err, sizeof err);
-		// CharaDataLoadExec (0x493260) pairs hll_jms.mdl with the shadow file record 0x7d8688,
-		// hhh_jms.kg1: 16 rigid parts on bones 0..40, which hll_jms shares with hhh_jms
-		if (s_have_james)
-			chr_load_kg1(&s_james, PACK_DIR "/chr/jms/hhh_jms.kg1");
 		if (s_have_james) {
 			anim_load(&s_james_anim, PACK_DIR "/chr/jms/jms_basic1.s3a");   // clips: move.c's PC table
 			move_reset();

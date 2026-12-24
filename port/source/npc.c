@@ -9,6 +9,7 @@
 #include "playtest.h"
 #include "stereo.h"
 #include "stream.h"
+#include "shadow.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -271,6 +272,11 @@ void npc_draw(const C3D_Mtx* view, int uModelView, int uBones)
 		C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, uModelView, &mv);
 		if (!stay)
 			chr_pose_loop(&n->chr, &n->anim, f, 0, frames - 1);
+		// their shadows like anyone's (0x50b5d0 adds kinds 0x104..0x1ff and 0x400..0x5ff through 0x50b210)
+		if (n->kind >= 0x400)
+			shadow_cast_placed(&n->chr, &model, n->kind);
+		else
+			shadow_cast(&n->chr, n->pos, n->yaw, n->kind);
 		chrlight_at(n->pos, false);
 		chr_draw(&n->chr, uBones);
 	}

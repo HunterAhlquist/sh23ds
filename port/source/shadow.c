@@ -6,9 +6,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include "boat.h"
+#include "collide.h"
 #include "combat.h"
 #include "demo.h"
 #include "events.h"
+#include "prog.h"
 #include "stream.h"
 #include "shadow_shbin.h"
 #include "quality.h"
@@ -79,6 +81,9 @@ static struct {
 	float da0, da1;              // the drop env's alpha at the top and at the floor (x2, 0x444780)
 	u8 dcol;                     // their grey
 	float dcam[3];
+	bool lit;                    // a lit room (0x47b1f0 0): only people and monsters cast (0x509470)
+	const Collision* col;        // the floors, for James in a scene (0x540e80)
+	float jms_h1;                // the height James' alpha ends at, which his weapon takes (0x1dbb000)
 	char status[64];
 	int demo;                    // the running scene (shadow_scene), its frame, and whether it is the
 	float timer;                 // part of the piano scene after Laura's letter
@@ -378,8 +383,32 @@ static void strip(const Mtx34* w, const s16* g, int nv, V3 L, V3 Lw)
 }
 
 // 0x5a7c90 / 0x5a7730: the drop shadows of the lit rooms. The env (0x5ab750) and the light
-// (0x5a7730's (1000, -10000, 1000), 0x5ab830) have a few per-map exceptions.
-void shadow_begin_drop(int map_id, const float cam[3])
+// (0x5a7730's (1000, -10000, 1000), 0x5ab830) have a few per-map exceptions; in a scene both go by the
+// scene instead (0x5adbf0, 0x5add90: demo_drop_env, drop_floor).
+static void demo_drop_env(void)
+{
+	float a0 = 0.0f, a1 = 32.0f;
+	int col = 0;
+	switch (S.demo) {
+	case 0x02: a0 = 16.0f, a1 = 16.0f; break;
+	case 0x03: case 0x04: a1 = 128.0f; break;
+	case 0x1b: a1 = 16.0f; break;
+	case 0x1d: a0 = 32.0f, a1 = 16.0f; break;
+	case 0x1e: case 0x1f: a0 = 8.0f, a1 = 8.0f; break;
+	case 0x5c:
+		if (S.timer < 745.0f) {
+			a0 = 8.0f, a1 = 16.0f;
+			break;
+		}                                      // fall through
+	case 0x48: case 0x49: case 0x4a: case 0x4b: case 0x58: case 0x5a: case 0x5b: case 0x5d: case 0x5e: case 0x60:
+		a0 = 32.0f;
+		break;
+	default: col = 8; break;                   // 0x8f1d48
+	}
+	S.da0 = a0, S.da1 = a1, S.dcol = (u8)col;
+}
+
+void shadow_begin_drop(int map_id, const float cam[3], bool lit, const Collision* col)
 {
 	S.nv = S.casters = 0;
 	S.ndv = S.dcasters = 0;
@@ -394,28 +423,116 @@ void shadow_begin_drop(int map_id, const float cam[3])
 	int glb = (map_id >> 16) & 0xfff, map = map_id & 0xffff;
 	// DAT_008f1d48: { 1, 0.0, 32.0, 8 }: alpha 0 at the top, 32 at the floor (both doubled), grey 8
 	float a0 = 0.0f, a1 = 32.0f;
-	int col = 8;
-	if (glb == 1 && (map == 10 || map == 11 || map == 13 || map == 14)) a1 = 64.0f, col = 0;
+	int grey = 8;
+	if (glb == 1 && (map == 10 || map == 11 || map == 13 || map == 14)) a1 = 64.0f, grey = 0;
 	else if (glb == 3 && map == 0x40) a1 = 16.0f;
-	else if (glb == 5) a0 = 32.0f, a1 = 32.0f, col = 0;
+	else if (glb == 5) a0 = 32.0f, a1 = 32.0f, grey = 0;
 	else if ((glb == 9 && map == 0x54) || (glb == 0xb && (map == 0xbd || map == 0xc1))) a0 = 32.0f, a1 = 32.0f;
-	S.da0 = a0, S.da1 = a1, S.dcol = (u8)col;
+	S.da0 = a0, S.da1 = a1, S.dcol = (u8)grey;
 	S.dlight[0] = 1000.0f, S.dlight[1] = -10000.0f, S.dlight[2] = 1000.0f;
 	if (glb == 0xb && (map == 0xbd || map == 0xc1))
 		S.dlight[0] = S.dlight[2] = 0.0f;      // 0x5ab830: straight down in these two rooms
 	memcpy(S.dcam, cam, sizeof S.dcam);
+	S.lit = lit, S.col = col, S.jms_h1 = 0.0f;
+	if (S.demo) {
+		S.dlight[0] = S.dlight[2] = 1000.0f;
+		demo_drop_env();
+	}
+}
+
+// The floor a character's shadow falls on (SubCharacter +0xc8). What walks by the collision keeps its
+// own there: James, Maria behind him and the monsters. James in a scene looks for it from the place the
+// scene stands him on (0x540e80: 250 above it to 1500 below, 0 when there is none). Nothing on the PC
+// writes it for the other people, the scenes' and the ones who stand in a room: 0 (assumed from what a
+// new one holds), with these exceptions by scene (0x5add90) and by map (0x5ab830).
+static float drop_floor(int kind, const float pos[3])
+{
+	const bool james = kind >= 0x100 && kind <= 0x103;
+	float y = pos[1];
+	if (S.demo) {
+		if (!james)
+			y = 0.0f;
+		else if (!S.col || !col_floor_climb(S.col, pos[0], pos[2], pos[1], 250.0f, 1500.0f, &y))
+			y = 0.0f;
+		float *l = S.dlight;                   // stays for the characters after it, as on the PC
+		switch (S.demo) {
+		case 0x03: case 0x04:
+			if (kind == 0x107)
+				y = S.demo == 3 ? 2500.0f : 2480.0f;
+			else if (kind == 0x103)
+				y = S.demo == 3 ? 2480.0f : 2450.0f;
+			l[0] = l[2] = 2000.0f, l[1] = -10000.0f;
+			if (S.demo == 3 && S.timer > 2500.0f)
+				y += kind == 0x107 ? 20.0f : 10.0f;
+			break;
+		case 0x15: case 0x16:
+			if (kind == 0x106)
+				y = 2990.0f;
+			break;
+		case 0x48: case 0x49: case 0x4a: case 0x4b: l[0] = l[2] = 0.0f; break;
+		case 0x58: case 0x5e: case 0x60:
+			l[0] = l[2] = 0.0f, l[1] = -10000.0f, y = -15995.0f;
+			break;
+		case 0x5a:
+			l[0] = l[2] = 0.0f, l[1] = -10000.0f, y = pos[1] + (kind == 0x104 ? 320.0f : 520.0f);
+			break;
+		case 0x5b:
+			if (kind == 0x109)
+				l[0] = l[2] = 0.0f, l[1] = -20000.0f, y = -16295.0f;
+			break;
+		case 0x5c: l[0] = 0.0f, l[1] = -10000.0f, l[2] = 1000.0f, y = 3009.0f; break;
+		case 0x69: l[0] = l[2] = 0.0f, l[1] = -10000.0f, y = 2005.0f; break;
+		}
+		return y;
+	}
+	if (!james && kind != 0x105 && kind != 0x10e && (kind < 0x200 || kind > 0x2ff))
+		y = 0.0f;
+	const int glb = (S.map_id >> 16) & 0xfff, map = S.map_id & 0xffff;
+	if (glb == 1 && map >= 10 && map <= 14 && kind == 0x107)
+		y = pos[0] > 2000.0f ? 2290.0f : 2480.0f;
+	else if (glb == 3 && map == 7)
+		y = 2990.0f;
+	return y;
+}
+
+// 0x5a9910: the three joints (first the hip) whose lowest ends a character's alpha; the kinds without a
+// row end at height 0.
+static float drop_foot(const Character* c, const Mtx34* model, int kind)
+{
+	static const struct { s16 lo, hi; u8 b[3]; } J[] = {
+		{ 0x100, 0x103, { 8, 30, 29 } }, { 0x105, 0x105, { 9, 22, 20 } }, { 0x106, 0x106, { 9, 30, 27 } },
+		{ 0x107, 0x107, { 9, 34, 36 } }, { 0x200, 0x200, { 11, 20, 21 } }, { 0x201, 0x201, { 9, 13, 14 } },
+	};
+	for (u32 i = 0; i < sizeof J / sizeof *J; i++) {
+		if (kind < J[i].lo || kind > J[i].hi)
+			continue;
+		float low = -1e9f;
+		for (int k = 0; k < 3; k++) {
+			if (J[i].b[k] >= c->n_bones)
+				return 0.0f;
+			Mtx34 bind, b, w;
+			inv_rigid(&bind, &c->inv_bind[J[i].b[k]]);
+			mul34(&b, &c->skin[J[i].b[k]], &bind);
+			mul34(&w, model, &b);
+			low = fmaxf(low, w.m[1][3]);
+		}
+		return low;                            // (0x201 takes the higher of joints 9 and 11 first: never the lowest)
+	}
+	return 0.0f;
 }
 
 // 0x444780 for one strip: the triangles that face the light (the PC culls the others after the
 // projection), flattened along the light onto a plane 16 units above the floor (0x5a6ad0,
-// 0x5a4d20); each corner's alpha runs from 2 x da0 700 units up to 2 x da1 at the floor, at most 128.
-static void drop_strip(const Mtx34* w, const s16* g, int nv, float floor_y)
+// 0x5a4d20); each corner's alpha runs from 2 x da0 700 units over h1 (drop_foot) to 2 x da1 there, 0 to
+// 128 (scene 3 gives both ends one height: 128 everywhere).
+static void drop_strip(const Mtx34* w, const s16* g, int nv, float floor_y, float h1)
 {
 	if (nv < 3 || nv > 256)
 		return;
 	V3 D = v3(S.dlight[0], S.dlight[1], S.dlight[2]);
-	float y0 = floor_y - 16.0f, h1 = floor_y, h0 = floor_y - 700.0f;
-	float k = 2.0f * (S.da1 - S.da0) / (h1 - h0), base = 2.0f * S.da0;
+	const bool full = S.demo == 3;
+	float y0 = floor_y - 16.0f, h0 = h1 - 700.0f;
+	float k = full ? 0.0f : 2.0f * (S.da1 - S.da0) / (h1 - h0), base = full ? 128.0f : 2.0f * S.da0;
 	V3 p[256], q[256];
 	u8 al[256];
 	const s16* t16 = g + 8;
@@ -467,13 +584,24 @@ static void model_at(Mtx34* m, const float pos[3], float yaw)
 	c3d_to34(m, &cm);
 }
 
-static void drop_cast(const Character* c, const Mtx34* model, const float pos[3])
+// 0x509470: in a lit room only kinds 0x100 to 0x211 are given the drop shadow's light (10); the props a
+// stage places are not, save in a dark room without ShadowDarkNess. A weapon (0x800 on) goes with James.
+static void drop_cast(const Character* c, const Mtx34* model, const float pos[3], int kind)
 {
-	if (S.dcasters >= DROP_CASTERS)
+	if (S.dcasters >= DROP_CASTERS || (S.lit && kind > 0x211 && kind < 0x800))
 		return;
 	float dx = pos[0] - S.dcam[0], dz = pos[2] - S.dcam[2];
 	if (dx * dx + dz * dz > 10000.0f * 10000.0f)
-		return;                                    // 0x5a7730 fades them to 0.3 by then anyway
+		return;                                    // 3DS-only: too far off to be seen
+	const bool weapon = kind >= 0x800, james = kind >= 0x100 && kind <= 0x103;
+	const float floor_y = weapon ? pos[1] : drop_floor(kind, pos);
+	const float foot = weapon ? S.jms_h1 : drop_foot(c, model, kind);
+	if (james)
+		S.jms_h1 = foot;
+	// The PC would draw a shadow whose floor is nowhere near its owner high over his head or under the
+	// ground; left out here
+	if (fabsf(floor_y - pos[1]) > 1500.0f && !S.demo)
+		return;
 	const u8* d = c->kg1;
 	u32 size = c->kg1_size;
 	int nobj = *(const s16*)(d + 4);
@@ -493,7 +621,7 @@ static void drop_cast(const Character* c, const Mtx34* model, const float pos[3]
 				const s16* h = (const s16*)(d + g);
 				int nv = h[0], prim = h[1], qw = h[3];
 				if ((prim == 5 || prim == 6 || prim == 8 || prim == 9) && g + 16u * (u32)qw <= size)
-					drop_strip(&w, h + 8, nv, pos[1]);
+					drop_strip(&w, h + 8, nv, floor_y, foot);
 				g += 16u * (u32)(qw > 0 ? qw : 1);
 			}
 		}
@@ -566,13 +694,35 @@ static void cast(const Character* c, const Mtx34* model, V3 Lw, bool cull, bool 
 	perf_part("shd_cast", t0);           // part of r_chr
 }
 
-static void cast_at(const Character* c, const Mtx34* model, const float pos[3], float cosc)
+// 0x5abcd0: who the PC keeps out of the shadows by the map James is in, lit or dark. Not here: apartment
+// map 0x40's test for a sloping floor (lit) and the prison map 0x25's 0x542e60.
+static bool play_excluded(int kind, const float pos[3])
+{
+	int glb = (S.map_id >> 16) & 0xffff, map = S.map_id & 0xffff;
+	const float* cam = S.drop ? S.dcam : S.cam;
+	switch (glb) {
+	case 1: return map == 0xc && cam[0] > 17000.0f;
+	case 4: return map == 0;
+	case 9: return (map == 0x2a && kind == 0x50e) || (map == 0x58 && kind == 0x200);
+	case 10: return map == 0x96 && kind == 0x420;
+	case 0xb: return map == 0xc1 && (kind == 0x420 || kind == 0x421 || kind == 0x102 || kind == 0x103 || kind == 0x108);
+	case 0xc: return map == 0x5b && kind == 0x412;
+	case 0xd: return (map == 0x29 && pos[2] < -18600.0f) || (map == 0x2d && pos[2] > -22800.0f) ||
+	                 (map == 0x39 && pos[2] < -57850.0f);
+	case 0x10: return map == 0x4d && pos[1] < -10.0f;
+	}
+	return false;
+}
+
+static void cast_at(const Character* c, const Mtx34* model, const float pos[3], int kind, float cosc)
 {
 	if (stereo_eye())                // the second eye of a 3D frame draws the first one's (stereo.h)
 		return;
+	if (play_excluded(kind, pos))
+		return;
 	if (S.drop && c->kg1 && c->kg1_size >= 16) {
 		u64 t0 = svcGetSystemTick();
-		drop_cast(c, model, pos);
+		drop_cast(c, model, pos, kind);
 		S.cast_ticks += svcGetSystemTick() - t0;
 		return;
 	}
@@ -587,20 +737,11 @@ static void cast_at(const Character* c, const Mtx34* model, const float pos[3], 
 	cast(c, model, Lw, true, true, cosc);
 }
 
-void shadow_cast(const Character* c, const float pos[3], float yaw)
+void shadow_cast(const Character* c, const float pos[3], float yaw, int kind)
 {
 	Mtx34 m;
 	model_at(&m, pos, yaw);
-	cast_at(c, &m, pos, cone_cos(S.cos_cone));
-}
-
-// 0x5abcd0: the placed models the PC keeps out of the shadows by the map James is in
-static bool placed_excluded(int kind)
-{
-	int glb = (S.map_id >> 16) & 0xffff, map = S.map_id & 0xffff;
-	return (glb == 9 && map == 0x2a && kind == 0x50e) || (glb == 10 && map == 0x96 && kind == 0x420) ||
-	       (glb == 0xb && map == 0xc1 && (kind == 0x420 || kind == 0x421)) ||
-	       (glb == 0xc && map == 0x5b && kind == 0x412);
+	cast_at(c, &m, pos, kind, cone_cos(S.cos_cone));
 }
 
 void shadow_cast_placed(const Character* c, const C3D_Mtx* model, int kind)
@@ -610,7 +751,7 @@ void shadow_cast_placed(const Character* c, const C3D_Mtx* model, int kind)
 		return;
 	}
 	// 0x50b5d0 / 0x50b770 add kinds 0x400..0x5ff through 0x50b210 when the model table gives a .kg1
-	if (kind < 0x400 || kind > 0x5ff || !c->kg1 || placed_excluded(kind))
+	if (kind < 0x400 || kind > 0x5ff || !c->kg1)
 		return;
 	Mtx34 m;
 	c3d_to34(&m, model);
@@ -620,18 +761,19 @@ void shadow_cast_placed(const Character* c, const C3D_Mtx* model, int kind)
 			return;                  // a scaled one (stagemdl.c stay_scale): the volumes take rigid bones
 	}
 	float pos[3] = { m.m[0][3], m.m[1][3], m.m[2][3] };
-	cast_at(c, &m, pos, S.cos_cone);
+	cast_at(c, &m, pos, kind, S.cos_cone);
 }
 
-void shadow_cast_james(const Character* c, const float pos[3], float yaw, const float* light)
+void shadow_cast_james(const Character* c, const float pos[3], float yaw, const float* light, bool weapon)
 {
-	if (stereo_eye() || !c->kg1 || c->kg1_size < 16)
+	const int kind = weapon ? 0x801 : prog_chapter() == 1 ? 0x10e : 0x101;
+	if (stereo_eye() || !c->kg1 || c->kg1_size < 16 || play_excluded(kind, pos))
 		return;
 	Mtx34 m;
 	model_at(&m, pos, yaw);
 	if (S.drop) {
 		u64 t0 = svcGetSystemTick();
-		drop_cast(c, &m, pos);
+		drop_cast(c, &m, pos, kind);
 		S.cast_ticks += svcGetSystemTick() - t0;
 		return;
 	}
@@ -648,8 +790,8 @@ void shadow_cast_james(const Character* c, const float pos[3], float yaw, const 
 // (0x5ae060); the maps have their own list (0x5ac5d0, map_env_scene).
 // James casts only where his light is the parallel one (0x5acf30): 0x5a63f0 passes him over for a spot.
 // Not ported: the light James carries for himself in scenes 9, 0xb, 0xe, 0x13, 0x2f and 0x44 (0x5acf30's
-// kinds 1, 2, 3 and 8, 0x5aa4b0 and 0x5aa650): he casts nothing there either. The drop shadows of scenes in
-// lit rooms (0x5adbf0, 0x5add90) neither: the port does not know the floor under a scene's character.
+// kinds 1, 2, 3 and 8, 0x5aa4b0 and 0x5aa650): he casts nothing there either. In the lit rooms' scenes everyone
+// has a drop shadow (demo_drop_env, drop_floor).
 
 void shadow_scene(int demo, float timer, bool after_letter)
 {
@@ -739,13 +881,25 @@ static u64 scene_off(int kind, float laura_z)
 	return 0;
 }
 
+// 0x5acf30: the scenes James casts nothing in (light kind 9)
+static bool scene_james_out(float laura_z)
+{
+	float t = S.timer;
+	switch (S.demo) {
+	case 0x0a: case 0x10: case 0x29: return true;
+	case 0x44: return in(t, 136.0f, 192.0f) || in(t, 517.0f, 593.0f) || in(t, 715.0f, 801.0f) || in(t, 979.0f, 1020.0f);
+	case 0x4e: return laura_z < 59000.0f;
+	}
+	return false;
+}
+
 void shadow_cast_demo(const Character* c, const C3D_Mtx* model, int kind)
 {
 	static float laura_z = 1e9f;         // from the frame before when she is drawn after James
 	static int laura_demo;
 	if (laura_demo != S.demo)
 		laura_z = 1e9f, laura_demo = S.demo;
-	if (stereo_eye() || !S.on || !S.demo)
+	if (stereo_eye() || !(S.on || S.drop) || !S.demo)
 		return;
 	if (kind == 0x104 && c->n_bones)
 		laura_z = model->r[2].x * c->skin[0].m[0][3] + model->r[2].y * c->skin[0].m[1][3] +
@@ -753,6 +907,19 @@ void shadow_cast_demo(const Character* c, const C3D_Mtx* model, int kind)
 	bool james = kind >= 0x100 && kind <= 0x103;
 	if (!c->kg1 || c->kg1_size < 16 || S.casters >= MAX_CASTERS || scene_excluded(kind))
 		return;
+	if (S.drop) {
+		// 0x5ad1e0 and 0x5acf30 (James) take these out (light kind 9); 0x5ae060's list of objects is the
+		// volumes' alone
+		if ((S.demo == 0x63 && S.timer < 1439.0f) || (S.demo == 0x68 && S.timer > 5200.0f && S.timer <= 7091.0f) ||
+		    (james && scene_james_out(laura_z)))
+			return;
+		u64 t0 = svcGetSystemTick();
+		Mtx34 dm;
+		c3d_to34(&dm, model);
+		drop_cast(c, &dm, (float[3]){ dm.m[0][3], dm.m[1][3], dm.m[2][3] }, kind);
+		S.cast_ticks += svcGetSystemTick() - t0;
+		return;
+	}
 	u64 off = scene_off(kind, laura_z);
 	if (off == OFF_ALL)
 		return;
