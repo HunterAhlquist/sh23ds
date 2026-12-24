@@ -1652,6 +1652,7 @@ void fog_draw(const C3D_Mtx* proj, const C3D_Mtx* view, const C3D_Mtx* ortho)
 	float down[3] = { -view->r[1].x, -view->r[1].y, -view->r[1].z };
 	float fwd[3] = { -view->r[2].x, -view->r[2].y, -view->r[2].z };
 
+	u64 tb = svcGetSystemTick();
 	if (!(F.flag & FL_SCREEN) && F.nsim > 0) {
 		// 0x488a80: the near limit grows with the zoom and is smoothed over frames
 		float nearz = 64.0f;
@@ -1797,6 +1798,7 @@ void fog_draw(const C3D_Mtx* proj, const C3D_Mtx* view, const C3D_Mtx* ortho)
 		last_n = n;
 		F.drawn = n;
 	}
+	perf_part("fog_build", tb);
 
 	// 0x4876c0: the screen layer scrolls with the camera's movement and the wind
 	if ((F.global <= 5 || F.global == 0x6d) && s_test != 5) {
@@ -1838,6 +1840,7 @@ static void emit(u8* buf, const C3D_Mtx* proj, const C3D_Mtx* view, const C3D_Mt
 {
 	FogVtx* out = (FogVtx*)buf;
 	int nv = 0;
+	u64 te = svcGetSystemTick();
 	if (n > 0) {
 		C3D_Mtx pv;
 		Mtx_Multiply(&pv, proj, view);
@@ -1872,6 +1875,7 @@ static void emit(u8* buf, const C3D_Mtx* proj, const C3D_Mtx* view, const C3D_Mt
 	if (!nv)
 		return;
 	GSPGPU_FlushDataCache(buf, nv * sizeof(FogVtx));
+	perf_part("fog_emit", te);
 
 	C3D_BindProgram(&F.prog);
 	C3D_AttrInfo* ai = C3D_GetAttrInfo();

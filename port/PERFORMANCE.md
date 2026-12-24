@@ -33,7 +33,7 @@ Switches in `debug.txt` on the SD card (`sdmc:/3ds/sh23ds/debug.txt`):
 | `autotest warps F N views` | the same with four views a room, James turned a quarter round for each: every `perf` line also has the GPU's average and longest drawing time and the supersampling's step. `console.py test <file with this line>` runs it on a console and stops when it is done |
 | `fogsprites N`, `shadows 0/1`, `framecap 0/30/60`, `tiledist N`, `fogfill N` | override one `quality.h` knob (see Frame rate) for a test; `fogfill` in tenths of a screen, 0 for no limit |
 | `framekick 0` | hands the GPU the whole frame at its end, as before the early starts (`source/framegpu.c`), for comparison |
-| `gpuopt <bits>` | which of the GPU shortcuts are on, 31 for all (the default): 1 the map without the fragment light unit while no flashlight shines (the same picture), 2 the Picture's soft pass in one draw instead of five (`picture.c`: a pixel's four corners weigh a little differently), 4 the fog sprites' fade from a small texture instead of the procedural one (within 4 of 255), 8 the fog sprites without the rim whose alpha comes to less than 1.5 of 255 (24 to 31 % of their area in the streets), 16 each pass has the GPU read and write only the buffers it needs (`frame_access`); 32 is a test, off: the early depth test over the map's solid parts |
+| `gpuopt <bits>` | which of the GPU shortcuts are on, 95 for all (the default): 1 the map without the fragment light unit while no flashlight shines (the same picture), 2 the Picture's soft pass in one draw instead of five (`picture.c`: a pixel's four corners weigh a little differently), 4 the fog sprites' fade from a small texture instead of the procedural one (within 4 of 255), 8 the fog sprites without the rim whose alpha comes to less than 1.5 of 255 (24 to 31 % of their area in the streets), 16 each pass has the GPU read and write only the buffers it needs (`frame_access`); 64 the map's triangles ordered by place as a room loads (`room.c` `space_order`: half the vertices and half the draws in the forest and the streets, the same picture). Two tests, off: 32 the early depth test over the map's solid parts, 128 the map's solid parts from near to far |
 | `gputest <bits>` | draws a pass into a corner of 8 x 8 pixels only, so `gputime` shows what it costs without its pixels: 1 the map, 2 the characters, 4 the fog |
 | `gputime 1` | the GPU's own time for each pass, on a console: the frame stops after each and waits for the GPU. The `parts` lines get `g_map`, `g_chr`, `g_decal`, `g_shadow`, `g_water` (with blood and spray), `g_fog`, `g_soft`, `g_ui` and `g_touch`; the frame as a whole is slower for it |
 | `gpucost 1` | the GPU cost model (`source/gpucost.c`): a `gpucost` line every 60 frames with each pass's pixels and vertices per eye (see 3D) |
@@ -56,19 +56,25 @@ the forest path (`ca13` 28.9, `ca15` 26.9, `ca11` 28.2, `ca12` 21.5) and the str
 `cb47` 19.9, `cb67` 19.8). Also over 16.7: `cb03`, `cb46`, `cb41`, `cb68`, `cc04`, `cc07`, `cc11`, `cc64`,
 `cd02`, `ca04`, `ma57`, `ap30`, `ob01` and `qp05` (16.9 to 19.6). The original camera gives nearly the same list; a room's four views differ by 1.2 ms on average, twice as much as with that camera.
 
-**Where the GPU's time goes** (`gputime 1`, ms per frame, average over four views; first with `gpuopt 0`, then
-with everything on):
+**Where the GPU's time goes** (`gputime 1`, ms per frame, average over four views, with everything on; the map
+before and after its triangles were ordered by place, `gpuopt` 64; the fog, which is random, is the mean of the
+two runs):
 
-| Room | Map | Characters | Fog | Soft pass | Grain and 2D | Bottom screen | All |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| `ca15` forest path | 9.3 / 9.1 | 1.8 / 1.9 | 8.4 / 7.3 | 2.3 / 0.6 | 1.1 / 1.2 | 0.7 / 0.7 | 24.1 / 21.2 |
-| `ca13` forest path, lake | 8.0 / 7.5 | 2.0 / 2.0 | 4.0 / 3.4 | 2.3 / 0.6 | 1.0 / 1.0 | 0.8 / 0.7 | 19.3 / 16.3 |
-| `cb54` street | 5.4 / 5.1 | 1.9 / 1.9 | 10.0 / 6.3 | 2.3 / 0.5 | 1.0 / 1.0 | 1.3 / 1.3 | 22.4 / 16.7 |
-| `cb46` street | 5.6 / 5.3 | 1.1 / 1.1 | 6.6 / 5.3 | 2.3 / 0.5 | 1.0 / 1.0 | 1.2 / 1.2 | 18.3 / 15.0 |
-| `cb03` street | 4.2 / 3.9 | 1.1 / 1.1 | 7.8 / 6.6 | 2.3 / 0.5 | 1.0 / 1.0 | 1.2 / 1.2 | 18.2 / 15.0 |
-| `cc76` street | 1.9 / 1.9 | 1.9 / 1.9 | 7.2 / 6.2 | 2.3 / 0.6 | 1.0 / 1.0 | 1.2 / 1.2 | 16.5 / 13.7 |
-| `ap100` apartments | 3.6 / 3.4 | 1.0 / 1.0 | - | 2.8 / 1.1 | 1.0 / 1.0 | 0.8 / 0.7 | 9.5 / 7.6 |
-| `er05` hallway | 2.1 / 2.1 | 1.0 / 1.0 | - | 2.6 / 0.9 | 1.0 / 1.0 | 0.7 / 0.7 | 7.9 / 6.1 |
+| Room | Map | Characters | Decals, shadows, water | Fog | Soft pass | Grain and 2D | Bottom screen | All |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `ca15` forest path | 9.0 / 7.1 | 1.9 | 0.5 | 3.6 | 0.5 | 1.2 | 0.7 | 17.6 / 15.4 |
+| `ca13` forest path, lake | 7.6 / 6.7 | 2.0 | 1.1 | 3.3 | 0.5 | 1.0 | 0.7 | 16.2 / 15.5 |
+| `cb54` street | 5.2 / 4.7 | 1.9 | 0.6 | 3.4 | 0.5 | 1.0 | 1.2 | 13.9 / 13.2 |
+| `cb46` street | 5.3 / 4.8 | 1.1 | 0.5 | 2.9 | 0.5 | 1.0 | 1.2 | 12.1 / 12.4 |
+| `cb03` street | 4.0 / 3.6 | 1.1 | 0.6 | 3.3 | 0.5 | 1.0 | 1.2 | 12.1 / 11.0 |
+| `cc76` street | 1.9 / 1.9 | 1.9 | 0.9 | 3.2 | 0.5 | 1.0 | 1.2 | 10.6 / 10.5 |
+| `ap100` apartments | 3.5 / 3.5 | 1.0 | 0.4 | - | 0.5 | 1.0 | 0.7 | 7.1 / 7.1 |
+| `er05` hallway | 2.1 / 2.0 | 1.0 | 0.1 | - | 0.5 | 1.0 | 0.8 | 5.5 / 5.4 |
+
+A screenful of pixels takes the GPU about 0.5 ms, blended or not, and with three textures as with one, so the
+passes' areas (`gpucost 1`) say what they cost: five to six screens of fog, up to five and a half of map on
+the forest path. The characters cost vertices alone: drawn into a corner (`gputest 2`) they take as long. The
+fog's sprites also cost the CPU 3 ms a frame.
 
 **What the early start and the shortcuts change** (the frame's length from the end of `C3D_FrameBegin`'s wait to
 the GPU's last command, which has to fit into 16.7 ms, and the frames of 210 that took over 17 ms):

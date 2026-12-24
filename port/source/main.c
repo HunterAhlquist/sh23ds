@@ -2207,8 +2207,10 @@ static void fog_frame(const C3D_Mtx* proj, const C3D_Mtx* view, const C3D_Mtx* o
 			;
 		return;
 	}
+	u64 tf = svcGetSystemTick();
 	if (test != 9)
 		fog_update(&s_fogf);
+	perf_part("fog_move", tf);
 	if (test != 7)
 		fog_draw(proj, view, ortho);
 }
