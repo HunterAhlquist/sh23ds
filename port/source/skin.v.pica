@@ -53,14 +53,16 @@
 	dph r1.x, r3, modelView[0]
 	dph r1.y, r3, modelView[1]
 	dph r1.z, r3, modelView[2]
-	mov outview.xyz, -r1
+	mov r1.w, ones
+	mov outview, -r1
 
 	dph outpos.x, r1, projection[0]
 	dph outpos.y, r1, projection[1]
 	dph outpos.z, r1, projection[2]
 	dph outpos.w, r1, projection[3]
 
-	mov outtc0, intex
+	; (each component of an output register is written once: a second write hangs a console's GPU)
+	mov outtc0.xzw, intex
 	add outtc0.y, ones, -intex
 	mov outclr, ones
 

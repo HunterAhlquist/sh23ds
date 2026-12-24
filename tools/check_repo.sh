@@ -1,7 +1,8 @@
 #!/bin/sh
 # Fails if any tracked (or, with --staged, staged) file must never be in the repository: hidden
 # workspaces, game data or anything converted from it, system firmware, build outputs, or large
-# binaries. Run by CI and by the local pre-commit hook (tools/install_hooks.sh).
+# binaries. Also if a vertex program would hang a console's GPU (check_shaders.py). Run by CI and by the
+# local pre-commit hook (tools/install_hooks.sh).
 cd "$(dirname "$0")/.."
 if [ "$1" = "--staged" ]; then
 	FILES=$(git diff --cached --name-only --diff-filter=ACMR)
@@ -19,3 +20,4 @@ if [ -n "$bad$big" ]; then
 	printf '%s\n' $bad $big | sed 's/^/  /' >&2
 	exit 1
 fi
+python3 tools/check_shaders.py >&2 || exit 1

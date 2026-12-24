@@ -38,6 +38,7 @@ typedef struct {
 	void (*tick)(float dt);
 	void (*overlay)(const char* name, u32 frame);
 	void (*end)(const char* name);
+	void (*frame)(void);         // every frame, with or without music: the next scene is read (demo.h)
 } MovieHooks;
 void movie_set_hooks(const MovieHooks* hooks);
 

@@ -39,7 +39,8 @@
 	dph outpos.w, r1, projection[3]
 
 	; SH2 UVs have a top-left origin; citro3d textures are stored bottom-up
-	mov outtc0, intex
+	; (each component of an output register is written once: a second write hangs a console's GPU)
+	mov outtc0.xzw, intex
 	add outtc0.y, ones, -intex
 
 	; world-space normal, normalised (the s8 scale cancels out)

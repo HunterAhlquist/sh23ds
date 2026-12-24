@@ -1,6 +1,7 @@
 #include "framegpu.h"
 #include "movie.h"
 #include "perf.h"
+#include "sdio.h"
 #include "supersample.h"
 #include "gpusync.h"
 #include "noise.h"
@@ -459,7 +460,7 @@ bool movie_start(const char* name)
 		free_movie();
 		return false;
 	}
-	s_active = true;
+	s_active = sd_movie = true;
 	s_start_tick = svcGetSystemTick();
 	snprintf(s_status, sizeof s_status, "%s %dx%d %s", s_name, s_w, s_h, s_has_audio ? "" : "(no audio)");
 	return true;
@@ -513,9 +514,10 @@ void movie_stop(void)
 		write_log();
 	gpu_sync();             // the GPU may still be reading the last frame's texture
 	free_movie();
-	s_active = false;
+	s_active = sd_movie = false;
 	snprintf(s_status, sizeof s_status, "%s: %lu shown, %lu dropped", s_name, (unsigned long)s_shown,
 	         (unsigned long)s_dropped);
+	perf_event("movie", "%s", s_status);
 }
 
 // Seconds of movie that should be on screen now: the sample ndsp is playing, or the tick clock when
@@ -914,6 +916,8 @@ bool movie_play(const char* name)
 		u32 kd = hidKeysDown(), kh = 0;
 		touchui_input(&kd, &kh);        // the touch screen's Skip button
 		music_step();
+		if (s_hooks.frame)
+			s_hooks.frame();
 		if (!movie_update(kd))
 			break;
 		perf_crumb("movie frame");

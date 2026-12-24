@@ -7,6 +7,7 @@
 #include "logio.h"
 #include "mist.h"
 #include "playtest.h"
+#include "movie.h"
 #include "devlink.h"
 #include "enemy.h"
 #include "demo.h"
@@ -1036,6 +1037,7 @@ static void step(const PtState* st)
 	if (!strcmp(op, "spraytier")) { mist_set_color(atoi(arg)); next(); return; }   // the Hyper Spray's type, -1..2
 	if (!strcmp(op, "god")) { s_god = atoi(arg) != 0; combat_test_god(s_god); next(); return; }
 	if (!strcmp(op, "noenemies")) { s_noenemies = atoi(arg) != 0; next(); return; }
+	if (!strcmp(op, "movies")) { movie_skip_all(atoi(arg) == 0); next(); return; }   // "movies 1": played, not skipped
 	if (!strcmp(op, "autoskip")) { s_skip = atoi(arg) != 0; next(); return; }
 	if (!strcmp(op, "stoponfail")) { s_stop_on_fail = atoi(arg) != 0; next(); return; }
 	if (!strcmp(op, "answer")) {

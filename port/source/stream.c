@@ -174,6 +174,7 @@ static bool read_files(void)
 static void worker(void* arg)
 {
 	(void)arg;
+	sd_reader = true;
 	while (!W.quit) {
 		LightEvent_Wait(&W.wake);
 		while (!W.quit && read_files())

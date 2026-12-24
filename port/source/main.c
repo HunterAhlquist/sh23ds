@@ -6101,7 +6101,7 @@ int main(void)
 	picture_init();                  // the Picture's soft pass (picture.h)
 	movie_init(top);
 	{
-		static const MovieHooks hooks = { movie_hook_begin, movie_hook_tick, movie_hook_overlay, movie_hook_end };
+		static const MovieHooks hooks = { movie_hook_begin, movie_hook_tick, movie_hook_overlay, movie_hook_end, demo_movie_tick };
 		movie_set_hooks(&hooks);
 	}
 	touchui_init();                  // the touch screen is drawn from here on (touchui.c)

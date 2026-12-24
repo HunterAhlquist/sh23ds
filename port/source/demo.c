@@ -1104,18 +1104,25 @@ void demo_ahead_drop(void)
 	A.key[0] = 0;
 }
 
-// The sequence's next scene while this one plays, from a second in.
-static void ahead_next(void)
+// The sequence's next scene.
+void demo_movie_tick(void)
 {
 	const char* p = Q.steps;
 	while (p && *p == ' ')
 		p++;
-	if (!p || !*p || *p == '@' || *p == '!' || Q.skipped || !S.active || S.cur < DEMO_FPS || !profile_new())
+	if (!p || !*p || *p == '@' || *p == '!' || Q.skipped || !profile_new())
 		return;
 	char tok[96], key[48];
 	snprintf(tok, sizeof tok, "%.*s", (int)strcspn(p, " "), p);
 	pick(tok, key, sizeof key);
 	ahead(Q.pack, key);
+}
+
+// While the one before plays, from a second in, or a voice does.
+static void ahead_next(void)
+{
+	if (Q.waiting || (S.active && S.cur >= DEMO_FPS))
+		demo_movie_tick();
 }
 
 // Runs steps until a scene or a voice hold is going; false when the sequence has ended.

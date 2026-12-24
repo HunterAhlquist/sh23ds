@@ -3,6 +3,8 @@
 
 static volatile int s_kbps, s_open_ms;
 volatile int sdsim_legacy;
+volatile bool sd_movie;                 // sdio.h
+__thread bool sd_reader;
 static char s_status[48];
 // The console's FS service answers one request at a time, so a thread's read waits for the one
 // before it to end. The simulated time is spent holding this lock to give the threads the same wait.

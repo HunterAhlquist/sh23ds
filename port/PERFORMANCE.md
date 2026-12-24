@@ -240,7 +240,9 @@ are James' own set, already loaded for play). Since 2026-12-24:
   most 6 s), and `scene_load` only builds them, in 3 to 25 ms. The room's sharper textures
   (`room_tex_refine`) wait meanwhile.
 - **The next scene of a sequence is read while the one before plays** (New 3DS).
-- A scene that follows a movie is still read after it.
+- **The scene after a movie is read while the movie plays**, in 16 KB pieces with rests between them (`sdio.h`
+  `sd_movie`, about 500 KB/s), so that the movie's own reads never wait long. `perf.txt` has a `movie` line with the
+  frames shown and dropped. The graveyard's scene after `hakaba`: 3.2 s to 4 ms, no frame dropped.
 
 With an SD card slowed to 2 MB/s in the emulator (`sdthrottle 2000 10`), fade included: the apartments' key
 scene 3.8 to 3.2 s, Pyramid Head's 5.6 to 4.2, the hand in the hole 2.6 to 1.6, the first monster's three scenes 2.9

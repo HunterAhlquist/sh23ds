@@ -26,6 +26,8 @@ bool demo_has_sequence(int prog_demo_id);
 bool demo_ahead(const char* pack_dir, int id);
 // True until that is in: nothing else is to be read meanwhile.
 bool demo_reading(void);
+// Each frame of a movie between its scenes: the one after the movie is read meanwhile (sdio.h sd_movie).
+void demo_movie_tick(void);
 // The sequence is over: what was read for a scene that did not come (skipped) goes.
 void demo_ahead_drop(void);
 
