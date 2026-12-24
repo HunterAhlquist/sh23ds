@@ -138,8 +138,8 @@ AI code that plays them and was checked with `chrpreview.py`:
 Every change of anime crossfades from the pose shown over 8 frames, as 0x4a9920 sets it through the
 kind's setter (0x892740, the Lying Figure's 0x53de20) into 0x538920 mode 4 (`anim_set`, `enemy_draw`,
 chr.c's `chr_pose_blend`). It cuts in (mode 2) in an enemy's first 10 anime steps and for anime 0x1c,
-which the Lying Figure's crawl and the mannequin's drop set with the +0x10 bit 0x8000. The other kinds'
-0x8000 cases (the death entries of 0x4b5190, 0x4b9460, 0x4c00a0) are not ported and blend. Until
+which the Lying Figure's crawl and the mannequin's drop set with the +0x10 bit 0x8000. So do 0x4b5190,
+0x4b7160, 0x4b9460 and 0x4c00a0 round what follows their lunge (`anim_cut_to`). Until
 2026-10-28 every change was a cut, so each flinch, fall and attack snapped into place.
 
 ## Lying Figure AI
@@ -159,7 +159,7 @@ of twelve states, in the order of the PC table:
 | 6 Crawl | 0x4c5800 | yes | dashes along the floor at 1500 x crawl rate units/s, grabbing at James (attack 43) once a pass: a grab that lands sets +0x10 bit 0x200 and it dashes on past him, rests, writhes, or stands up |
 | 7 Attack | 0x4c63f0 | yes | sprays acid (attack 42), turning slowly toward James; may repeat |
 | 8 Damage | 0x4c65d0 | yes | applies the hit: flinch, or a knock-down when endurance runs out |
-| 9 Confuse | 0x4c6840 | no | only for special hits; goes to Precaution |
+| 9 Confuse | 0x4c6840 | yes | dazed by the Hyper Spray, then goes to Precaution |
 | 10 Down | 0x4c6900 | yes | lies, writhes, regains health, then crawls (80% when face down) or gets up; at 0 health with James locked on it and no kick or stomp, the throes (sub-state 4): it lies as it fell for 200 ticks, each further blow knocks it back less ((max - n) / (max + 1)) and waits again, up to 4 + rand(difficulty + 2) blows; otherwise it dies at once |
 | 11 Dying | 0x4a96c0 | yes | body stays; the Enemy_List id is marked killed |
 
@@ -220,9 +220,9 @@ The acid itself (0x4c3c20, anime 3 past its frame 10 and short of 20): a puff ea
 0x4a4580 (effect 0x1e, the PS2 beta's enEfctSetPoisonFog), from 700 up the body along its facing,
 2500 long in stages 1..4 and 17 and 1250 elsewhere, tipped by half of James' height above it. Each
 puff flies, slows, sinks and fades over 22 ticks (0x4a3a30) as a soft disc with the poison texture
-(0x4a3d00), drawn by `mist.c` with the hyper spray's puffs (`mist_poison`). The PC's grey (0x80, 0x18
-in the dark with the light off) modulates the texture's own tan, a yellowish haze; the pack keeps
-only that texture's alpha, and the port tints the acid a bile green by the same grey (its choice). Before
+(0x4a3d00), drawn by `mist.c` with the hyper spray's puffs (`mist_poison`). The colour is the
+texture's own tan, whatever the light (SELECTARG2, 0x5b0130); the grey 0x4a4580 gives it is unused.
+Before
 2026-10-29 the port drew none, so a spit hurt James with nothing between them; and a second spit
 in a row (the repeat chance) played no anime at all, since the attack anime had already played out
 and `anim_set` kept it: a played-out anime now starts again, as 0x4a9920 always does.
@@ -252,13 +252,13 @@ States (0x4c3790 order) and what the port does:
 | --- | --- | --- |
 | 0 Stay | 0x4c18f0 | yes: frozen in an attack pose (anime 3 or 4, frame 0..17), wakes when the flashlight is on it within 2250 and 40 degrees or James is within 900 (0x4c0eb0); within 1000 it strikes at once; wakes others within 1000 (communication kind 2) |
 | 1 Event | 0x4c1bb0 | yes (`mkn_event`): status 9 (type 6) lies still face up (anime 27), out of James' aim (+0x148 bit 1), deaf to blows and off the radio until a program sets type 7 (0x4a8750 mode 2, `enemy_event_switch`; only EvProgGetLight 0x59b4c0 calls it, for room 205's mannequin, stage 7 row 68). Then it gets up face up (anime 23) with a cry (SE 12505 + rnd x 4), comes on the radio and goes to Precaution |
-| 2/3 Drop | 0x4c1cd0, 0x4c20f0 | no (falling from the ceiling with gravity 9800 units/s^2); they stand still instead |
+| 2/3 Drop | 0x4c1cd0, 0x4c20f0 | yes (`mkn_drop`): falls at 9800 units/s^2; status 11 leaps the fences of the town at night |
 | 4 Wander | 0x4c2420 | yes: targets 1500 away, stays within 5000 of its start |
 | 5 Precaution, 6 Chase | 0x4c2860, 0x4c2950 | yes |
 | 7 Circle | 0x4c2a90 | yes: when it loses sight of James it walks to a point 1000 from him, 120 degrees off his facing |
 | 8 Attack | 0x4c2c70 | yes: alternates arm swing and kick; chance {0.4, 0.5, 0.8, 0.9} (0x4c1260), repeat {0, 0, 0.2, 0.6} (0x4c12b0) |
 | 9 Damage, 11 Down, 12 Dying | 0x4c2e20, 0x4c3250, 0x4a96c0 | shared with the Lying Figure code (no crawling; down time {900, 500, 400, 300} ticks, 0x4c13a0) |
-| 10 Confuse | 0x4c3030 | no (it turns on another enemy lying close by) |
+| 10 Confuse | 0x4c3030 | yes: dazed by the Hyper Spray, it may strike the enemy nearest to it |
 
 Root motion (0x4c1020 applies the foot-based 0x4a7a20 to anime 1, 3, 4, 11 and 12): the walk moves
 19.2 units per frame, the two attacks lunge about 500 units, the staggers move back or forward about
@@ -434,7 +434,7 @@ start at 5501 (`nse_anim` 0x6ea240); the port's table:
 | 2 Chase | 0x4ba7e0 | walks at James, slower while turning |
 | 3 Attack | 0x4ba970 | swings (chance {0.1, 0.5, 0.7, 0.9}) or hesitates; the jab when James is close and to the side; turns while swinging on hard or with the overhead swing |
 | 4 Damage, 6 Down, 7 Dying | 0x4bac00, 0x4bae80, 0x4a96c0 | the shared en_common code (down time {600, 480, 360, 300} ticks, 0x4b9fa0) |
-| 5 Confuse | 0x4badc0 | only after the hyper spray (attack 8 / 9), which the port does not have yet |
+| 5 Confuse | 0x4badc0 | yes: after the hyper spray (attack 8 / 9) |
 
 Senses (EnNSE table 0x892e18): sight 4000 / 4000 / 3000 / 1000 by light, 80 degrees to either side,
 hearing {500, 750, 1200, 1500}, result 3 when James is within 1500 and 5 degrees, 4 within 900 and 30
@@ -702,8 +702,8 @@ spread. She hovers about 1500 above the floor (y -17500), springs up and down, d
 at her within 750 (0x4b44b0), turns to him at a degree a tick and flies at {300, 400, 500, 1500} units a
 second toward a point 550 in front of him. Attacks: a swipe (0x43, ap 20, frames 7..9) within 600, a
 lunging grab (0x41, ap 10, frames 11..14) from 400..700 when James has turned half away, then she
-chokes him (0x42, 0.2 a tick) until he struggles free; and the moths, which the port keeps as an
-invisible swarm point that settles on James (0x44) and holds him (0x45, 0.05 a tick). The handgun
+chokes him (0x42, 0.2 a tick) until he struggles free; and the moths, which
+settle on James (0x44) and holds him (0x45, 0.05 a tick). The handgun
 never makes her flinch; the plank's and pipe's third hit counts x5. With no ammunition left the fight
 ends on its own after 30 s (300 on hard, 0x4b42b0). At 0 health flag 506 runs EvProgMaryFall; the
 lying Mary (status 13) needs one more hit, which heals James and raises flag 508 two seconds later.
@@ -841,13 +841,13 @@ without the multiplier and could call `ev_item_get_amount` instead.
 
 ### Mary's moths
 
-They are drawn now. Mary releases 33 (0x4b4ec0 case 0), each a camera-facing quad 100 units across
+They are drawn now. Mary releases 31 (0x4b4ec0 case 0), each two quads 100 units across
 with the effect texture 0x12 (0x4a5270), which is file id 0x52f3, `data/pic/effect/fly1.tbn2`: a 64 x 64 DXT1 sheet of four
 wing beats, picked by the moth's frame byte (u = (frame & 1) / 2, v = (frame / 2) / 2, 0x4a46f0). The
 frame runs at 0x400 a tick over a 0x2580 cycle (0x4ac070). `tools/sh2conv/moths.py` builds `pack/chr/moth/moth.s3c`: four unit quads on four bones, one per frame, so
 enemy.c draws a moth by giving its frame's bone the billboard matrix and collapsing the other three.
-The swarm keeps the PC's states: chest height (y -16800) while it hunts, on James while it holds him,
-and up and away (2.5 s) once it lets go or Mary is hit out of the state.
+Each steers alone (0x4ab780). Let go, they leave by the farthest exit (0x892840); no new swarm starts
+before they are gone. Five flutter in room 202 (0x4abf40).
 
 ### The Flesh Lips' lift
 
@@ -1064,8 +1064,8 @@ Each melee weapon's clips are its row of the PC tables (0x52fae0 / 0x531a00 with
 The swing sound and James' effort (11018 / 11019) play on the clip's frame from 0x549e20. A body
 on the floor gets a kick or stomp (with each weapon's kick type, 0x53b190) instead of a swing, as on
 the PC; the plank keeps its downswing there. The spray (attack kind 7) hurts nobody: it puts Lying
-Figures, Mannequins and nurses in their "confuse" state, where the nurse stands dazed (0x4badc0)
-and the others back off. Its mist (0x4a4c00) is drawn since batch C4.
+Figures, Mannequins and nurses in their "confuse" state, where they stand dazed and may
+strike each other; what it does goes by the can's type (`mist_tier`, 0x539dd0). Its mist (0x4a4c00) is drawn since batch C4.
 
 In the emulator (`.enemytest/shots/ctl`, debug.txt `weapon <item>` equips, `god 1` keeps the
 enemies' blows off James):
@@ -1127,13 +1127,13 @@ carries the alpha (vertex alpha * a / 64) and whose rim has none. Its texture is
 (0x4c9b20(2), file id 0x2c1a, data/pic/effect/poison.tbn2, a cloud in the alpha), sampled around a
 random point with radius 0.125. The colour is 0xffc0c0c0 with its bytes scaled by 1, 144/128 and
 160/128, which gives (192, 216, 240): a pale blue-white. ui.py's `write_mist` converts the texture's
-alpha to pack/effect/mist.t3x (A8, 128 x 128); mist.c draws it with ordinary alpha blending and keeps
-only the texture's alpha, the PC's tint standing in for its brown RGB.
+alpha to pack/effect/mist.t3x (A8, 128 x 128); mist.c rebuilds the
+texture's tan from its alpha, and the spray is 2 x tint x texture (MODULATE2X, 0x4a4170).
 
 The PC changes the spray's colour by the rank of the last clear (0x1dbeb89, set by 0x539dd0 from
 the 0..100 score of 0x539bf0): 20 or less 0xff400040, under 80 the grey above, under 100 0xff40c0c0,
-100 0xff40ff40. The port has no ranking yet, so it stays grey; `mist_set_color` takes the tier once
-it does.
+100 0xff40ff40. `mist_rank_tier` gives the tier, and
+`clear.dat` keeps it for the next game.
 
 In the emulator:
 
@@ -1206,11 +1206,9 @@ screen counts shot and beaten kills apart, and the ending score counts both).
   frame times); the escape takes about as many presses as the PC asks for at 30 frames a second.
 * Eddie's choice of the deepest cover (0x4aa800; the port takes the nearest spot out of James' sight,
   and in the freezer the carcasses are not in the collision, so he mostly runs the pillars instead);
-  the moths fly on fixed orbits round the swarm point instead of steering one by one (0x4ab780) and do
-  not leave by the room's three exits.
 * Creeper climbing works on the collision's vertical wall segments, so a creeper crosses inside and
   outside corners but cannot climb from a wall onto the ceiling or onto sloped faces (the S3L has no
-  ceilings); the ceiling creeper keeps its height. The oni's hyper spray reaction.
+  ceilings); the ceiling creeper keeps its height.
 * Maria: alert / discover (she looks at enemies and points), the one-step shuffle, James' friendly
   fire (0.1 x in 0x52d280); type 1 (the resting rooms) shows her standing, since lll_mar.anm has no
   lying pose; the appear point list only fits rooms the port loads whole (a spot in another piece of

@@ -3885,9 +3885,13 @@ static void clear_load(void)
 {
 	u8 b[8];
 	FILE* f = fopen(CLEAR_PATH, "rb");
-	if (f && fread(b, 1, 7, f) == 7 && !memcmp(b, "SHCL", 4))
+	size_t n = f ? fread(b, 1, 8, f) : 0;
+	if (n >= 7 && !memcmp(b, "SHCL", 4)) {
 		prog_clear_set(b + 4);
 	if (f)
+		if (n == 8)                  // the Hyper Spray's type (0x1dbeb89); files from before it have 7 bytes
+			mist_set_color((s8)b[7]);
+	}
 		fclose(f);
 }
 
@@ -3896,8 +3900,9 @@ static void clear_save(void)
 	u8 b[7] = { 'S', 'H', 'C', 'L' };
 	prog_clear_get(b + 4);
 	FILE* f = fopen(CLEAR_PATH, "wb");
+	b[7] = (u8)mist_tier();
 	if (f) {
-		fwrite(b, 1, 7, f);
+		fwrite(b, 1, 8, f);
 		fclose(f);
 	}
 }
@@ -4316,6 +4321,9 @@ static void host_game_end(int ending)
 {
 	s_game_end = ending;
 	clear_save();                    // p_game_end recorded the ending in the clear data
+	ProgResults r;
+	prog_results(&r);
+	mist_set_color(mist_rank_tier(r.rank));   // the next game's Hyper Spray goes by this rank (0x539dc0, 0x539dd0)
 }
 
 // EvProgFireDamage (stage 47): a part of James' maximum health.

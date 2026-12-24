@@ -344,7 +344,7 @@ Ordered by weight. Each line names where the work starts.
   rule for the swings), so what is left is the driver's play: it stands to shoot while they close at
   900 a second. Whether the fight is fair without god mode is for a player to say; `b10` is not in
   the boss suite for that reason. The others can be won with James' own weapons (`b02`, `b04`, `b07`,
-  `b08`, `bmary`; `b04` in 12 of 12 tries, `b08` in about 7 of 12, which is the driver's play).
+  `b08`, `bmary`; `b04` in 12 of 12 tries, `b08` about once in 10 to 40 tries (2026-12-23), which is the driver's play).
 - The easy action level and the other riddle and action combinations have never been run.
 - Puzzles are solved with preset answers; the Maria escort and damage counters are set by the ending
   scripts rather than built up.
@@ -376,9 +376,8 @@ Ordered by weight. Each line names where the work starts.
   model from is not traced: ITEM_KINDS (0x892640) is read only by the pickup code (0x4a1f10,
   0x4a1fb0).
 - Controls (`move.c`, `combat.c`, `main.c`): the arms' aim pitch and the shotgun's three aim heights
-  (0x535a90); the swing lunges (0x558830 per-frame speeds) and the combo window (0x544ac0);
-  0x1fba908/0x1fba904 bit 0x40 freeing the gait mid-attack (the port keeps it for the whole attack);
-  the lock-run animation speed (0x538e00 0x200); the 2D type's turn toward the last stick direction
+  (0x535a90); 0x1fba908/0x1fba904 bit 0x40 freeing the gait mid-attack (the port keeps it for the whole attack);
+  the 2D type's turn toward the last stick direction
   after release (0x546760 runs every frame); the 2D type's Camera Cuts option defaults to the port's own
   Keep Heading (0x547bf0 takes the new camera once the stick turns 30 degrees or is let go, the
   option's "PC" value; Keep Heading keeps the heading while the stick turns towards the new camera's
@@ -450,14 +449,9 @@ Ordered by weight. Each line names where the work starts.
   tracked bit by bit. By the PC's code the Abstract Daddy boss (status 6, which starts in Chase) never
   sets bit 0, so it is silent on the radio; not checked against footage. The Mannequin type 4 of
   0x4a5860 (game modes 9..13) is not made, so 0x4a8750 mode 2's arg 1 branch for it is left out.
-- Enemies (`enemy.c`): Mannequin ceiling drops (status 10 / 11 stand instead), confused
-  enemies fighting each other, the Abstract Daddy's confuse state, the oni's Hyper Spray reaction,
-  creepers climbing from a wall onto the ceiling or slopes, Eddie's deepest cover (0x4aa800; the freezer's
-  carcasses are not in the collision), Mary's moths steering one by one and leaving by the exits
-  (0x4ab780). Holds assume the PC ran them at 30 fps. The anime cuts other kinds set with bit 0x8000
-  (death entries of 0x4b5190, 0x4b9460, 0x4c00a0) blend instead.
-- The Lying Figure's acid is bile green (`mist.c`); the PC's is the poison texture's tan through grey
-  0x80 (0x4a3d00), a yellowish haze.
+- Enemies (`enemy.c`): creepers climbing from a wall onto the ceiling or slopes; Eddie's deepest cover
+  (0x4aa800; the freezer's carcasses are not in the collision); the moths' sound stays where it began
+  (0x516640). Holds assume the PC ran them at 30 fps.
 - Stomping a body James killed, again and again until he walks 1000 units away (`enemy.c`
   `enemy_corpse_stompable`): the port's choice; the PC never offers a dead body (0x542a10).
 - Maria (`maria.c`): looking about and pointing at enemies (MariaCheckJamesLook, JamesCheckMariaLook:
