@@ -598,18 +598,26 @@ static void balls_make(Character* c)
 	for (u32 b = 0; b < c->n_bones; b++)
 		for (int k = 0; k < 3; k++)
 			lo[b][k] = 1e9f, hi[b][k] = -1e9f;
-	for (u32 i = 0; i < c->n_draws; i++) {
+	u16* seen = calloc(c->n_vertices + 1, sizeof(u16));   // the last draw + 1 that had the vertex: each once
+	for (u32 i = 0; i < c->n_draws && seen; i++) {
 		const ChrDraw* d = &c->draws[i];
 		for (u32 n = 0; n < d->index_count; n++) {
-			const float* p = (const float*)((const u8*)c->vertices + d->indices[n] * CHR_VERTEX_SIZE);
+			const u32 v = d->indices[n];
+			if (seen[v] == i + 1)
+				continue;
+			seen[v] = (u16)(i + 1);
+			const float* p = (const float*)((const u8*)c->vertices + v * CHR_VERTEX_SIZE);
 			const u8* q = (const u8*)&p[5];      // four palette slots x 3, four weights
 			for (int j = 0; j < 4; j++) {
-				u32 b = d->palette[q[j] / 3 % CHR_PALETTE_MAX];
+				const u32 b = d->palette[q[j] / 3 % CHR_PALETTE_MAX];
 				if (!q[4 + j] || b >= c->n_bones)
 					continue;
 				for (int k = 0; k < 3; k++) {
-					lo[b][k] = fminf(lo[b][k], p[k]);
-					hi[b][k] = fmaxf(hi[b][k], p[k]);
+					const float at = p[k];
+					if (at < lo[b][k])
+						lo[b][k] = at;
+					if (at > hi[b][k])
+						hi[b][k] = at;
 				}
 			}
 		}
@@ -621,8 +629,9 @@ static void balls_make(Character* c)
 			c->ball[b][k] = lo[b][k] + h;
 			r += h * h;
 		}
-		c->ball[b][3] = hi[b][0] < lo[b][0] ? -1.0f : sqrtf(r) * 1.02f + 1.0f;
+		c->ball[b][3] = !seen ? 1e9f : hi[b][0] < lo[b][0] ? -1.0f : sqrtf(r) * 1.02f + 1.0f;
 	}
+	free(seen);
 }
 
 bool chr_load(Character* c, const char* dir, const char* name, char* err, size_t errlen)
