@@ -5983,7 +5983,7 @@ static void compare_frames(const C3D_Mtx* proj, const C3D_Mtx* mv, const C3D_Mtx
 		{ "rim", GPUOPT_RIM, false, false, false }, { "access", GPUOPT_ACCESS, false, false, false },
 		{ "kick", 0, false, false, true }, { "vtx", 0, false, false, false, true },
 		{ "order", 0, true, false, false }, { "cull", 0, true, true, false },
-		{ "plain2", 0, false, false, false },   // what the triangles' change of order and back leaves behind
+		{ "plain2", 0, false, false, false },   // what the ways before leave behind
 	};
 	// "... steady": as the game draws, ten times in a row, and the plain way after it and after itself
 	static const struct Way STEADY[] = {
@@ -6026,6 +6026,7 @@ static void compare_frames(const C3D_Mtx* proj, const C3D_Mtx* mv, const C3D_Mtx
 			srand(1);
 			s_ui_used = 0;
 			frame_begin();
+			chr_reap();                  // as every frame of the game: it empties the sorted parts' buffer
 			PictureTarget t;
 			supersample_top(true, &t);
 			draw_top(&t, proj, mv, ortho, clear, 0.0f);
