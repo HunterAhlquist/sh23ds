@@ -1,6 +1,7 @@
 // Button layouts and remapping (see controls.h and port/CONTROLS.md).
 #include "controls.h"
 #include "i18n.h"
+#include <math.h>
 #include <string.h>
 #include "sfx.h"
 #include "touchui.h"
@@ -331,6 +332,20 @@ bool controls_menu_focus(const char** name, char* keys, int size)
 		snprintf(keys, size, "%s", C.sel == N_MENU_ACTS ? "Every action back to its usual button" : "");
 	}
 	return C.capture;
+}
+
+// 0x458010, which the PC's pad read (0x4582c0) runs on both sticks: the length over 32768, held to 1
+// (0x62edf4); up to 0.4 of it (0x69db44) the stick reads as centred, and past that nothing is
+// taken off. The PC then cuts the two axes to bytes (0x4462e0).
+void controls_stick(circlePosition* cp)
+{
+	float len = hypotf(cp->dx, cp->dy) / STICK_RIM;
+	if (len <= 0.4f) {
+		cp->dx = cp->dy = 0;
+	} else if (len > 1.0f) {
+		cp->dx = (s16)((float)cp->dx / len);
+		cp->dy = (s16)((float)cp->dy / len);
+	}
 }
 
 // ---------------------------------------------------------------- for the Options screen

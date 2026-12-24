@@ -14,9 +14,10 @@
 //                stands in, puffs of class 53 (0x4da630, playable0.tbn2) that fall and spread
 //   0x03 (the forest path)                    class 55 (0x4e0780): the same as dust from the logs the
 //                chainsaw runs in
+// A step in the flooded rooms' water (0x4eb7c0), the falling drops of the wet rooms and the rain of the hospital's garden (0x4ee510) are here too.
 // The lake's water surface (class 42) and the cemetery's (class 43) are water.c's; the lake's
 // classes 22 and 23 (the boat mask) are too.
-// Textures: pack/effect/fire.t3x, smoke.t3x and flare.t3x (tools/sh2conv/ui.py write_room_fx).
+// Textures: pack/effect/fire.t3x, smoke.t3x, flare.t3x, sprash.t3x and water40.t3x (tools/sh2conv/ui.py write_room_fx).
 
 // Sets the program for world-space triangles with the vertex colour passed through (main.c).
 typedef void (*RoomFxBindFn)(const C3D_Mtx* proj, const C3D_Mtx* view);
@@ -42,6 +43,15 @@ void roomfx_glow(const float at[3], float half_w, float half_h, const float rgba
 // A gunshot (0x543600 -> 0x4efd70): the flame around the muzzle along the aim and three smoke puffs,
 // drawn by roomfx_draw. grip is gWeaponHandGrip (1 handgun, 2 shotgun, 3 rifle).
 void roomfx_gunshot(const float muzzle[3], const float aim[3], int grip);
+// The gunshot's flash on the lights (0x509f40, 0x509f80): 0.75 in the frame of the shot, 0.15 less in
+// each 1/30 s after it, 0 otherwise. 0x47a540 adds twice this to the map's Ambient x 4 and to its
+// BaseAmbient, before the shader's 1/8 and 1/16: c19 + 0.25 x, c21 + 0.125 x.
+float roomfx_gun_flash(void);
+// A step in a flooded room (0x4eb7c0): the spray, the drops and the rings of the water for the PC room
+// id; water_step calls it. roomfx_flashlight is what lights them (0x4ca200): James' flashlight's place,
+// direction, reach and half angle, once a frame from water_update.
+void roomfx_water_step(const float foot[3], int room);
+void roomfx_flashlight(bool on, const float pos[3], const float dir[3], float end, float cone);
 // The lake's light, drawn in front of everything (the PC puts it at screen depth 0.01).
 void roomfx_draw_flare(const C3D_Mtx* proj, const C3D_Mtx* view);
 const char* roomfx_status(void);         // debug HUD line

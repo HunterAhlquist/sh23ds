@@ -66,7 +66,7 @@ PC addresses with the PS2 beta names where the code matches.
 | 0x517960 | | (angle, distance) -> 3D buffer position: x = -sin(a) d/25.5, z = cos(a) d/25.5; d > 250 multiplies by 100 | high |
 | 0x516AE0 | `SeCallPosDistanceF` | positional call used by doors, footsteps and most of the game | high |
 | 0x515230 | (`SeCallPosDistance`) | distance level: `255 - 255 * vol * fs * fc`, fs and fc fade linearly from 1 at 1500 units to 0 at 11500 for source-to-James and camera-to-James | high |
-| 0x515AB0 | (`SeCallPosDirection`) | pan angle from the view matrix: sign(x) * 80 * (1 - z) degrees | high |
+| 0x515AB0 | (`SeCallPosDirection`) | pan angle from the view matrix: sign * 80 * (1 - z) degrees, from the view x less 750; negative on the right | high |
 | 0x515B60 | `SeStop` | | high |
 | 0x5167E0 / 0x516A10 | `Se2dManager` / `Se3dManager` | per-frame volume and position of managed (looping) sounds | medium |
 | 0x515800 / 0x515850, 0x8A7778 | `SeChange2Dto3D` / `SeChange3Dto2D`, `change_list` | 2D id <-> 3D id (40000+) | medium |
@@ -188,7 +188,7 @@ For each of the 7 tracks (AIX layers) a record says on/off, a fade-in type and a
 4 = instant; when several areas overlap the type with the highest priority (0x8A7750: 4, 2, 1, 3)
 wins. The layer volume is `option volume * master * duck * fade` on a linear amplitude scale (the
 0.1 dB table at 0x8A73C0 is `200 * log10(i / 127)`). Duck is 0.5 during events and 0.7 in some
-menus; the port leaves it at 1.
+menus, and it reaches only layers that are fading (0x51648f).
 
 `audio.c` now demuxes every AIX layer (the files have 2 to 7 stereo layers) and mixes them with
 per-layer gains, ramped across each 4096-sample buffer. Plain `audio_play_music` keeps the old

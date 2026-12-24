@@ -83,7 +83,9 @@ def batch_normals(b):
 
 def write_s3m(path, m, tex_alpha):
     batches = [b for b in m.batches if len(b.indices)]
-    order = sorted(range(len(batches)), key=lambda i: (GROUP[batches[i].group], batches[i].material))
+    # the see-through ones stay in the file's order, which is the PC's inside a mesh (0x5b4f10)
+    order = sorted(range(len(batches)), key=lambda i: (
+        GROUP[batches[i].group], i if batches[i].group == 'transparent' else batches[i].material))
     verts, idx, brecs = [], [], []
     v0 = i0 = 0
     for k in order:

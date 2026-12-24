@@ -10,6 +10,7 @@
 #include "prog.h"
 #include "sfx.h"
 #include "stereo.h"
+#include "water.h"
 
 // The PC keeps all of this in shMariaWork (sh2mar at 0x1fb3860; the PS2 beta's struct gives the
 // members' names). Each frame (0x539ea0) runs her damage step (0x52d280), the trail she follows
@@ -833,8 +834,10 @@ static void sounds(void)
 	for (int i = 0; i < 4; i++) {
 		if (!fr[i])
 			continue;
-		if (f >= fr[i] && !(M.snd_foot & (1 << i)))
+		if (f >= fr[i] && !(M.snd_foot & (1 << i))) {
 			sfx_play_at(step_id(sfx_floor_material(M.x, M.y, M.z)), vol, pos);
+			water_step(pos);         // 0x52c210 calls 0x4c7780 too
+		}
 		M.snd_foot = f >= fr[i] ? M.snd_foot | (1 << i) : M.snd_foot & ~(1 << i);
 	}
 	if (M.sub == SUB_TIRED || M.sub == SUB_DAMAGE) {

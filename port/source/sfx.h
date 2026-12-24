@@ -33,6 +33,8 @@ int sfx_play_at(int id, float volume, const float pos[3]);
 
 // 0x516640: the level of an id that is playing, from now on.
 void sfx_set_volume(int id, float volume);
+// 0x515560: the same with a new place, for a sound that moves.
+void sfx_move(int id, float volume, const float pos[3]);
 void sfx_stop(int id);
 void sfx_stop_all(void);
 bool sfx_playing(int id);
@@ -48,6 +50,9 @@ float sfx_distance_level(const float pos[3]);
 
 // Listener for positional sounds: the player (feet) and the camera eye, world units, Y down.
 void sfx_listener(const float player[3], const float eye[3]);
+// After it, where the camera looks (0x515ab0 takes the view matrix): the directions of the picture's
+// right and of the way into it. Without it the camera is taken to look at the player.
+void sfx_view(const float right[3], const float ahead[3]);
 
 // Loads an id's sample now (no SD read later when it plays).
 bool sfx_preload(int id);

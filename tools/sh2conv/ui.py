@@ -238,11 +238,15 @@ def write_room_fx(data, pack):
     data/pic/effect/fire01.tbn2) for the burning stairs' flames (classes 47..49, 0x4ec920), index 0
     (0x52e3, playable0.tbn2) for their smoke (class 52, 0x4ecad0) and index 22 (0x10df, flear.tbn2)
     for the lake's guiding light (class 56, 0x4db440). All are 512x512 sprite sheets with alpha:
-    fire01 a 4x4 grid of flames, playable0 smoke puffs in its lower half, flear one glow. Written
-    as ETC1A4 without mipmaps, fire and smoke at 256x256, the glow at 128x128."""
+    fire01 a 4x4 grid of flames, playable0 smoke puffs in its lower half, flear one glow. A step in a
+    flooded room (0x4eb7c0) has two more: index 23 (0x1cac, sprash.tbn2, 256x256) for its drops (class
+    19, 0x4d5950) and index 16 (0x52f1, water40.tbn2, a 4x4 grid) for its rings (class 44, 0x4d02c0).
+    Written as ETC1A4 without mipmaps, fire, smoke and rings at 256x256, the glow and the drops at
+    128x128."""
     os.makedirs(os.path.join(pack, 'effect'), exist_ok=True)
     jobs = []
-    for src, name, size in (('fire01', 'fire', 256), ('playable0', 'smoke', 256), ('flear', 'flare', 128)):
+    for src, name, size in (('fire01', 'fire', 256), ('playable0', 'smoke', 256), ('flear', 'flare', 128),
+                           ('sprash', 'sprash', 128), ('water40', 'water40', 256)):
         img = load_tex(os.path.join(data, 'pic', 'effect', src + '.tbn2')).convert('RGBA')
         png, t3x = 'effect/%s.png' % name, 'effect/%s.t3x' % name
         img.resize((size, size), Image.LANCZOS).save(os.path.join(pack, png))

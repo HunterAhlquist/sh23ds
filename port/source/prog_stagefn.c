@@ -127,7 +127,7 @@ static void keep_clear(void)
 // then to full at 0.4 a second once they are dead (210); in room 0x49 on to full until the
 // hospital has turned (214) and then down by a quarter a second. Room 0x4c has a sound (0x9c8a)
 // 2000 from James every few seconds (0x1d864ac) while no enemy is left in play. Room 0x49's rain
-// (0x4db8, flag 216) is heard (prog_stagesnd.c), its drops (0x4ee510) are not drawn. The port stops
+// (0x4db8, flag 216) is heard (prog_stagesnd.c), its drops (0x4ee510) are drawn by roomfx.c. The port stops
 // the siren when it has faded out, where the PC leaves it playing unheard.
 static float s_siren22, s_h22_t;
 

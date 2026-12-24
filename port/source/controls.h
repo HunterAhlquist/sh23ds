@@ -36,6 +36,12 @@ ControlsLayout controls_layout(void);
 #define GK_TARGET_R KEY_DRIGHT
 #define GK_HEAL     KEY_DUP
 
+// The Circle Pad's reading at its rim, taken as the PC stick's full throw.
+#define STICK_RIM 156.0f
+// The PC's dead zone (0x458010) on a Circle Pad reading: right after hidCircleRead, so that every
+// use of the pad gets it. The C-Stick, a nub that hardly moves, keeps its own.
+void controls_stick(circlePosition* cp);
+
 // Reads <dir>/controls.txt (the player's own bindings, if any).
 void controls_init(const char* dir);
 // The default buttons of an action in a layout (several bits: any of them works).

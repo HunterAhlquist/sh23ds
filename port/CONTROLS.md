@@ -92,9 +92,8 @@ run sideways or towards the camera short.
 
 ## Reading the circle pad (main.c player_update, move.c)
 
-The pad reads about 156 at its rim, taken as the PC stick's 127. Rest noise under 12 % of the rim
-reads as centred (the PC's DirectInput dead zone is in the encrypted 0x56e3b0, so this one is the
-port's). Then 0x52e110: with Rotational Style an axis tilted less than half the other (at most 64 of
+The pad reads about 156 at its rim, taken as the PC stick's 127. Up to 0.4 of the rim it reads as
+centred, and past that nothing is taken off (0x458010, 0x69db44; `controls_stick`). Then 0x52e110: with Rotational Style an axis tilted less than half the other (at most 64 of
 127) reads 0, and once that half passes 31 the turn counts from there; the turn is full at 85 and
 the forward tilt at 100. Directional Style skips the cross and takes the length of both (0x52dd20).
 The Analog Walk/Run Control runs past 110 of 127 while the stick is in use, and the run key still

@@ -24,7 +24,7 @@ typedef struct { float x0, z0, x1, z1, x2, z2, max_y, min_y; s32 flags; u32 chan
 typedef struct { u32 def, n_exact, n_block; const u16* cells; } GlbRooms;
 
 enum { TR_OFF, TR_IN, TR_ON, TR_OUT };
-typedef struct { u8 status, fade_in, fade_out; float vol; } Track;
+typedef struct { u8 status, fade_in, fade_out; float vol, level; } Track;   // level: what the layer was last set to
 
 static u8* s_blob;
 static u32 s_nfiles, s_npages, s_nstages, s_nglb;
@@ -364,6 +364,12 @@ static const u8 s_mix[10][2][TRACKS] = {
 // SeBgmManager's duck (0x516080, its end): 1.0 or 0.7 by DramaDemoNumber, moving 0.5 a second.
 // It is 0.5 while gEventIndex is 5..9: the map, the item screen, the memos and the save screen, not
 // the pause menu or the options (0x401fc0's states 0x10 and 0xb).
+// The duck reaches a layer only through the level SeBgmManager gives it, option x master x duck x
+// fade (0x5164cc; 0x56e3b0 there is _ftol, making it an index into the 0.1 dB table 0x8a73c0), and
+// it sets that only while the layer fades in or out: one that has arrived (status 2) is left as it
+// is (0x51648f). So a scene or a menu does not turn down music already playing; layers that fade
+// in or out during it come in at its duck and keep that level until they fade again. The one other
+// place that sets the levels in play is the options' volume rows (0x515760).
 static bool s_menu;
 void bgm_menu(bool open) { s_menu = open; }
 
@@ -500,6 +506,7 @@ void bgm_set_music_box(bool on) { s_music_box = on; }
 // and moves the duck.
 static void manager(int stage, const float pos[3], float duck, float dt)
 {
+	const float duck_now = s_duck;       // 0x516080 moves the duck after it has set the levels
 	s_duck = s_duck > duck ? fmaxf(duck, s_duck - 0.5f * dt) : fminf(duck, s_duck + 0.5f * dt);
 	if (s_start_at >= 0.0f && s_page && !s_hold) {
 		// 3DS (bgm_start_at): the page from that point, its tracks in at once on the next frame
@@ -536,13 +543,15 @@ static void manager(int stage, const float pos[3], float duck, float dt)
 			tr->vol = tr->fade_in == 4 ? 1.0f : tr->vol + dt / fade_time[tr->fade_in];
 			if (tr->vol >= 1.0f)
 				tr->vol = 1.0f, tr->status = TR_ON;
+			tr->level = tr->vol * duck_now;
 		} else if (tr->status == TR_OUT) {
 			tr->vol = tr->fade_out == 4 ? 0.0f : tr->vol - dt / fade_time[tr->fade_out];
 			if (tr->vol <= 0.0f)
 				tr->vol = 0.0f, tr->status = TR_OFF;
+			tr->level = tr->vol * duck_now;
 		}
 		if (t < nl)
-			audio_set_layer_volume(t, tr->vol * s_master * s_duck);
+			audio_set_layer_volume(t, tr->level * s_master);
 	}
 	snprintf(s_status, sizeof s_status, "bgm st%d rm%#x pg%d s%d %.1f %.1f %.1f %.1f", stage, s_room, s_playing_page,
 	         s_situation, s_tracks[0].vol, s_tracks[1].vol, s_tracks[2].vol, s_tracks[3].vol);

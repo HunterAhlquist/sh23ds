@@ -5,6 +5,7 @@
 #include <tex3ds.h>
 #include "demo.h"
 #include "events.h"
+#include "sfx.h"
 #include "stereo.h"
 
 // The PC's Effect2 classes for the burning stairs and the lake (see roomfx.h), from the Director's
@@ -172,7 +173,13 @@ static int s_room = -1;
 static bool s_reload = true;
 static u32 s_seed = 1;
 
-static void gunshot_update(float dt);
+static void gunshot_tick(void);
+static void drops_enter(int room);
+static void drops_tick(int room);
+static void splash_init(const char* pack_dir);
+static void splash_enter(void);
+static void splash_exit(void);
+static void splash_tick(void);
 
 // the MSVC rand() the PC calls (0x4483b0)
 static int pc_rand(void)
@@ -476,9 +483,8 @@ static void turn_y(float v[3], float a)
 }
 
 // 0x4e0ef0 (class 51): each piece leaves 10 to 59 from the place in a direction of its own, with the
-// emitter's speed tipped up by half its fall's angle (0x4e0d90) give or take 5 degrees. The angle's
-// function 0x56e9da is kept encrypted; it takes a sine held to -1..1 and is not the acos of that
-// import table (0x56e380, by the order of the v1.0 exe's), which leaves the asin.
+// emitter's speed tipped up by half its fall's angle (0x4e0d90: 0x56e9da, asin, of the sine held to
+// -1..1) give or take 5 degrees.
 static void spray(const Emitter* e)
 {
 	float v[3] = { e->vec[0], e->vec[1], e->vec[2] };
@@ -663,6 +669,7 @@ bool roomfx_init(const char* pack_dir, RoomFxBindFn bind)
 	for (int i = 0; i < 2; i++)
 		s_verts[i] = linearAlloc(MAX_VERTS * sizeof(V));
 	s_glow_ok = make_glow();
+	splash_init(pack_dir);
 	return s_tex_ok[0] && s_tex_ok[1] && s_tex_ok[2] && s_verts[0] && s_verts[1];
 }
 
@@ -677,6 +684,7 @@ void roomfx_exit(void)
 	s_verts[0] = s_verts[1] = NULL;
 	if (s_glow_ok)
 		C3D_TexDelete(&s_glow_tex);
+	splash_exit();
 	linearFree(s_glow_v);
 	s_glow_v = NULL;
 	s_glow_ok = s_glow_on = false;
@@ -700,15 +708,19 @@ void roomfx_update(float dt, int room)
 		memset(s_inst, 0, sizeof s_inst);
 		s_acc = 0.0f;
 		autopost(room);
+		drops_enter(room);
+		splash_enter();
 	}
 	if (dt <= 0.0f)
 		return;
-	gunshot_update(dt);
 	s_acc += dt;
 	int steps = 0;
 	while (s_acc >= TICK * 0.999f && steps < 4) {
 		s_acc -= TICK;
 		steps++;
+		gunshot_tick();
+		drops_tick(room);
+		splash_tick();
 		for (int i = 0; i < MAX_INST; i++) {
 			Inst* in = &s_inst[i];
 			if (!in->on)
@@ -783,28 +795,36 @@ static V vert(const float p[3], float u, float v, const float rgba[4])
 // The gunshot (0x543600) calls 0x4efd70 with the muzzle and the barrel's direction, which posts effect type 4 once
 // (0x4efb60; 0x4f32a0(4) = 1) and type 5 three times (0x4efc00; 0x4f32a0(5) = 3). Both draw from
 // effect texture 0 (0x4ef1a0 -> 0x4c9b20(0), file id 0x52e3, playable0.tbn2: pack/effect/smoke.t3x),
-// alpha blended through the draw queue (0x5af850, flushed by 0x5b0130: SRCALPHA, INVSRCALPHA).
+// alpha blended through the draw queue (0x5af850, flushed by 0x5b0130: SRCALPHA, INVSRCALPHA, fog
+// off, no depth write). Their colour op is SELECTARG2 (0x8f1e68[0]): the texture's own colour; the
+// vertex colour (0x28 or 0x2a grey, 0x4f3790 / 0x4f33e0) only brings its alpha.
 // Each counts steps of its own length (0x4eec20) on the frame time (0x4ef790): type 4 three of
-// 0.025 s, type 5 eight of 0.1 s; past the last it is removed.
+// 0.025 s, type 5 eight of 0.1 s; the frame that ends the last step still draws (0x4f36b0, 0x4f3720).
 //   type 4 (0x4f3790, 0x4f3550 / 0x4f2f30 / 0x4f3150): six quads around the aim, each from the
 //     muzzle (x -w/2..w/2) out to w/2 off the axis at the length, turned 60 degrees apart plus up to
 //     15 either way (0x4ef310(2 pi, 6, i, 30)), with the flame cell of the sheet (u .25-.375,
 //     v .75-.875, its base at the muzzle). Sizes by gWeaponHandGrip: shotgun 288 wide 96 long,
-//     rifle 72 / 180, the handgun 96 / 144.
+//     rifle 72 / 180, the handgun 96 / 144. 0x4f2fd0 turns each quad about the aim: angles from
+//     0x520e60 (pitch atan2(-y, xz), yaw atan2(x, z)) and the spoke's roll, as Z x X x Y (0x4f2e80).
+//     The alpha is 0x40 at the muzzle and 0 at the far edge; every frame past the first step
+//     0x4f3390(0.5) halves it (0x56e3b0 is _ftol), so 64, 32, 16, 8 over four frames. The 24
+//     corners go out as one strip of 22 triangles (0x4ef870), the joins between the quads included.
 //   type 5 (0x4f33e0, 0x4f31d0, 0x4f30f0): a camera-facing puff (0x4eeee0) at the muzzle, turned at
 //     random (-180..180 degrees), one of three smoke cells (0x4f31d0: 2,7 / 3,6 / 3,7 of the 8x8
-//     grid), offset by 0x448910(-size / 10, size / 20) each way, colour (0x2a, 0x2a, 0x2a, 0x40);
-//     130 across (shotgun 180, rifle 160), growing 1.25 * 130 a second.
-// The alphas each frame come from 0x56e3b0, one of the functions SecuROM keeps encrypted in the
-// Director's Cut: the flame's spokes get a random 0x40..0x80 each frame here and the puffs fade
-// evenly from 0x40 over their life (port/STATUS.md section 3).
-#define MAX_BURST 2
+//     grid), offset by 0x448910(-size / 10, size / 20) along the world's x and y; 130 across
+//     (shotgun 180, rifle 160), growing 1.25 * 130 a second. Its alpha starts at 0x40 and loses
+//     0x4f3300's rate times the frame time, an integer, every frame: 150 a second from 0x30 up,
+//     120 from 0x20, 60 from 10, 30 below.
+// Both run in the effects' 1/30 s ticks, the PC's frame, since the halving is by the frame.
+#define MAX_BURST 4                      // two shots, and their copies in a mirror
 #define MAX_PUFF  12
-typedef struct { bool on, started; int step; float t, pos[3], ax[3][3], w, len, ang[6]; u8 a[6]; } Burst;
-typedef struct { bool on, started; int step; float t, pos[3], size, off[2], rot; int cell; } Puff;
+typedef struct { bool on, fresh, last; int step; float t, pos[3], ax[3][3], w, len, ang[6]; u8 a; } Burst;
+typedef struct { bool on, fresh, last; int step; float t, pos[3], size, off[2], rot; int cell; u8 a; } Puff;
 static Burst s_burst[MAX_BURST];
 static Puff s_puff[MAX_PUFF];
 static int s_next_burst, s_next_puff;
+static float s_gun_flash;                // 0x8a2b88
+static bool s_gun_new;                   // posted since the last tick: the first frame shows the start values
 
 // 0x448910: from 0 to a (a random sign when a < 0), most often near 0; b the spread
 static float pc_spread(float a, float b)
@@ -816,15 +836,27 @@ static float pc_spread(float a, float b)
 	return (((b + 1.0f) * b) / (r + b) - b) * m;
 }
 
-void roomfx_gunshot(const float muzzle[3], const float aim[3], int grip)
+// 0x4f3300: what a puff's alpha loses in one frame
+static u8 puff_fade(u8 a)
+{
+	float rate = a == 0 ? 0.0f : a < 0x0a ? 30.0f : a < 0x20 ? 60.0f : a < 0x30 ? 120.0f : 150.0f;
+	return (u8)(int)(rate * TICK + 1e-4f);
+}
+
+// 0x4f30f0: a puff's growth in one frame (_DAT_006bcdc4 * _DAT_006bcdc0)
+#define PUFF_GROW (TICK * 1.25f * 130.0f)
+
+// 0x4efd70
+static void gunshot_post(const float muzzle[3], const float aim[3], int grip)
 {
 	Burst* b = &s_burst[s_next_burst++ % MAX_BURST];
 	memset(b, 0, sizeof *b);
-	b->on = true;
+	b->on = b->fresh = true;
+	b->a = 0x40;
 	memcpy(b->pos, muzzle, sizeof b->pos);
 	b->w = grip == 2 ? 288.0f : grip == 3 ? 72.0f : 96.0f;       // _DAT_006bcdf0 / f4 / f8
 	b->len = grip == 2 ? 96.0f : grip == 3 ? 180.0f : 144.0f;
-	// the barrel is the spokes' axis
+	// 0x4f2fd0: the rows of X(atan2(-y, xz)) x Y(atan2(x, z)); the barrel is the spokes' axis
 	float n = sqrtf(aim[0] * aim[0] + aim[1] * aim[1] + aim[2] * aim[2]);
 	float z[3] = { 0.0f, 0.0f, 1.0f };
 	if (n > 1e-4f)
@@ -842,26 +874,41 @@ void roomfx_gunshot(const float muzzle[3], const float aim[3], int grip)
 	for (int k = 0; k < 3; k++) {
 		Puff* p = &s_puff[s_next_puff++ % MAX_PUFF];
 		memset(p, 0, sizeof *p);
-		p->on = true;
+		p->on = p->fresh = true;
 		memcpy(p->pos, muzzle, sizeof p->pos);
-		p->size = size;
 		p->off[0] = pc_spread(-size * 0.1f, size * 0.1f * 0.5f);
 		p->off[1] = pc_spread(-size * 0.1f, size * 0.1f * 0.5f);
 		p->rot = (float)(pc_rand() % 361 - 180) * 0.017453292f;
 		p->cell = pc_rand() % 3;
+		// 0x4f3720 grows and fades it before its first draw too
+		p->size = size + PUFF_GROW;
+		p->a = (u8)(0x40 - puff_fade(0x40));
 	}
 }
 
-// 0x4ef790: the first frame starts the count; then a step ends each time its length has passed,
-// and after the last the effect is over (false)
-static bool count_steps(bool* started, int* step, float* t, float dt, int steps, float len)
+void roomfx_gunshot(const float muzzle[3], const float aim[3], int grip)
 {
-	if (!*started) {
-		*started = true, *step = 0, *t = 0.0f;
-		return true;
-	}
-	*t += dt;
-	if (*t < len)
+	gunshot_post(muzzle, aim, grip);
+	s_gun_flash = 0.75f;                 // 0x509f40
+	s_gun_new = true;
+	// 0x543560: in the two rooms with a mirror the shot goes off behind the glass as well, the place
+	// and the aim turned over the mirror's plane (0x6ed2bc, 0x6ed2c0, 0x6ed2c4). The PC does it for the
+	// handgun and the rifle; the shotgun's 0x543810 has no such post.
+	float plane = s_room == 0x24 ? -99995.0f : s_room == 0xd5 ? 20750.0f : 0.0f;
+	if (plane != 0.0f && grip != 2)
+		gunshot_post((float[3]){ muzzle[0], muzzle[1], 2.0f * plane - muzzle[2] },
+		             (float[3]){ aim[0], aim[1], -aim[2] }, grip);
+}
+
+// 0x509f80: what the shot adds to the light, 0.75 and 0.15 less every frame (0x509ef0, 0x69f3c8)
+float roomfx_gun_flash(void) { return s_gun_flash; }
+
+// 0x4ef790 after the first frame: a step ends each time its length has passed; false once the last
+// has ended, which is that effect's last frame
+static bool count_steps(int* step, float* t, int steps, float len)
+{
+	*t += TICK;
+	if (*t < len - 1e-5f)
 		return true;
 	*t = 0.0f;
 	if (*step == steps - 1)
@@ -870,69 +917,81 @@ static bool count_steps(bool* started, int* step, float* t, float dt, int steps,
 	return true;
 }
 
-static void gunshot_update(float dt)
+static void gunshot_tick(void)
 {
+	if (!s_gun_new)                      // 0x509ef0 and its flag 0x8a2b68
+		s_gun_flash = s_gun_flash > 0.15f ? s_gun_flash - 0.15f : 0.0f;
+	s_gun_new = false;
 	for (int i = 0; i < MAX_BURST; i++) {
 		Burst* b = &s_burst[i];
 		if (!b->on)
 			continue;
-		b->on = count_steps(&b->started, &b->step, &b->t, dt, 3, 0.025f);
-		for (int k = 0; k < 6; k++)
-			b->a[k] = (u8)(0x40 + pc_rand() % 0x41);   // stand-in for 0x56e3b0 (0x4f3390)
+		if (b->fresh || b->last) {
+			b->on = b->fresh;
+			b->fresh = false;
+			continue;
+		}
+		b->last = !count_steps(&b->step, &b->t, 3, 0.025f);
+		if (b->step != 0)                // 0x4f3390(0.5)
+			b->a = (u8)(int)((float)b->a * 0.5f);
 	}
 	for (int i = 0; i < MAX_PUFF; i++) {
 		Puff* p = &s_puff[i];
 		if (!p->on)
 			continue;
-		p->on = count_steps(&p->started, &p->step, &p->t, dt, 8, 0.1f);
-		p->size += dt * 1.25f * 130.0f;                 // 0x4f30f0: _DAT_006bcdc4 * _DAT_006bcdc0
+		if (p->fresh || p->last) {
+			p->on = p->fresh;
+			p->fresh = false;
+			continue;
+		}
+		p->last = !count_steps(&p->step, &p->t, 8, 0.1f);
+		p->size += PUFF_GROW;
+		p->a = (u8)(p->a - puff_fade(p->a));
 	}
 }
 
 // the gunshot's quads into the smoke texture's batch: the flames, then the puffs
 static V* gunshot_quads(V* v, V* end, const float rt[3], const float dn[3])
 {
+	// begin() doubles the vertex colour as the room effects' states do: 127.5 leaves the texture's own
+	static const float uv[4][2] = { { 0.25f, 0.875f }, { 0.375f, 0.875f }, { 0.25f, 0.75f }, { 0.375f, 0.75f } };
 	for (int i = 0; i < MAX_BURST; i++) {
 		const Burst* b = &s_burst[i];
-		if (!b->on)
+		if (!b->on || v + 66 > end)
 			continue;
 		// 0x4f2f30: the spoke before its turn, and 0x4f3150's corners of the flame cell
-		static const float uv[4][2] = { { 0.25f, 0.875f }, { 0.375f, 0.875f }, { 0.25f, 0.75f }, { 0.375f, 0.75f } };
-		float loc[4][3] = { { -b->w * 0.5f, 0, 0 }, { b->w * 0.5f, 0, 0 },
-		                    { -b->w * 0.5f, b->w * 0.5f, b->len }, { b->w * 0.5f, b->w * 0.5f, b->len } };
-		for (int k = 0; k < 6 && v + 6 <= end; k++) {
-			float c = cosf(b->ang[k]), sn = sinf(b->ang[k]), q[4][3];
+		const float loc[4][3] = { { -b->w * 0.5f, 0, 0 }, { b->w * 0.5f, 0, 0 },
+		                          { -b->w * 0.5f, b->w * 0.5f, b->len }, { b->w * 0.5f, b->w * 0.5f, b->len } };
+		V strip[24];
+		for (int k = 0; k < 6; k++) {
+			float c = cosf(b->ang[k]), sn = sinf(b->ang[k]);
 			for (int n = 0; n < 4; n++) {
-				float lx = loc[n][0] * c - loc[n][1] * sn, ly = loc[n][0] * sn + loc[n][1] * c, lz = loc[n][2];
+				float lx = loc[n][0] * c - loc[n][1] * sn, ly = loc[n][0] * sn + loc[n][1] * c, lz = loc[n][2], q[3];
 				for (int j = 0; j < 3; j++)
-					q[n][j] = b->pos[j] + b->ax[0][j] * lx + b->ax[1][j] * ly + b->ax[2][j] * lz;
+					q[j] = b->pos[j] + b->ax[0][j] * lx + b->ax[1][j] * ly + b->ax[2][j] * lz;
+				const float rgba[4] = { 128.0f, 128.0f, 128.0f, n < 2 ? (float)b->a : 0.0f };
+				strip[k * 4 + n] = vert(q, uv[n][0], uv[n][1], rgba);
 			}
-			float rgba[4] = { 128.0f, 128.0f, 128.0f, (float)b->a[k] };
-			v[0] = vert(q[0], uv[0][0], uv[0][1], rgba);
-			v[1] = vert(q[1], uv[1][0], uv[1][1], rgba);
-			v[2] = vert(q[3], uv[3][0], uv[3][1], rgba);
-			v[3] = v[0];
-			v[4] = v[2];
-			v[5] = vert(q[2], uv[2][0], uv[2][1], rgba);
-			v += 6;
 		}
+		for (int k = 0; k < 22; k++)     // 0x4ef870: a strip of 24 corners
+			for (int n = 0; n < 3; n++)
+				*v++ = strip[k + n];
 	}
 	static const u8 cell[3][2] = { { 2, 7 }, { 3, 6 }, { 3, 7 } };
 	for (int i = 0; i < MAX_PUFF && v + 6 <= end; i++) {
 		const Puff* p = &s_puff[i];
-		if (!p->on)
+		if (!p->on || !p->a)
 			continue;
-		float life = ((float)p->step + p->t / 0.1f) / 8.0f;
-		float rgba[4] = { 42.0f, 42.0f, 42.0f, 64.0f * (1.0f - (life > 1.0f ? 1.0f : life)) };
+		const float rgba[4] = { 128.0f, 128.0f, 128.0f, (float)p->a };
 		float u0 = cell[p->cell][0] * 0.125f, v0 = cell[p->cell][1] * 0.125f, h = p->size * 0.5f;
 		float c = cosf(p->rot), sn = sinf(p->rot);
 		static const float corner[4][2] = { { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 } };
 		float q[4][3];
 		for (int n = 0; n < 4; n++) {
 			float cx = corner[n][0] * h, cy = corner[n][1] * h;
-			float sx = cx * c - cy * sn + p->off[0], sy = cx * sn + cy * c + p->off[1];
-			for (int j = 0; j < 3; j++)
-				q[n][j] = p->pos[j] + rt[j] * sx + dn[j] * sy;
+			float sx = cx * c - cy * sn, sy = cx * sn + cy * c;
+			for (int j = 0; j < 3; j++)      // 0x4eeee0: the offset is the world's
+				q[n][j] = p->pos[j] + (j < 2 ? p->off[j] : 0.0f) + rt[j] * sx + dn[j] * sy;
 		}
 		v[0] = vert(q[0], u0, v0, rgba);
 		v[1] = vert(q[1], u0 + 0.125f, v0, rgba);
@@ -1034,6 +1093,414 @@ static V* piece_quads(V* v, V* end, const float rt[3], const float dn[3])
 	return v;
 }
 
+// ---------------------------------------------------------------- the falling drops
+//
+// 0x4ee510(n) starts a task (0x4ee060) of n drops, at most 64. The room loader (0x401480) starts one of
+// four in the wet rooms of the prison, the labyrinth and the drowned hotel; the hospital's garden
+// (0x49) gets 32 where flag 216 stands when it loads (0x58bf90) and otherwise, once flag 214 is set,
+// one more each half second up to 32, with the rain's sound (0x58c040; prog_stagesnd.c plays it, and
+// the drip 0x427b of the others). The other rain, 0x4ee470 of the last boss' stages (task 0x4edcc0),
+// is the same with 15 streaks to a drop and is not started here.
+// A drop is three streaks 100 long that fall 4000 a second. They start within 1250 to each side of a
+// place 1000 ahead of the camera (its yaw only) and 1000 above it, give or take 2000. The last
+// streak's way, from 250 above it to its foot, is tried against the room (0x526820): where it lands
+// the drop turns for one frame or two into four strokes 10 high, 25 above the floor and up to 25 to
+// the side of the hit (0x4ed790, 0x4edbf0). At 2500 under the camera it starts again. The camera's place is read
+// once a frame and each start moves it on, so the drops of one task that start together stand 1000,
+// 2000, 3000 ... ahead (0x4ee377).
+// They are lines (0x4ed990: D3DPT_LINELIST, FVF 0x42; no texture, light or fog, SRCALPHA /
+// INVSRCALPHA, no depth write) of alpha 0x50, grey 0x80 at the foot and 0x40 at the top; a stroke
+// is 0xbf at its foot and 0xff at its top (0x4ed8c0). 3DS-only: the PICA has no lines, so each is a quad one pixel wide.
+#define MAX_DROPS 32
+typedef struct { int st, frames, shown; float at[3][3], hit[4][3]; } Drop;
+static Drop s_drop[MAX_DROPS];
+static int s_ndrops;
+static bool s_one_task;                    // the drops share a task, and so the camera's place
+static float s_drop_t;
+static float s_cam_at[3], s_cam_fwd[2];    // the last picture's camera: its place, and x and z of its yaw
+static bool s_cam_ok;
+
+static float drop_rand(float w) { return ((float)pc_rand() / 32767.0f - 0.5f) * w; }   // 0x448830
+
+static void drops_enter(int room)
+{
+	s_ndrops = 0;
+	s_drop_t = 0.0f;
+	s_one_task = true;
+	switch (room) {
+	case 0x68: case 0x69: case 0x6b: case 0x71: case 0x7a: case 0x7c: case 0x7e: case 0x80:
+	case 0x82: case 0x85:
+	case 0xae: case 0xb1: case 0xb2: case 0xb3: case 0xb4: case 0xb5: case 0xb8: case 0xb9:
+		s_ndrops = 4;
+		break;
+	case 0x49:
+		s_one_task = ev_flag(216);
+		s_ndrops = s_one_task ? 32 : 0;
+		break;
+	}
+	memset(s_drop, 0, sizeof s_drop);
+}
+
+static void drops_tick(int room)
+{
+	if (room == 0x49 && !s_one_task && s_ndrops < MAX_DROPS && ev_flag(214) && (s_drop_t += TICK) > 0.5f) {
+		s_drop_t = 0.0f;
+		s_ndrops++;
+	}
+	if (!s_cam_ok)
+		return;
+	float cam[3] = { s_cam_at[0], s_cam_at[1], s_cam_at[2] };
+	for (int i = 0; i < s_ndrops; i++) {
+		Drop* d = &s_drop[i];
+		d->shown = d->st;                // the frame it starts in shows nothing
+		if (d->st == 0) {
+			if (!s_one_task)
+				memcpy(cam, s_cam_at, sizeof cam);
+			cam[0] += s_cam_fwd[0] * 1000.0f;
+			cam[2] += s_cam_fwd[1] * 1000.0f;
+			for (int k = 0; k < 3; k++) {
+				d->at[k][0] = cam[0] + drop_rand(2500.0f);
+				d->at[k][1] = cam[1] - drop_rand(4000.0f) - 1000.0f;
+				d->at[k][2] = cam[2] + drop_rand(2500.0f);
+			}
+			d->st = 1;
+		} else if (d->st == 1) {
+			for (int k = 0; k < 3; k++)
+				d->at[k][1] += 4000.0f * TICK;
+			const float* p = d->at[2];
+			float y;
+			if (s_floor && s_floor(p[0], p[2], p[1] - 75.0f, &y) && y >= p[1] - 250.0f && y <= p[1] + 100.0f) {
+				for (int k = 0; k < 4; k++) {
+					d->hit[k][0] = p[0] + (k == 1 || k == 3 ? drop_rand(50.0f) : 0.0f);
+					d->hit[k][1] = y - 25.0f;
+					d->hit[k][2] = p[2] + (k >= 2 ? drop_rand(50.0f) : 0.0f);
+				}
+				d->frames = pc_rand() % 2;
+				d->st = 2;
+			} else if (p[1] + 100.0f >= cam[1] + 2500.0f) {
+				d->st = 0;
+			}
+		} else if (d->frames-- == 0) {
+			d->st = 0;
+		}
+	}
+}
+
+// A line from (x, y) up by len, grey foot to grey top.
+static V* drop_line(V* v, const float at[3], float len, u8 foot, u8 top, const C3D_FVec* w, float px, const float rt[3])
+{
+	float d = w->x * at[0] + w->y * at[1] + w->z * at[2] + w->w;   // the distance ahead
+	if (d < 1.0f)
+		return v;
+	float h = d * px * 0.5f;
+	V q[4];
+	for (int n = 0; n < 4; n++) {
+		float side = n & 1 ? h : -h;
+		u8 g = n & 2 ? foot : top;
+		q[n] = (V){ at[0] + rt[0] * side, at[1] + rt[1] * side - (n & 2 ? 0.0f : len), at[2] + rt[2] * side, 0.0f, 0.0f,
+		            { g, g, g, 0x50 }, { 0, -127, 0, 0 } };
+	}
+	v[0] = q[0], v[1] = q[2], v[2] = q[3], v[3] = q[0], v[4] = q[3], v[5] = q[1];
+	return v + 6;
+}
+
+static V* drops_draw(V* v, V* end, const C3D_Mtx* proj, const C3D_Mtx* view)
+{
+	for (int k = 0; k < 3; k++)
+		s_cam_at[k] = -(view->r[0].c[3 - k] * view->r[0].w + view->r[1].c[3 - k] * view->r[1].w +
+		                view->r[2].c[3 - k] * view->r[2].w);
+	float fl = hypotf(view->r[2].x, view->r[2].z);
+	s_cam_ok = fl > 1e-6f;
+	if (!s_cam_ok || !s_ndrops)
+		return v;
+	s_cam_fwd[0] = -view->r[2].x / fl, s_cam_fwd[1] = -view->r[2].z / fl;
+	// a pixel of the 240-line picture at a distance of 1, and the row that gives the distance ahead
+	float px = 2.0f / 240.0f / hypotf(proj->r[0].x, proj->r[0].y);
+	C3D_FVec w = FVec4_New(-view->r[2].x, -view->r[2].y, -view->r[2].z, -view->r[2].w);
+	float rt[3] = { view->r[0].x, view->r[0].y, view->r[0].z };
+	V* first = v;
+	for (int i = 0; i < s_ndrops && v + 4 * 6 <= end; i++) {
+		const Drop* d = &s_drop[i];
+		if (d->shown == 1)
+			for (int k = 0; k < 3; k++) {
+				const float foot[3] = { d->at[k][0], d->at[k][1] + 100.0f, d->at[k][2] };
+				v = drop_line(v, foot, 100.0f, 0x80, 0x40, &w, px, rt);
+			}
+		else if (d->shown == 2)
+			for (int k = 0; k < 4; k++)
+				v = drop_line(v, d->hit[k], 10.0f, 0xbf, 0xff, &w, px, rt);
+	}
+	if (v == first)
+		return v;
+	begin(proj, view, &s_tex[1], false);
+	C3D_TexEnv* env = C3D_GetTexEnv(0);
+	C3D_TexEnvInit(env);
+	C3D_TexEnvSrc(env, C3D_Both, GPU_PRIMARY_COLOR, 0, 0);
+	C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
+	flush(first, v, GPU_TRIANGLES);
+	return v;
+}
+
+// ---------------------------------------------------------------- a step in the water
+//
+// James' (and Maria's) step in a flooded room posts class 2 (0x4c7780 -> 0x4eb7c0) 50 above the foot
+// (0x6a6dac). Next to the wave (water.c) it posts by the room (0x4ebc54):
+//   class 16 (0x4e8eb0): three pieces of class 17 (0x4dfe50), spray that hangs over the step and falls:
+//     playable0's four puffs, 40 to 212 to each side, colour (80, 93, 70)
+//   class 18 (0x4e8920): ten pieces of class 19 (0x4d6420), drops thrown up 200 above the first ones:
+//     sprash.tbn2, whole or its middle, turning, colour (240, 255, 230), added to the picture
+//   class 44 (0x4d0990), four at once at y 30 in rooms 0x25, 0x26 and 0x62: rings that lie flat and
+//     widen to 300..412 to each side in 2.4 s, one of 16 cells of water40.tbn2, turned at random
+// The pieces leave in all directions 45 degrees up (half the asin of the way straight up, 0x4e8860;
+// 0x56e9da is asin) give or take 5, and are gone where they pass y 0, the water. Their light is the
+// flashlight's beam (0x4ca200): 17 has 96 x its key in the beam and 12 outside it, 19 has 20 outside
+// and 14 with the flashlight off. The four frames the classes need to pass a step on are kept
+// (two for class 44).
+// Costs up to three draws in a flooded room: some 28 puffs of about 300 across while James walks (4.6 s
+// each), 20 drops and, in the three rooms of class 44, 20 flat quads.
+#define MAX_SPLASH 96
+enum { SP_NONE, SP_MIST = 17, SP_DROP = 19, SP_RING = 44 };
+typedef struct { u8 cls, wait, kind, size_row, a_row; int phase; bool shown; float t, pos[3], vel[3], roll, d[3], size, a, rgb[3]; } Splash;
+static Splash s_splash[MAX_SPLASH];
+static int s_next_splash;
+static C3D_Tex s_step_tex[2];              // sprash.t3x, water40.t3x (tools/sh2conv/ui.py write_room_fx)
+static bool s_step_tex_ok[2];
+static struct { bool on; float pos[3], dir[3], end, cc; } s_beam;
+
+static void splash_init(const char* pack_dir)
+{
+	// a pack made before these two has neither: no drops and no rings, the rest is there
+	s_step_tex_ok[0] = load(&s_step_tex[0], pack_dir, "sprash");
+	s_step_tex_ok[1] = load(&s_step_tex[1], pack_dir, "water40");
+}
+
+static void splash_exit(void)
+{
+	for (int i = 0; i < 2; i++)
+		if (s_step_tex_ok[i])
+			C3D_TexDelete(&s_step_tex[i]);
+	memset(s_step_tex_ok, 0, sizeof s_step_tex_ok);
+}
+
+static void splash_enter(void) { memset(s_splash, 0, sizeof s_splash); }
+
+void roomfx_flashlight(bool on, const float pos[3], const float dir[3], float end, float cone)
+{
+	s_beam.on = on && end > 0.0f;
+	s_beam.end = end, s_beam.cc = cosf(cone);
+	float l = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+	for (int k = 0; k < 3; k++)
+		s_beam.pos[k] = pos[k], s_beam.dir[k] = l > 0.0f ? dir[k] / l : 0.0f;
+}
+
+// 0x4ca200: 1 at the lamp in the middle of the beam, 0 at its end and its edge
+static float beam_at(const float p[3])
+{
+	if (!s_beam.on || s_beam.cc >= 1.0f)
+		return 0.0f;
+	float r[3] = { p[0] - s_beam.pos[0], p[1] - s_beam.pos[1], p[2] - s_beam.pos[2] };
+	float dist = sqrtf(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]);
+	if (dist > s_beam.end || dist < 1e-3f)
+		return 0.0f;
+	float c = (r[0] * s_beam.dir[0] + r[1] * s_beam.dir[1] + r[2] * s_beam.dir[2]) / dist;
+	float k = c > s_beam.cc ? (1.0f - dist / s_beam.end) * ((c - s_beam.cc) / (1.0f - s_beam.cc)) : 0.0f;
+	return k > 1.0f ? 1.0f : k;
+}
+
+static Splash* splash_new(int cls, const float at[3], int wait)
+{
+	Splash* p = &s_splash[s_next_splash];
+	s_next_splash = (s_next_splash + 1) % MAX_SPLASH;
+	*p = (Splash){ .cls = (u8)cls, .wait = (u8)wait, .pos = { at[0], at[1], at[2] } };
+	return p;
+}
+
+// Classes 16 and 18: n pieces, each starting 10 to 10 + far - 1 out in its own direction
+static void splash_burst(int cls, const float at[3], int n, int far)
+{
+	for (int i = 0; i < n; i++) {
+		float yaw = (float)(pc_rand() % 360) * DEG, tilt = (45.0f + (float)(pc_rand() % 10) - 5.0f) * DEG;
+		float out[3] = { 0.0f, 0.0f, 10.0f + (float)(pc_rand() % far) };
+		turn_y(out, yaw);
+		for (int k = 0; k < 3; k++)
+			out[k] += at[k];
+		Splash* p = splash_new(cls, out, 4);
+		float v[3] = { 0.0f, -2500.0f * sinf(tilt), 2500.0f * cosf(tilt) };   // 0x8a1388, 0x8a1378
+		turn_y(v, yaw);
+		if (cls == SP_MIST) {            // 0x4df5b0
+			p->kind = pc_rand() & 3;
+			p->vel[0] = v[0] * 0.05494505f, p->vel[1] = v[1] * 0.164835155f, p->vel[2] = v[2] * 0.05494505f;
+		} else {                         // 0x4d5af0
+			p->kind = pc_rand() & 1, p->size_row = pc_rand() % 3, p->a_row = pc_rand() % 3;
+			for (int k = 0; k < 3; k++)
+				p->vel[k] = v[k] * 0.5494505f;
+			int turn = pc_rand() % 360;      // held to -180..180 (0x4d58b0)
+			p->roll = (float)(turn > 180 ? turn - 360 : turn) * DEG;
+			if (pc_rand() & 1)
+				p->roll = -p->roll;
+		}
+	}
+}
+
+void roomfx_water_step(const float foot[3], int room)
+{
+	float at[3] = { foot[0], foot[1] - 50.0f, foot[2] };           // 0x6a6dac
+	float up[3] = { at[0], at[1] - 200.0f, at[2] };                 // 0x6a7920
+	float fy;
+	// 0x526560 1000 down from the foot: no floor, or one that is water (surface 6)
+	bool wet = !s_floor || !s_floor(foot[0], foot[2], foot[1], &fy) || sfx_floor_material(foot[0], foot[1], foot[2]) == 6;
+	if (room == 0x25 || room == 0x26 || room == 0x6a) {
+		if (wet)
+			splash_burst(SP_DROP, at, 10, 30);
+	} else if (room == 0x62 || (room == 0x63 && wet)) {
+		splash_burst(SP_DROP, up, 10, 30);
+	}
+	if (room == 0x25 || room == 0x26 || room == 0x62) {
+		const float flat[3] = { at[0], 30.0f, at[2] };             // 0x8a13a8
+		for (int i = 0; i < 4; i++) {
+			Splash* p = splash_new(SP_RING, flat, 2);
+			p->kind = pc_rand() & 15, p->size_row = pc_rand() % 3;     // 0x4d0340
+			p->roll = (float)(pc_rand() % 360) * DEG;
+		}
+	}
+	switch (room) {
+	case 0x7a: case 0x7c: case 0x7e: case 0x80: case 0x82: case 0x85: case 0xab: case 0xb6: case 0xb7: case 0xb8: case 0xb9:
+		splash_burst(SP_DROP, up, 10, 30);
+		splash_burst(SP_MIST, at, 3, 50);
+		break;
+	case 0x63:
+		splash_burst(SP_MIST, at, 3, 50);
+		break;
+	}
+}
+
+// The keys of the classes, each the time, size and strength it adds, and where between the keys
+// passed and the next one t is (0x4df650, 0x4d5c00, 0x4d03a0)
+static void splash_key(const float key[4][3], int* phase, float t, float* size, float* a)
+{
+	float sum[3] = { 0.0f, 0.0f, 0.0f };
+	int n = (*phase > 2 ? 2 : *phase) + 1;
+	for (int i = 0; i < n; i++)
+		for (int k = 0; k < 3; k++)
+			sum[k] += key[i][k];
+	const float* nx = key[n];
+	if (*phase < 3 && sum[0] + nx[0] < t)
+		++*phase;
+	float f = is_zero(nx[0]) ? 1.0f : (t - sum[0]) / nx[0];
+	f = f > 1.0f ? 1.0f : f;
+	*size = sum[1] + nx[1] * f, *a = sum[2] + nx[2] * f;
+}
+
+static void splash_tick(void)
+{
+	static const float MIST_KEY[4][3] = { { 0, 0, 0 }, { 0.6f, 0.8f, 1.0f }, { 1.5f, 0.8f, -1.0f }, { 0, 0, 0 } };   // 0x89de50
+	static const float DROP_KEY[4][3] = { { 0, 0, 0 }, { 0.05f, 0.5f, 0.4f }, { 0.05f, 0.3f, 0.1f }, { 0.1f, 0.2f, 0.4f } };   // 0x896a7c
+	static const float RING_KEY[4][3] = { { 0, 0, 0 }, { 0.4f, 0.5f, 0.3f }, { 0.8f, 0.5f, 0.5f }, { 1.2f, 0.5f, 0.2f } };   // 0x896660
+	static const float DROP_A[3][2] = { { 102, 0 }, { 162, 5 }, { 192, 10 } };                  // 0x896a4c, 0x896a58
+	static const float DROP_SIZE[3] = { 1.4f, 2.5f, 2.8f };                                     // from 0.1: 0x896a64, 0x896a70
+	static const float RING_SIZE[3] = { 200.0f, 250.0f, 275.0f };                               // 0x896620
+	for (int i = 0; i < MAX_SPLASH; i++) {
+		Splash* p = &s_splash[i];
+		if (!p->cls)
+			continue;
+		if (p->wait) {
+			p->wait--;
+			continue;
+		}
+		float t = p->t, size, a;
+		if (p->cls == SP_RING) {
+			splash_key(RING_KEY, &p->phase, t, &size, &a);
+			if (p->phase > 2) {
+				p->cls = SP_NONE;
+				continue;
+			}
+			a = a > 1.0f ? 1.0f : a;
+			p->size = size * RING_SIZE[p->size_row];
+			p->rgb[0] = p->rgb[1] = 255.0f + (188.0f - 255.0f) * a, p->rgb[2] = 255.0f + (218.0f - 255.0f) * a;   // 0x8965d0, 0x8965e0
+			p->a = 0.5f * (255.0f + (50.0f - 255.0f) * a);              // 0x9662cc
+			p->shown = true;
+			p->t = t + TICK;
+			continue;
+		}
+		bool mist = p->cls == SP_MIST;
+		if (p->shown && p->d[1] + p->pos[1] > 0.0f) {               // the frame that passes the water still draws
+			p->cls = SP_NONE;
+			continue;
+		}
+		float g = mist ? 134.615372f : 4038.4615f;                     // 0x4df5f0, 0x4d5ba0
+		for (int k = 0; k < 3; k++)
+			p->d[k] = p->vel[k] * t + (k == 1 ? g * t * t : 0.0f);
+		splash_key(mist ? MIST_KEY : DROP_KEY, &p->phase, t, &size, &a);
+		float at[3] = { p->pos[0] + p->d[0], p->pos[1] + p->d[1], p->pos[2] + p->d[2] };
+		if (mist) {                      // 0x4df8c0
+			p->size = 200.0f * (0.1f + (0.7f - 0.1f) * size);          // 0x89dca0, 0x89de48, 0x89de4c
+			p->a = beam_at(at) * 96.0f * a + 12.0f;                      // 0x89de44, 0x6bc194
+			p->rgb[0] = 80.0f, p->rgb[1] = 93.0f, p->rgb[2] = 70.0f;
+		} else {                         // 0x4d5ea0
+			p->size = 50.0f * (0.1f + (DROP_SIZE[p->size_row] - 0.1f) * size);
+			a = DROP_A[p->a_row][0] + (DROP_A[p->a_row][1] - DROP_A[p->a_row][0]) * a;
+			p->a = s_beam.on ? beam_at(at) * (a < 0.0f ? 0.0f : a) + 20.0f : 14.0f;
+			p->rgb[0] = 240.0f, p->rgb[1] = 255.0f, p->rgb[2] = 230.0f;
+			p->roll += p->roll < 0.0f ? -0.030543262f : 0.030543262f;   // 0x6bc1ac
+		}
+		p->shown = true;
+		p->t = t + 0.5f * TICK;                                        // 0x6b34e8
+	}
+}
+
+static V* splash_quads(V* v, V* end, int cls, const float rt[3], const float dn[3])
+{
+	static const u8 order[6] = { 0, 1, 3, 0, 3, 2 };
+	for (int i = 0; i < MAX_SPLASH && v + 6 <= end; i++) {
+		const Splash* p = &s_splash[i];
+		if (p->cls != cls || !p->shown)
+			continue;
+		float cs = cosf(p->roll), sn = sinf(p->roll);
+		const float rgba[4] = { p->rgb[0], p->rgb[1], p->rgb[2], p->a > 255.0f ? 255.0f : p->a };
+		V q[4];
+		for (int c = 0; c < 4; c++) {
+			float x = (c & 2 ? 1.0f : -1.0f) * p->size, y = (c & 1 ? 1.0f : -1.0f) * p->size, w[3];
+			float u = c & 2 ? 1.0f : 0.0f, t = c & 1 ? 1.0f : 0.0f;
+			if (cls == SP_RING) {        // 0x4d0680: flat on the water, turned about the vertical
+				w[0] = p->pos[0] - (x * cs + y * sn), w[1] = p->pos[1], w[2] = p->pos[2] - (y * cs - x * sn);
+				u = 0.25f * (float)(p->kind & 3) + 0.248f * u, t = 0.25f * (float)(p->kind >> 2) + 0.248f * t;
+			} else {
+				float rx = x * cs - y * sn, ry = x * sn + y * cs;       // D3DXMatrixRotationZ (0x41a5bd)
+				for (int k = 0; k < 3; k++)
+					w[k] = p->pos[k] + p->d[k] + rx * rt[k] + ry * dn[k];
+				if (cls == SP_MIST)      // 0x89dd20..0x89dde0
+					u = 0.5f + 0.25f * (float)(p->kind & 1) + 0.248f * u, t = 0.5f + 0.25f * (float)(p->kind >> 1) + 0.248f * t;
+				else if (p->kind)        // 0x8969f0
+					u = 0.15f + 0.7f * u, t = 0.15f + 0.7f * t;
+			}
+			q[c] = vert(w, u, t, rgba);
+		}
+		for (int n = 0; n < 6; n++)
+			*v++ = q[order[n]];
+	}
+	return v;
+}
+
+// Classes 44 (0x4d02c0: SRCALPHA / INVSRCALPHA) and 19 (0x4d5950: SRCALPHA / ONE), both with the
+// room's fog and no depth write; class 17 goes with the smoke (0x4df420).
+static V* splash_draw(V* v, V* end, const C3D_Mtx* proj, const C3D_Mtx* view, const float rt[3], const float dn[3])
+{
+	for (int k = 1; k >= 0; k--) {
+		if (!s_step_tex_ok[k])
+			continue;
+		V* first = v;
+		v = splash_quads(v, end, k ? SP_RING : SP_DROP, rt, dn);
+		if (v == first)
+			continue;
+		begin(proj, view, &s_step_tex[k], false);
+		C3D_FogGasMode(GPU_FOG, GPU_PLAIN_DENSITY, false);
+		if (!k)
+			C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE, GPU_SRC_ALPHA, GPU_ONE);
+		flush(first, v, GPU_TRIANGLES);
+	}
+	return v;
+}
+
 void roomfx_draw(const C3D_Mtx* proj, const C3D_Mtx* view)
 {
 	if (!s_bind || !s_verts[0] || !s_verts[1])
@@ -1077,6 +1544,7 @@ void roomfx_draw(const C3D_Mtx* proj, const C3D_Mtx* view)
 		}
 		if (pass == 1) {
 			v = piece_quads(v, end, rt, dn);
+			v = splash_quads(v, end, SP_MIST, rt, dn);
 			v = gunshot_quads(v, end, rt, dn);
 		}
 		if (v > first) {
@@ -1084,6 +1552,8 @@ void roomfx_draw(const C3D_Mtx* proj, const C3D_Mtx* view)
 			flush(first, v, GPU_TRIANGLES);
 		}
 	}
+	v = splash_draw(v, end, proj, view, rt, dn);
+	v = drops_draw(v, end, proj, view);
 	s_drawn = (int)(v - base) / 6;
 	if (v > base)
 		GSPGPU_FlushDataCache(base, (u32)((u8*)v - (u8*)base));

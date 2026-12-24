@@ -53,6 +53,7 @@
 #include "stagewalls.h"
 #include "touchui.h"
 #include "controls.h"
+#include "mapsort.h"
 #include "move.h"
 #include "chrlight.h"
 #include "shadow.h"
@@ -2095,6 +2096,11 @@ static void lighting_frame(const C3D_Mtx* view, bool player)
 		}
 	}
 	env_constants(&s_env, s_flash_level, &s_envc);
+	// 0x47a540: a gunshot's flash (0x509f80) lights the map, twice its value on the ambient terms
+	for (int i = 0; i < 3; i++) {
+		s_envc.c19[i] += 0.25f * roomfx_gun_flash();
+		s_envc.c21[i] += 0.125f * roomfx_gun_flash();
+	}
 	memcpy(s_slot_dir, s_env.ldir, sizeof s_slot_dir);
 	memcpy(s_slot_col, s_env.lcol, sizeof s_slot_col);
 	// 0x50a7d0 -> 0x47b6c0(&0x8a2c00, 0.3 * level, 1): with the flashlight off a dark room gets a grey
@@ -2610,12 +2616,9 @@ static void player_update(const circlePosition* cp, u32 held, float dt)
 	}
 	MoveInput in;
 	memset(&in, 0, sizeof in);
-	// The circle pad reads about +-156 at the rim, which move.c takes as the PC's 127 (0x52e110 then
-	// applies the PC's own dead zones). The PC's DirectInput dead zone sits in the encrypted 0x56e3b0;
-	// in its place the pad's rest noise, under 12 % of the rim, reads as centred (3DS-only).
-	float x = cp->dx / 156.0f, y = cp->dy / 156.0f;
-	if (x * x + y * y < 0.12f * 0.12f)
-		x = y = 0.0f;
+	// The circle pad reads about +-156 at the rim, which move.c takes as the PC's 127. The pad read's
+	// round dead zone (0x458010) is controls_stick's, on the reading itself; 0x52e110's are move.c's.
+	float x = cp->dx / STICK_RIM, y = cp->dy / STICK_RIM;
 	in.x = x > 1.0f ? 1.0f : x < -1.0f ? -1.0f : x;
 	in.y = y > 1.0f ? 1.0f : y < -1.0f ? -1.0f : y;
 	// Enhanced Edition "EnableToggleSprint": B toggles running, which stops when James stops. With
@@ -3226,6 +3229,7 @@ static void draw_low_health(const C3D_Mtx* ortho, float alpha)
 // (debug.txt gpucost, port/PERFORMANCE.md "3D"). 3DS-only: the PC draws every map part.
 static bool s_map_cull = true;          // debug.txt "mapcull 0" sends every map triangle, as before
 static float s_clip_far = 100000.0f;    // the camera's far plane (clip w), set with the projection
+static float s_clip_near = 20.0f;       // and its near one, for mapsort.c
 static float s_frustum[5][4];           // this eye's half-spaces in world space: inside where >= 0
 static C3D_Mtx s_frustum_clip;          // the projection * view they came from (for gpucost)
 
@@ -3395,7 +3399,8 @@ static int by_distance(const void* a, const void* b)
 	return x < y ? -1 : x > y;
 }
 
-static u32 draw_room_group(const Room* r, int group, bool sort)
+// part: only the batches of that map geometry (mapsort.h), -1 for all. sort: into the list, not drawn yet.
+static u32 draw_room_group(const Room* r, int group, int part, bool sort)
 {
 	u32 calls = 0;
 	const float* off = room_offset(r->map_id);   // moved by the stage code: culled where it is
@@ -3403,7 +3408,8 @@ static u32 draw_room_group(const Room* r, int group, bool sort)
 		memcpy(s_box_off, off, sizeof s_box_off);
 	for (u32 i = 0; i < r->n_batches; i++) {
 		RoomBatch* b = &r->batches[i];
-		if ((int)b->group != group || b->hidden || (s_only_batch >= 0 && (int)i != s_only_batch))
+		if ((int)b->group != group || b->hidden || (s_only_batch >= 0 && (int)i != s_only_batch) ||
+		    (part >= 0 && b->part != part))
 			continue;
 		// the batch's chunks this eye can see (room.h), drawn as runs of consecutive ones
 		int in = s_map_cull ? box_test(&b->box) : 2;
@@ -3506,10 +3512,21 @@ static u32 draw_room_pass(int group)
 	bool sort = group == GROUP_OPAQUE && frame_opt(GPUOPT_NEAR);
 	map_state_reset();
 	s_nmapdraw = 0;
-	calls += draw_room_group(&s_cur, group, sort);
+	const Room* rooms[1 + MAX_NB] = { &s_cur };
+	int n = 1;
 	for (int k = 0; k < s_nnb && s_map_test != 6; k++)
 		if (vis[k])
-			calls += draw_room_group(&s_nb[k], group, sort);
+			rooms[n++] = &s_nb[k];
+	if (group == GROUP_TRANSPARENT) {
+		// 0x5b4f10 sorts the see-through meshes of all the maps together, nearest first (mapsort.c)
+		MapPart parts[MAPSORT_MAX];
+		n = mapsort(rooms, n, &s_clip_mtx, s_clip_near, parts);
+		for (int k = 0; k < n; k++)
+			calls += draw_room_group(parts[k].room, group, parts[k].part, false);
+	} else {
+		for (int k = 0; k < n; k++)
+			calls += draw_room_group(rooms[k], group, -1, sort);
+	}
 	if (sort) {
 		qsort(s_mapdraw, s_nmapdraw, sizeof s_mapdraw[0], by_distance);
 		for (int k = 0; k < s_nmapdraw; k++)
@@ -6357,6 +6374,7 @@ int main(void)
 
 		circlePosition cp, cs;
 		hidCircleRead(&cp);
+		controls_stick(&cp);                 // the PC's dead zone (0x458010)
 		hidCstickRead(&cs);
 		playtest_pad(&cp);
 		s_orbit[0] = s_orbit[1] = 0.0f;
@@ -6661,7 +6679,9 @@ int main(void)
 
 		// a 3D frame draws the top screen once per eye (stereo.h); the item model and its texture once
 		gpucost_far(cam_far);
-		s_clip_far = cam_far;
+		s_clip_far = cam_far, s_clip_near = cam_near;
+		if (s_cam.mode == CAM_PLAYER)     // where the sounds are heard from (0x515ab0 takes the view matrix)
+			sfx_view((float[3]){ mv.r[0].x, mv.r[0].y, mv.r[0].z }, (float[3]){ -mv.r[2].x, -mv.r[2].y, -mv.r[2].z });
 		int eyes = stereo_frame(s_opt.stereo, s_render_mode != 3 && !(playtest_fast() && !s_pt_shot));
 		perf_mark_render();
 		u64 tw = svcGetSystemTick();

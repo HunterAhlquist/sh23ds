@@ -19,7 +19,7 @@
 
 static float s_t, s_t2, s_t3;            // the room's timers
 static int s_state;
-static float s_at[3], s_from[3];         // a moving sound's place now and where it started
+static float s_at[3];                    // a moving sound's place now
 static float s_ang, s_r, s_dr, s_da;
 static float s_wind_s, s_wind_a, s_wind_t;   // 0x1d8673c, 0x1d86740, 0x1d86744
 static int s_rain;                       // 0x1d864a4: the courtyard's drops, 32 at the most
@@ -38,20 +38,9 @@ static void play_at(int id, float level, const float at[3])
 	sfx_play_at(id, level, at);
 }
 
-// Starts a sound the stage code then moves.
-static void move_start(int id, float level)
-{
-	for (int i = 0; i < 3; i++)
-		s_from[i] = s_at[i];
-	play_at(id, level, s_at);
-}
-
-// 0x515560: the level of a sound that is now at s_at
-static void move_to(int id, float level)
-{
-	float was = sfx_distance_level(s_from);
-	sfx_set_volume(id, was > 0.02f ? fminf(1.0f, level * sfx_distance_level(s_at) / was) : level);
-}
+// Starts a sound the stage code then moves (sfx_move, 0x515560).
+static void move_start(int id, float level) { play_at(id, level, s_at); }
+static void move_to(int id, float level) { sfx_move(id, level, s_at); }
 
 // The rooms with falling drops (0x401480 starts four of them there, task 0x4ee060)
 static bool drip_room(int room)
@@ -266,7 +255,7 @@ void prog_stagesnd_tick(int stage, int room, const float* me, float yaw, float d
 	s_prev[0] = me[0], s_prev[1] = me[1], s_prev[2] = me[2], s_prev_ok = true;
 
 	// 0x4ee060: the drops' own sound, begun again whenever it has run out (not in the courtyard,
-	// which has the rain's). The drops themselves are not drawn (port/STATUS.md).
+	// which has the rain's). The drops themselves are roomfx.c's.
 	if (drip_room(room) && !sfx_playing(0x427b) && (s_retry -= dt) <= 0.0f) {
 		s_retry = 1.0f;                  // a pack without the sample is not asked every frame
 		prog_keep_play(0x427b, 0.5f, NULL, false);

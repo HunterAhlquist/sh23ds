@@ -386,10 +386,9 @@ Ordered by weight. Each line names where the work starts.
 - A wall's facing is tested in the ground plane against its footprint; the PC uses the full plane at
   the column's height (feet minus 50 for James), which differs only for the 17 of 11,324 pushing .cld
   walls that lean more than a degree. The playtest planner (`playnav.c`) treats walls as two-sided.
-- Map transparent parts are drawn in file order; the PC sorts each pass by a depth key (0x5b4ac0, qsort
-  with 0x5b4ab0) whose key function (0x56e3b0) is encrypted. Both write depth with the alpha test
-  (0x5b4f10), so it only matters where two transparent parts overlap. Map mode set 2 (0x5b2f20,
-  alpha test off) is not modelled.
+- Map transparent parts are sorted nearest first (`mapsort.c`, 0x5b4ac0). Inside a mesh they follow the
+  file's order as on the PC in packs converted since 2026-12-24, the material's order in older ones. Map
+  mode set 2 (0x5b2f20, alpha test off) is not modelled.
 - The stages' per-frame walls (`stagewalls.c`, `clAddDynamicWall` 0x5228e0: the town's barricades and
   street ends, the forest, the lake edge and story-flag walls in fifteen stages, read from
   `events/stagewalls.bin`) and the rooms' walls stop James only from their front, as the PC's do
@@ -421,8 +420,7 @@ Ordered by weight. Each line names where the work starts.
 - Stage 17 has no program table (`prog_hospital.c`, `{ 1, NULL }`); stage 4's program 7
   (0x59fcd0) is a trial version's end behind flag 662, which nothing sets (`prog_town.c`). Two other NULL entries are an empty function and code no
   event runs.
-- Stage room code: the falling drops (0x4ee510, 0x4ee060; `roomfx.c`) are not drawn, and moving room
-  sounds change level but not pan (`sfx.c`). The keep sounds of the stage code (`prog_keep_sound`) are not halved in the
+- Stage room code: the last boss' rain (0x4ee470) is not started. The keep sounds of the stage code (`prog_keep_sound`) are not halved in the
   menus, and the hospital's siren is stopped once it has faded out where the PC leaves it playing
   unheard; it is also started by the stage code when a state begins inside the fight (a port
   addition for the Story Points). The lift moves its maps (ps67..ps69, 0x47d710) as the PC does; the
@@ -449,14 +447,12 @@ Ordered by weight. Each line names where the work starts.
   head turns to her by bones 15 and 8, where the PC gives bone 8 the whole angle and bone 0 a fifth of it
   (0x535720, 0x551820). In Born From a Wish, her hurt voice by damage state and her ground speeds from the
   PC's table. Enemy blows on her have run in no test since their attack ids pick her motion.
-- Music (`bgm.c`): a skipped scene before the last battle starts the boss theme at its intro's peak and sets flag 531 (3DS-only; the PC plays on from the file's start, and its Maria ending skipped before frame 600 has a silent battle). The
-  0.7 scene duck is from SOUND.md's formula (the function that applies it, 0x56e3b0, is encrypted).
+- Music (`bgm.c`): a skipped scene before the last battle starts the boss theme at its intro's peak and sets flag 531 (3DS-only; the PC plays on from the file's start, and its Maria ending skipped before frame 600 has a silent battle).
 - The hospital elevator's radio quiz plays as a voice track over the game view.
 - Cutscenes (`demo.c`): the scenes' spot and parallel lights don't light the map (0x47b870); transparent
   cluster maps are not morphed (the converter); agl_himei is a best fit. The PC picks a character's lights
   at its first bone (0x50d900), play here at the feet.
-- Sound: the level of the clock hands' sound 0x3e83 while they turn comes from a table by a value the
-  encrypted 0x56e3b0 returns, and plays at its full level here (`prog_apart.c`); a streamed effect
+- Sound: a streamed effect
   that loops needs a pack whose sound was converted after 2026-12-12 (`SOUND.md`); a few
   unconfirmed sound labels (`ENEMIES.md`); the entry sounds of Born From a Wish are not positional.
 - EvProgUseDryCell (0x586f40) spawns the creeper room's rows after the item message, where the PC
@@ -498,18 +494,16 @@ Ordered by weight. Each line names where the work starts.
   bone for the shotgun on top of them (assumed: the clips carry the angle) and plays the turn
   between two variants whenever the variant changes (the PC's condition on DAT_01fbacb0 is not
   traced).
-- The gunshot's flame and smoke (`roomfx.c` `roomfx_gunshot`, ef_common.cpp effect types 4 and 5
-  from 0x4efd70): their alphas come from 0x56e3b0, which the Director's Cut keeps encrypted, so the
-  flame's six spokes take a random 0x40..0x80 each frame and the three puffs fade evenly from 0x40
-  over their 0.8 s. Their axis is the line from the gun's bone 0 to its muzzle, where 0x545c80 turns
+- The gunshot (`roomfx.c` `roomfx_gunshot`, ef_common.cpp effect types 4 and 5 from 0x4efd70): its flash
+  (0x509f40) lights the map (0x47a540) but not the characters (0x5083f0, 0x508690, 0x508060). The axis of
+  its flame and smoke is the line from the gun's bone 0 to its muzzle, where 0x545c80 turns
   a per-grip point 500 out along the weapon's bone; the spokes' turn about it (0x4f2fd0's matrix) is
-  assumed. The gunshot's lighting flash (0x509f40, 0.75 at 0x8a2b88) and 0x543560's second post are
-  not ported.
+  assumed.
 - Water (`water.c`): the fade to grey 70 is the GPU's fog with a table of the PC's line, where the PC
   fades per vertex (0x4d45e0, 0x4d2fe0); the Old 3DS rebuilds the water's vertices 15 times a second;
-  the light override 0x945938 (0x47af80) is not read (no lake scene sets it). Flooded rooms: a step's
-  splash and ring sprites (0x4eb7c0) and Maria's steps are missing, and the waves start at James' place
-  rather than at his foot. The boat mask (classes 22 and 23, 0x4e0640 / 0x4e02b0) is drawn just before the lake; the order of
+  the light override 0x945938 (0x47af80) is not read (no lake scene sets it). Flooded rooms: class 28 (room
+  0x62, the well) is not ported, and the waves and splashes start at James' and Maria's place rather than at
+  the foot. The step's drops and rings (0x4eb7c0) need a pack converted since 2026-12-24. The boat mask (classes 22 and 23, 0x4e0640 / 0x4e02b0) is drawn just before the lake; the order of
   the PC's Effect2 list between the two is not traced. In the boat scenes (boat1, boat2) it follows
   the scene's own boat, character 0x10b.
 - The lights' gain of 1.2 over the PC's shader output (`main.c` bright_scale) is the port's, from
@@ -576,9 +570,8 @@ Ordered by weight. Each line names where the work starts.
   the top and at the bottom; a puzzle's sprites scale with them (`PROGRAMS.md` "Pictures").
 
 - Steam and dust (`roomfx.c`, Effect2 classes 53 to 55): the flashlight's scaling of their alpha
-  (0x4ca200) is left out (both rooms are lit); the encrypted 0x56e9da is taken as asin, by the order of
-  the import tables.
-- Radio (`radio.c`): the radio's pan sign and SE 10009 / 10002 for the item screen are assumed from the
+  (0x4ca200) is left out (both rooms are lit).
+- Radio (`radio.c`): SE 10009 / 10002 for the item screen are assumed from the
   PC's tables; its switch and volume ride in slot 255 of the saved item counts (the PC has its own
   bytes for them, 0x1f7d407 / 0x1f7d408); its four loops only hold a voice while they are audible.
 - Text in other languages (`i18n.c`) is the port's own wording for what the PC never had: the
