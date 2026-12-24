@@ -1,4 +1,5 @@
 #include "shadow.h"
+#include "sdio.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -896,7 +897,7 @@ static void map_poll(MapShd* m)
 	void* d = st == 1 ? stream_take_file(path, &size) : NULL;   // still queued: read here, the copy is
 	                                                             // dropped with the door's read-ahead
 	if (!d) {
-		FILE* f = fopen(path, "rb");
+		FILE* f = sd_open(path);
 		if (f) {
 			fseek(f, 0, SEEK_END);
 			size = ftell(f);

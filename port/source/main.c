@@ -6211,6 +6211,7 @@ int main(void)
 			if (!strcmp(key, "gputest")) frame_test_set(val);
 			if (!strcmp(key, "vtxram")) vtxmem_enable(val != 0);
 			if (!strcmp(key, "gpuopt")) frame_opt_set(val);
+			if (!strcmp(key, "sdbench") && val) sdsim_bench(PACK_DIR);
 			if (!strcmp(key, "sdlegacy")) sdsim_legacy = val != 0;   // reads as before the read-ahead, for A/B tests
 			if (!strcmp(key, "sdturns")) sd_turns = val != 0;       // the main thread's reads before the reader's (sdturn.c)
 			if (!strcmp(key, "shadowdebug")) shadow_debug(val);

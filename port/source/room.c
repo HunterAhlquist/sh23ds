@@ -213,7 +213,7 @@ static C3D_Tex* texcache_get(const char* pack, const char* area, u32 id, const R
 	if (!t3x) {
 		char path[256];
 		snprintf(path, sizeof path, "%s/bg/%s/tex/%08lx.t3x", pack, area, (unsigned long)id);
-		FILE* f = fopen(path, "rb");
+		FILE* f = sd_open(path);
 		if (!f)
 			return NULL;
 		sdsim_open();
@@ -336,7 +336,7 @@ bool room_load(Room* room, const char* pack, const char* area, const char* name,
 	memset(room, 0, sizeof *room);
 	char path[256];
 	snprintf(path, sizeof path, "%s/bg/%s/%s.s3m", pack, area, name);
-	FILE* f = fopen(path, "rb");
+	FILE* f = sd_open(path);
 	if (!f) {
 		snprintf(err, errlen, "cannot open %s", path);
 		return false;

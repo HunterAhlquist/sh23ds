@@ -1,4 +1,5 @@
 #include "areaidx.h"
+#include "sdio.h"
 #include "stream.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -35,7 +36,7 @@ bool areaidx_load(const char* pack_dir, const char* area)
 	if (I.data) {
 		ok = size >= 16;
 	} else {
-		FILE* f = fopen(path, "rb");
+		FILE* f = sd_open(path);
 		if (!f)
 			return false;
 		fseek(f, 0, SEEK_END);

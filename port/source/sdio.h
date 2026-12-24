@@ -16,6 +16,16 @@ extern __thread bool sd_main;
 extern volatile bool sd_waited;      // but not while a door waits for what the reader brings (main.c)
 extern bool sd_turns;                // debug.txt "sdturns 0": in the order they come, as before
 
+// fopen for a file that is read whole or in large pieces: without stdio's 32 KB buffer, which would fetch 32 KB
+// for a texture's 25-byte header, throw them away at the seek to the wanted level and round the rest up.
+static inline FILE* sd_open(const char* path)
+{
+	FILE* f = fopen(path, "rb");
+	if (f)
+		setvbuf(f, NULL, _IONBF, 0);
+	return f;
+}
+
 static inline size_t sd_fread(void* dst, size_t n, FILE* f)
 {
 	size_t done = 0;

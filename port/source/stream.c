@@ -41,7 +41,7 @@ static struct {
 static u8* read_tex(const char* path, int max_side, long* size)
 {
 	sdsim_open();
-	FILE* f = fopen(path, "rb");
+	FILE* f = sd_open(path);
 	if (!f)
 		return NULL;
 	u8* d = t3x_read_capped(f, max_side, size, NULL);
@@ -56,7 +56,7 @@ static u8* read_file(const char* path, long* size, bool door, bool* draft)
 	if (draft)
 		*draft = false;
 	sdsim_open();
-	FILE* f = fopen(path, "rb");
+	FILE* f = sd_open(path);
 	if (!f)
 		return NULL;
 	size_t l = strlen(path);

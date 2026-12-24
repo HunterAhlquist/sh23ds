@@ -54,7 +54,7 @@ AGENT = os.path.join(ROOT, 'tools', 'console', 'agent', 'devagent.3dsx')
 PACK = '/3ds/sh23ds'
 APP = '/3ds/sh23ds-dev.3dsx'
 KEPT = PACK + '/devlink-player'          # the player's files while a test runs
-LOGS = ['ptlog.txt', 'perf.txt', 'stall.txt', 'crash.txt', 'mem.txt', 'enemylog.txt', 'textcheck.txt',
+LOGS = ['ptlog.txt', 'perf.txt', 'stall.txt', 'crash.txt', 'mem.txt', 'sdbench.txt', 'enemylog.txt', 'textcheck.txt',
         'autotest.txt', 'autoperf_seen.txt']
 BIG = 300 << 20
 

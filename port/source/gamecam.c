@@ -1,4 +1,5 @@
 #include "gamecam.h"
+#include "sdio.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -45,7 +46,7 @@ static _VC_ROAD_DATA* load_cam_idx(const char* name, int* records)
 
 static _VC_ROAD_DATA* load_cam(const char* path, int* records)
 {
-	FILE* f = fopen(path, "rb");
+	FILE* f = sd_open(path);
 	if (!f)
 		return NULL;
 	fseek(f, 0, SEEK_END);

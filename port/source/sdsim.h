@@ -10,5 +10,6 @@ void sdsim_set(int kb_per_s, int open_ms);
 void sdsim_open(void);                // a file opened (the directory lookup)
 void sdsim_read(u32 bytes);           // bytes read
 const char* sdsim_status(void);
+void sdsim_bench(const char* pack);   // debug.txt "sdbench 1": the card's own times, into sdbench.txt
 // debug.txt "sdlegacy 1": whole-file reads and no audio read-ahead (sdio.h, audio.c), to compare
 extern volatile int sdsim_legacy;

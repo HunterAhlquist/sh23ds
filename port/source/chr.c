@@ -324,7 +324,7 @@ static void* read_file(const char* path, long* size)
 	if (pre || asked)
 		return pre;                  // asked for and still NULL: the reader found no such file
 	sdsim_open();
-	FILE* f = fopen(path, "rb");
+	FILE* f = sd_open(path);
 	if (!f)
 		return NULL;
 	fseek(f, 0, SEEK_END);
@@ -663,7 +663,7 @@ bool chr_load(Character* c, const char* dir, const char* name, char* err, size_t
 			t = tex_import(blob, tsize, &c->tex[i]);
 			free(blob);
 		} else {
-			FILE* f = fopen(path, "rb");
+			FILE* f = sd_open(path);
 			if (!f)
 				continue;
 			sdsim_open();

@@ -34,6 +34,7 @@ Switches in `debug.txt` on the SD card (`sdmc:/3ds/sh23ds/debug.txt`):
 | `fogsprites N`, `shadows 0/1`, `framecap 0/30/60`, `tiledist N`, `fogfill N` | override one `quality.h` knob (see Frame rate) for a test; `fogfill` in tenths of a screen, 0 for no limit |
 | `framekick 0` | hands the GPU the whole frame at its end, as before the early starts (`source/framegpu.c`), for comparison |
 | `gpuopt <bits>` | which of the GPU shortcuts are on, 95 for all (the default): 1 the map without the fragment light unit while no flashlight shines (the same picture), 2 the Picture's soft pass in one draw instead of five (`picture.c`: a pixel's four corners weigh a little differently), 4 the fog sprites' fade from a small texture instead of the procedural one (within 4 of 255), 8 the fog sprites without the rim whose alpha comes to less than 1.5 of 255 (24 to 31 % of their area in the streets), 16 each pass has the GPU read and write only the buffers it needs (`frame_access`); 64 the map's triangles ordered by place as a room loads (`room.c` `space_order`: half the vertices and half the draws in the forest and the streets, the same picture). Tried and taken out: the early depth test over the map's solid parts (0 to 0.6 ms saved, and rubbish on a console's screen that Azahar does not show), and the solid parts from near to far (nothing saved: the GPU tests the depth after the texturing). TESTING.md, "Do the GPU shortcuts change the picture?", is the check for any of these |
+| `sdbench 1` | times opening and reading files of the pack at the start, into `sdbench.txt` |
 | `sdturns 0` | the SD card serves the main thread and the reader thread in the order they ask (`sdturn.c`) |
 | `vtxram 0` | draws every vertex from the main memory, without the copies in VRAM (`vtxmem.h`) |
 | `gputest <bits>` | draws a pass into a corner of 8 x 8 pixels only, so `gputime` shows what it costs without its pixels: 1 the map, 2 the characters, 4 the fog |
@@ -252,6 +253,16 @@ black for half a second longer. What is left in an area change's frame, 50 to 90
 work on the main thread: converting the camera roads (10..30 ms), the GPU side of the room (5..15
 ms), the enemy models' GPU side the first time (10 ms for ap06) and the rest of the stage setup.
 Debug spawns (`spawn` in debug.txt) still load everything in their first frame.
+
+### What the card costs
+
+Measured on a New 3DS XL (`sdbench 1`, 2026-12-24): reading runs at 8 MB/s (64 KB in 7.7 ms, 4 KB anywhere in a 31 MB
+file in 2.3 ms), but opening a file takes 0.2 ms for every directory entry before it, the second time as well: 4 ms at the
+start of `bg/hp/tex`, 106 to 121 in its middle, 227 at its end. A card written by a Mac has a hidden `._` twin of every
+file, so its folders are twice as long. A room opens 15 to 30 files, which is most of a door's black screen.
+`sdthrottle 8000 90` is closer to a console than the 2000 10 used before.
+
+`sd_open` (`sdio.h`) opens without stdio's 32 KB buffer, which fetched 32 KB for a texture's 25-byte header.
 
 ### Who reads first
 

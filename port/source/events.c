@@ -1,4 +1,5 @@
 #include "events.h"
+#include "sdio.h"
 #include "stream.h"
 #include "prog.h"
 #include <math.h>
@@ -445,7 +446,7 @@ static void* read_all(const char* path, u32* size)
 			*size = (u32)pre_size;
 		return pre;
 	}
-	FILE* f = fopen(path, "rb");
+	FILE* f = sd_open(path);
 	if (!f)
 		return NULL;
 	fseek(f, 0, SEEK_END);

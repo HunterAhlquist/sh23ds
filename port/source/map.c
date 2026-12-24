@@ -377,7 +377,7 @@ static bool load_t3x(C3D_Tex* tex, const char* name)
 	long n = 0;
 	u8* b = stream_take_file(path, &n);  // read ahead for the touch screen's small map (textures_ready)
 	if (!b) {
-		FILE* f = fopen(path, "rb");
+		FILE* f = sd_open(path);
 		if (!f)
 			return false;
 		fseek(f, 0, SEEK_END);

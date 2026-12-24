@@ -648,7 +648,7 @@ static void* read_file(const char* path, long* size)
 	void* pre = stream_take_file(path, size);   // demo_ahead's
 	if (pre || asked)
 		return pre;
-	FILE* f = fopen(path, "rb");
+	FILE* f = sd_open(path);
 	if (!f)
 		return NULL;
 	fseek(f, 0, SEEK_END);
