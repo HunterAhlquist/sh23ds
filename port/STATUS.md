@@ -366,15 +366,12 @@ Ordered by weight. Each line names where the work starts.
   a tile whose bounds hold the primary's: ru74 around ru73 (the final boss roof, which turned dark
   for good once James was placed or stepped past ru73's bounds by the fence) and ps67 around ps66,
   both extra maps of their PC room.
-- The item screen's icons (`main.c` draw_item_icon): the PC's item menu draws an item's 2D icon in
-  its list; the port shows it in the model's place for items without a model and for Mary's photo
-  and letter, whose pictures change during the game. Where the PC's own menu takes a 3D model from
-  is not traced (ITEM_KINDS 0x892640 is read only by the pickup code).
-- The item screen's models of the clock key and the two eggs (`stagemodels.py` ITEM_MODEL_BY_NAME):
-  their ITEM_KINDS kinds (0x41f, 0) are no menu model's, so they take the menu model of their name
-  (x_keyclock, x_eggrust, x_eggred), which no item's kind names. Where the PC's item menu takes its
-  model from is not traced: ITEM_KINDS (0x892640) is read only by the pickup code (0x4a1f10,
-  0x4a1fb0).
+- The item screen's turning 3D models (`itemview.c`) are the port's own (3DS-only): the PC's item menu
+  (0x475230 and all it calls, 0x46a4f0 to 0x475fa0) draws 2D icons and text only, and the game data's
+  menu models (x_*.mdl) are loaded by no code. The port takes an item's model by the pickup table
+  ITEM_KINDS (0x892640, read by 0x4a1f10 and 0x4a1fb0), the clock key's and the two eggs' by name
+  (`stagemodels.py` ITEM_MODEL_BY_NAME), and shows the PC's icon (`main.c` draw_item_icon) for items
+  without a model and for Mary's photo and letter, whose pictures change during the game.
 - Controls (`move.c`, `combat.c`, `main.c`): the arms' aim pitch and the shotgun's three aim heights
   (0x535a90); 0x1fba908/0x1fba904 bit 0x40 freeing the gait mid-attack (the port keeps it for the whole attack);
   the 2D type's turn toward the last stick direction

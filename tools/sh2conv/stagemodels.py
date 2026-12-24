@@ -20,10 +20,11 @@ What this writes
       stage kind folder model flag_off flag_on x y z rx ry rz
   port/source/stagemdl.c reads it.
 
-  The item screen's models too: the PC's item menu shows item i as the model of kind
-  ITEM_KINDS[i] (u16 at 0x892640, 0x7xx kinds of the same table, or of the drinks', kits' and
-  rounds' table at 0x88d2b8 {s32 kind, file record}), written to
-  <out>/events/itemmdl.txt as "item kind folder model" for port/source/itemview.c.
+  The item screen's models too (3DS-only: the PC's item menu, 0x475230, draws 2D icons only). The
+  pickup code (0x4a1f10, 0x4a1fb0) shows item i as the model of kind ITEM_KINDS[i] (u16 at 0x892640,
+  0x7xx kinds of the same table, or of the drinks', kits' and rounds' table at 0x88d2b8 {s32 kind,
+  file record}), written to <out>/events/itemmdl.txt as "item kind folder model" for
+  port/source/itemview.c.
   Neither table holds every menu model: the DC dropped the entries of the plank (0x704), the radio
   (0x706), the piece of hair (0x708), Mary's letter (0x70b), the old bronze key (0x726) and the
   revolver (0x751) from 0x88d4f8, though their models are in the game data (data/chr/item/x_*.mdl,
