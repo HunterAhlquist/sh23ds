@@ -1847,6 +1847,10 @@ static void move_exec(Enemy* e, float adv, float dt)
 	}
 	if (s_col) {
 		float ny;
+		if (e->flags & 2) {                   // +0x10 bit 1: nor the floor; only red_leave's last stretch
+			e->x = nx, e->z = nz, e->y += 500.0f * dt;
+			return;
+		}
 		bool free = (e->flags & 0x18) != 0;   // +0x10 bits 3 and 4: the walls do not hold it (0x4a9e60)
 		if (!free)
 			col_push(s_col, &nx, &nz, e->y, e->tall, e->size);
@@ -3415,6 +3419,8 @@ static void red_chase(Enemy* e, const EnPlayer* p, float dt)       // 0x4bf790
 static void red_attack(Enemy* e, const EnPlayer* p, float dt)      // 0x4bff10
 {
 	red_attack_hit(e, p);
+	if (s_diff > 2)
+		set_timer(e, 0);                 // his swings end the hold on his endurance
 	// keeps turning to follow James (1 degree a frame in the long swing on hard)
 	float t = e->anim == 4 && s_diff > 2 ? 0.0174533f : red_turn();
 	approach_angle(&e->yaw, dir_to(e->x, e->z, p->x, p->z), t * dt * 60.0f);
@@ -3468,16 +3474,16 @@ static void red_grab(Enemy* e, const EnPlayer* p, float dt)
 }
 
 // 0x4c05e0: the fight is over (time or HP ran out). Flag 144 sounds the siren (event 8, program 6)
-// and he goes on walking at James for five seconds. While James is on the stairs' side of the room
+// and he goes on walking at James for 2.5 seconds (300 ticks, counted twice a frame). While James is on the stairs' side of the room
 // (z over -99400) and in reach he still swings: attack 50 across the line x 99000 within 900, else
-// the long swing, and one swing runs into the next while James stays within 1500. With the five
-// seconds up and James back on the room's side he walks down the stairs through the points at
+// the long swing, and one swing runs into the next while James stays within 1500. With the
+// time up and James back on the room's side he walks down the stairs through the points at
 // 0x893000, turning back for a swing on the first of them if James comes within 1500, and flag 146
 // at the last one ends it (event 9, program 7, which removes him; the door out unlocks with it).
 // Until 2026-12-12 the port stood him still for the five seconds and walked him off whatever James
 // did, and he stopped halfway down the first flight at a wall that holds James: from the stairs'
-// head on the PC sets +0x10 bit 4, which takes him through the walls (0x4a9e60). Not ported: bit 1
-// and the 500 a second downwards (+0x38) on the last stretch, at the foot of the stairs.
+// head on the PC sets +0x10 bit 4, which takes him through the walls (0x4a9e60), and on the last
+// stretch bit 1 and 500 a second downwards (+0x38): off the floor and down past the flight's side.
 static void red_leave_swing(Enemy* e, const EnPlayer* p)
 {
 	bool across = e->p_dist <= 900.0f && p->x <= 99000.0f && e->x >= 99000.0f;
@@ -3556,6 +3562,7 @@ static void red_leave(Enemy* e, const EnPlayer* p, float dt)
 			return;
 		}
 		if (e->slv > 5) e->flags |= 0x10;   // from the stairs' head on the walls do not hold him
+		if (e->slv > 8) e->flags |= 2;      // and here the floor does not either (move_exec)
 		t = PATH[e->slv - 4];
 	}
 	e->mark_angle = dir_to(e->x, e->z, t[0], t[1]);
@@ -3619,6 +3626,10 @@ static void red_update(Enemy* e, const EnPlayer* p, float dt)       // 0x4c0b00
 				e->endurance -= e->damage;
 				if (e->endurance < 0.0f) e->endurance = 0.0f;
 			}
+			// 0x4bede0: a blow holds the endurance down for 6, 3, 2, 1 or 0 s, so he stays slow
+			static const s16 held[5] = { 360, 180, 120, 60, 2 };
+			if (e->mlv != RED_LEAVE)
+				set_timer(e, held[s_diff]);
 			reset_damage(e);
 			e->hb = 0.0f;
 			// 0x4bf620, 0x4bf790, 0x4bf980: walking he is dazed by the weakest and the best can; the
@@ -3650,16 +3661,21 @@ static void red_update(Enemy* e, const EnPlayer* p, float dt)       // 0x4c0b00
 		}
 		if (!e->used)
 			return;
-		// endurance comes back at 200 a second
-		e->endurance += dt * 200.0f;
-		if (e->endurance > e->endurance_max) e->endurance = e->endurance_max;
+		// endurance comes back at 200 a second once the timer is out. This count comes on top of the
+		// states' own, so the daze and the five seconds at the end of the fight (300) last half.
+		if (reduce_timer(e, ticks60(dt)) < 1) {
+			e->endurance += dt * 200.0f;
+			if (e->endurance > e->endurance_max) e->endurance = e->endurance_max;
+		}
 		// the stairwell fight lasts {20, 90, 180, 300, 600} seconds (+0xac); only James in his grip
 		// (0x542e60) holds the end back, a swing under way is broken off. Until 2026-12-12 the port
 		// waited for a frame without a swing, which never came while James stayed within reach.
 		if (e->type == 2 && e->mlv != RED_LEAVE) {
 			e->clock -= dt;
-			if (e->clock <= 0.0f && !combat_held())
+			if (e->clock <= 0.0f && !combat_held()) {
+				e->endurance_max *= 1.5f;   // and what he has is less of it, so he goes off slower
 				go_raw(e, RED_LEAVE);
+			}
 		}
 	}
 	float adv = anim_step(e, dt);
@@ -4271,15 +4287,19 @@ static int oni_sense(const Enemy* e, const EnPlayer* p)
 
 // Attack 55 (kind 3, ap 30, reach 700, frames 17..23) and 56 (kind 2, ap 50, reach 700, frames
 // 0..28 of each swing loop). The oni do not hurt each other.
-// The reach is 700 past the spear's skeleton node 20 (0x53c830); he thrusts from 1250, so the port
-// counts 1150 from his body.
+// The reach is 700 past the spear's bone (0x6ec568 + 56 x 0x24, +0x10); the port counts 1150 from his
+// body for the swings.
 #define ONI_REACH 1150.0f
 
-// The thrust is a line, not an arc: 0x545680 sends attack 55 to the melee check (0x544170), a blow
-// from the spear's node along the spear (0x53c830) against the columns, so a step to the side
-// clears it. The port has no skeleton at this point and takes the line from his body along his
-// facing (port/STATUS.md section 3), 70 wide for the spear's sway plus the target's column. Until
-// 2026-12-12 it was an arc of 46 degrees either side, which no run got out of.
+// The thrust is a line, not an arc: 0x545680 sends attack 55 to 0x544170, a blow from the spear's
+// bone (0x53c830: the skeleton list's 36th after the first, bone 36, on his hand 25) 700 along that
+// bone's x axis against the columns, so a step to the side clears it. At the thrust the spear starts
+// 145 to his right side and 420 ahead. The PC runs the line to the tip of the frame before, and stops
+// it at a wall; the port takes this frame's. Until 2026-12-12 it was an arc of 46 degrees either
+// side, which no run got out of, and until 2026-12-24 a line from his body, 70 wide.
+#define ONI_SPEAR_BONE 36
+#define ONI_SPEAR 700.0f
+
 static bool thrust_hit(Enemy* e, const EnPlayer* p, int id, float ap, float reach)
 {
 	float mx, mz, feet, top, mr;
@@ -4289,9 +4309,16 @@ static bool thrust_hit(Enemy* e, const EnPlayer* p, int id, float ap, float reac
 	}
 	if (e->attack_hit || !p->alive)
 		return false;
+	float at[3], dir[3];
+	if (e->model < 0 || !chr_bone_at(&s_mdl[e->model].chr, &s_mdl[e->model].anim, e->frame, ONI_SPEAR_BONE, at, dir))
+		return false;
+	// James in his space (x to his right, z ahead), and the nearest point of the spear on the ground
 	float dx = p->x - e->x, dz = p->z - e->z, s = sinf(e->yaw), c = cosf(e->yaw);
-	float along = dx * s + dz * c, side = fabsf(dx * c - dz * s);
-	if (along < -130.0f || along > reach + 130.0f || side > 70.0f + 130.0f)
+	float jx = dx * c - dz * s - at[0], jz = dx * s + dz * c - at[2];
+	float lx = dir[0] * ONI_SPEAR, lz = dir[2] * ONI_SPEAR, ll = lx * lx + lz * lz;
+	float t = ll > 1.0f ? (jx * lx + jz * lz) / ll : 0.0f;
+	t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
+	if (hypotf(jx - lx * t, jz - lz * t) > 130.0f)
 		return false;
 	e->attack_hit = true;
 	if (p->maria)

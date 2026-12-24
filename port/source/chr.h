@@ -82,6 +82,9 @@ void chr_pose(Character* c, const Anim* a, float frame);
 // The same for a frame of the looping clip start..end: past its last frame it blends back to start
 // (0x551820). end <= start: no loop, as chr_pose.
 void chr_pose_loop(Character* c, const Anim* a, float frame, int start, int end);
+// Where one bone is at that frame, in the model's space (before its yaw and place), without posing
+// the character: its joint and the direction of its x axis. False without that bone or animation.
+bool chr_bone_at(const Character* c, const Anim* a, float frame, int bone, float joint[3], float x_axis[3]);
 // The same with both arms turned as ChrBlend's arm_bone / arm_pitch say (combat.c poses James so
 // before it finds the muzzle).
 void chr_pose_loop_arms(Character* c, const Anim* a, float frame, int start, int end, const int arm[2], float pitch);

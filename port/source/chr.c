@@ -911,6 +911,21 @@ static bool pose_locals(const Character* c, const Anim* a, float frame, int lo, 
 	return true;
 }
 
+bool chr_bone_at(const Character* c, const Anim* a, float frame, int bone, float joint[3], float x_axis[3])
+{
+	static Mtx34 local[CHR_MAX_BONES];
+	if (bone < 0 || bone >= (int)c->n_bones || !pose_locals(c, a, frame, 0, 0, local))
+		return false;
+	Mtx34 w = local[bone], up;
+	for (int b = c->parents[bone]; b != 255; b = c->parents[b]) {
+		mul34(&up, &local[b], &w);
+		w = up;
+	}
+	for (int i = 0; i < 3; i++)
+		joint[i] = w.m[i][3], x_axis[i] = w.m[i][0];
+	return true;
+}
+
 // world = R(about the bone's joint) * world, so the bone and everything below it turn
 static void turn_about_joint(Mtx34* w, float yaw, float pitch)
 {

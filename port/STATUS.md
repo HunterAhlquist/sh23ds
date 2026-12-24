@@ -488,11 +488,11 @@ Ordered by weight. Each line names where the work starts.
   PC's loader resolves id 0 is assumed, not traced.
 - Column collision (`.cld` columns: poles, trunks) pushes characters as 0x522de0 does; the camera does
   not test columns (clCheckHitEyeVectorBGColumn).
-- The stairwell Pyramid Head's exit (`red_leave`, 0x4c05e0) leaves out what the PC does on the last
-  stretch at the foot of the stairs (+0x10 bit 1, 500 a second downwards in +0x38), and the fight's
-  end leaves out 0x4c0b00's endurance x 1.5 and its flag bit 8.
-- The hotel Pyramid Heads' thrust (`thrust_hit`, attack 55) is a line from his body along his facing,
-  70 wide; the PC's runs from the spear's skeleton node 20 along the spear (0x53c830, 0x544170).
+- The stairwell Pyramid Head's exit (`red_leave`, 0x4c05e0): on the last stretch he goes down into the
+  water at 500 a second (+0x38); that +0x10 bit 1 is what lets go of the floor is assumed, its test
+  was not found. The fight's end leaves out 0x4c0b00's flag bit 8.
+- The hotel Pyramid Heads' thrust (`thrust_hit`, attack 55) runs along the spear (bone 36, 0x53c830,
+  0x544170) at this frame's place; the PC's goes to the tip of the frame before and stops at a wall.
 - The endings' stairwell collapse (0x440470) and walls (0x440ad0) are ported but untested while
   climbing; the effect task 0x4ee470 that 0x4ed6f0 frees is not ported.
 - Languages: Japanese is not packed. The PC's options never offer it (0x4630c0 cycles 1..5) and its
@@ -534,7 +534,6 @@ Ordered by weight. Each line names where the work starts.
 - Shadows (`shadow.c`): the flashlight, an event's spot and the dark rooms' cutscenes cast them. Not ported:
   the shadows James throws on himself (light kinds 1 to 3 and 8, 0x5acaf0, 0x5acf30) and the drop shadows
   of cutscenes in lit rooms (0x5adbf0, 0x5add90).
-- The mansion's record spots (glb 0x10, 0x508a90) are not in the pack: `lighting.py` `chr_lights` skips them.
   Besides characters (16 a frame, sh2shd_add_char 0x5a5c70) the PC casts from up to four loaded maps'
   shadow models, the `.kg2` next to each map (0x512e40, sh2shd_add_map 0x5a4ed0, 0x5a8630), with
   per-map clip kinds and lengths (sh2shd_get_shadow_env_bg 0x5ac0a0: the 3F bars cast every
@@ -543,7 +542,7 @@ Ordered by weight. Each line names where the work starts.
   Not ported: the cutscene shadow env
   (0x5ac5d0, 0x5ae060), the light kinds of 0x5ad1e0 for props (they take the flashlight spot like the
   enemies), and the own-light rooms other than ap42 and 312 with the flashlight off. The map volumes
-  are the port's closed, depth-fail ones, started 4 units behind their face and capped at 4096
+  are the port's closed, depth-fail ones, started 4 units behind their face and capped at 6144
   triangles a frame; a volume that does not fit is dropped whole, and no far cap goes past the
   camera's far plane less 300 (`shadow_view`): on a console, far caps clipped there and caps cut off
   at the budget left hard dark wedges flickering over the walls of room 205 (2026-10-31). 0x5aad70's two room lights are ported (`shadow_frame`):
@@ -553,6 +552,7 @@ Ordered by weight. Each line names where the work starts.
   drop shadow and room 205's spot are ported; the self shadows under his flashlight (kinds 1 to 3,
   0x5aa4b0, a planar volume falling under him) and the per-map overrides of 0x5acaf0 are not. Room
   205's spot casts in the port as the PC's footage shows, though 0x5a8370 read alone would clear it.
+- The mansion's record spots (glb 0x10, 0x508a90) are not in the pack: `lighting.py` `chr_lights` skips them.
 - Pickups (`events.c`): a stack of an item holds
   255 in the port (a byte per item in the save), where ItemGet caps it at 999, which only Bullet Adjust
   x3 reaches.
