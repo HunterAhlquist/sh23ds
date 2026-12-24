@@ -52,6 +52,7 @@ static Puff s_puff[MAX_MIST];
 static int s_next;
 static float s_acc;              // ticks of spraying not yet spent on a puff
 static u8 s_rgb[3] = { 192, 216, 240 };
+static int s_tier;              // 0x1dbeb89
 static u32 s_seed = 0x2468ace;
 
 // 0x448830: the PC's generator, 0..1
@@ -84,13 +85,19 @@ static float jitter_b(float a, float b)
 void mist_set_color(int tier)
 {
 	static const u32 COL[4] = { 0xff400040, 0xffc0c0c0, 0xff40c0c0, 0xff40ff40 };
-	u32 c = COL[(tier < -1 ? -1 : tier > 2 ? 2 : tier) + 1];
+	s_tier = tier < -1 ? -1 : tier > 2 ? 2 : tier;
+	u32 c = COL[s_tier + 1];
 	int b0 = c & 0xff, b1 = (c >> 8) & 0xff, b2 = (c >> 16) & 0xff;
 	int r = b0, g = b1 * 144 / 128, b = b2 * 160 / 128;
 	s_rgb[0] = (u8)(r > 0xcc ? 0xcc : r);
 	s_rgb[1] = (u8)(g > 0xe2 ? 0xe2 : g);
 	s_rgb[2] = (u8)(b > 0xff ? 0xff : b);
 }
+
+int mist_tier(void) { return s_tier; }
+
+// 0x539dd0
+int mist_rank_tier(int rank) { return rank < 21 ? -1 : rank < 80 ? 0 : rank < 100 ? 1 : 2; }
 
 bool mist_init(const char* pack_dir, BloodBindFn bind)
 {
@@ -110,7 +117,7 @@ bool mist_init(const char* pack_dir, BloodBindFn bind)
 	}
 	for (int i = 0; i < 2; i++)
 		s_verts[i] = linearAlloc(MAX_VERTS * sizeof(V));
-	mist_set_color(0);
+	mist_set_color(s_tier);
 	return s_tex_ok && s_verts[0] && s_verts[1];
 }
 

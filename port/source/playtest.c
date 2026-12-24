@@ -4,6 +4,7 @@
 // answers choices from the "answer" queue (first answer otherwise). Every flag, item, stage and room
 // change, message and program start is logged with the game time, so a failing beat shows what the
 // game did instead.
+#include "mist.h"
 #include "playtest.h"
 #include "devlink.h"
 #include "enemy.h"
@@ -1033,6 +1034,7 @@ static void step(const PtState* st)
 	if (!strcmp(op, "fast")) { s_fast = atoi(arg) != 0; next(); return; }
 	if (!strcmp(op, "bgmtrace")) { s_bgm_trace = (float)atof(arg); s_bgm_trace_t = 0.0f; next(); return; }
 	if (!strcmp(op, "noauto")) { s_noauto = atoi(arg) != 0; next(); return; }
+	if (!strcmp(op, "spraytier")) { mist_set_color(atoi(arg)); next(); return; }   // the Hyper Spray's type, -1..2
 	if (!strcmp(op, "god")) { s_god = atoi(arg) != 0; combat_test_god(s_god); next(); return; }
 	if (!strcmp(op, "noenemies")) { s_noenemies = atoi(arg) != 0; next(); return; }
 	if (!strcmp(op, "autoskip")) { s_skip = atoi(arg) != 0; next(); return; }

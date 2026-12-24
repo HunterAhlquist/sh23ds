@@ -346,7 +346,8 @@ static void anim_set(Enemy* e, int a)
 // so one that hesitated struck again sooner.
 static void anim_random_loops(Enemy* e)
 {
-	float n = (e->kind == EN_KIND_NSE ? 8.0f - s_diff * 0.4f : 6.0f - s_diff * 0.2f) + rnd_signed(-2.0f, 0.5f);
+	float n = e->kind == EN_KIND_PAP ? 10.0f - s_diff * 0.4f + rnd_signed(-4.0f, 0.5f)       // 0x4b5a90
+	        : (e->kind == EN_KIND_NSE ? 8.0f - s_diff * 0.4f : 6.0f - s_diff * 0.2f) + rnd_signed(-2.0f, 0.5f);
 	e->loop_limit = (int)(n * 0.5f + 0.5f);
 	if (e->loop_limit < 1) e->loop_limit = 1;
 }
@@ -467,6 +468,11 @@ static bool check_damage(Enemy* e)
 	return true;
 }
 static void reset_damage(Enemy* e) { e->damage = 0.0f; e->shock = 0.0f; }   // 0x4a5e40
+
+// The blow was the Hyper Spray's (attacks 8 and 9, 0x4a5e20). What it does goes by the can's type
+// (mist_tier): -1 the weakest rank's, 0 and 1 (which 0x4a6320 gives as 0), 2 the best rank's.
+static bool sprayed(const Enemy* e) { return e->last_atk == 8 || e->last_atk == 9; }
+static int spray_type(void) { int t = mist_tier(); return t == 1 ? 0 : t; }
 
 // 0x4a8e70: the hit pushes the enemy back (decays by half every 1/60 s in enMoveExec).
 static void set_hitback(Enemy* e)
@@ -811,7 +817,7 @@ static bool steer(Enemy* e, float tx, float tz)
 static void go(Enemy* e, int mlv)
 {
 	static const s8 to_mkn[12] = { MKN_WANDER, MKN_PRECAUTION, MKN_CHASE, MKN_CHASE, MKN_WANDER, MKN_STAY,
-	                               MKN_DOWN, MKN_ATTACK, MKN_DAMAGE, MKN_PRECAUTION, MKN_DOWN, MKN_DYING };
+	                               MKN_DOWN, MKN_ATTACK, MKN_DAMAGE, MKN_CONFUSE, MKN_DOWN, MKN_DYING };
 	static const s8 to_nse[12] = { NSE_WANDER, NSE_PRECAUTION, NSE_CHASE, NSE_CHASE, NSE_WANDER, NSE_WANDER,
 	                               NSE_DOWN, NSE_ATTACK, NSE_DAMAGE, NSE_CONFUSE, NSE_DOWN, NSE_DYING };
 	e->mlv = e->kind == EN_KIND_MKN ? to_mkn[mlv] : e->kind == EN_KIND_NSE ? to_nse[mlv] : mlv;
@@ -1204,6 +1210,109 @@ static float blow_side(const Enemy* e)
 	return a;
 }
 
+// Dazed by the Hyper Spray: the state the Lying Figure (0x4c6840), the Mannequin (0x4c3030), the
+// nurse (0x4badc0), the Abstract Daddy (0x4b7680) and the two kinds of Pyramid Head (0x4c0370,
+// 0x4be300) share. It stands (anime 2) for its loops, then either stands on for 10 s less 1.5 s a
+// level or, where `blow` gives it one and the enemy nearest to it (0x4a6c50) is close by and on its
+// level, turns on that one and strikes twice. True once it is over. The caller sees to other blows.
+typedef struct {
+	s16 id[2];                       // the attack and its anime: a strike is followed by the other
+	s8 anim[2];
+	float f0, f1;                    // the attack's frames
+	float ap, sp;
+	float within;                    // how near the other has to be
+	float reach, arc;                // of the blow, as the port tests it against James
+	s16 sound;                       // on contact (0 none)
+} ConfusedBlow;
+
+static Enemy* nearest_other(const Enemy* e, float* dist)        // 0x4a6c50
+{
+	Enemy* best = NULL;
+	*dist = 1e9f;
+	for (int i = 0; i < ENEMY_MAX; i++) {
+		Enemy* o = &s_en[i];
+		if (o == e || !o->used || o->no_target || !enemy_alive(o))
+			continue;
+		float dx = o->x - e->x, dy = o->y - e->y, dz = o->z - e->z, d = sqrtf(dx * dx + dy * dy + dz * dz);
+		if (d < *dist)
+			*dist = d, best = o;
+	}
+	return best;
+}
+
+static void confused_strike(Enemy* e, const ConfusedBlow* b, const EnPlayer* p, Enemy* o)
+{
+	float f = e->frame - anim_tab(e)[e->anim].start;
+	if (!e->attacking || f < b->f0 || f > b->f1)
+		return;
+	float dx = o->x - e->x, dz = o->z - e->z, d = hypotf(dx, dz);
+	if (d >= b->reach + o->size || fabsf(wrap(atan2f(dx, dz) - e->yaw)) >= b->arc)
+		return;
+	e->attacking = false;                // 0x4a6000 disarms it at the first contact
+	int id = e->anim == b->anim[0] ? b->id[0] : b->id[1];
+	// the blow stops at the first body on its way (0x524cb0), James' as well
+	float jx = p->x - e->x, jz = p->z - e->z;
+	float along = d > 1.0f ? (jx * dx + jz * dz) / d : 0.0f, side = d > 1.0f ? fabsf(jx * dz - jz * dx) / d : 1e9f;
+	if (p->alive && along > 0.0f && along < d && side < 130.0f + 70.0f)
+		hit_james(p, id, b->ap, e);
+	else
+		enemy_damage(o, id, b->ap, b->sp, dx, dz);
+	if (b->sound)
+		play_at(e, b->sound);
+}
+
+static bool confused(Enemy* e, const ConfusedBlow* b, const EnPlayer* p, float turn, float dt)
+{
+	if (check_damage(e) && e->slv != 4)
+		e->slv = 0;                      // sprayed again
+	if (e->slv == 0) {
+		reduce_hp(e);
+		e->vx = e->vz = 0.0f;
+		e->attacking = false;
+		anim_set(e, A_STAND);
+		if (e->kind != EN_KIND_ONI)
+			anim_random_loops(e);
+		e->slv = 1;
+	}
+	float d;
+	if (e->slv == 1) {
+		if (!e->anim_end && !(e->kind == EN_KIND_ONI && e->loops >= 7 - s_diff))
+			return false;
+		Enemy* o = b ? nearest_other(e, &d) : NULL;
+		if (o && fabsf(o->y - e->y) < 250.0f && d < b->within) {
+			e->foe = (s8)(o - s_en);
+			anim_set(e, b->anim[rnd() < 0.5f ? 0 : 1]);
+			e->attacking = true;
+			e->path_angle = e->yaw;
+			e->slv = 4;
+			return false;
+		}
+		set_timer(e, 600 - 90 * s_diff);
+		e->slv = 2;
+		return false;
+	}
+	if (e->slv == 2)
+		return reduce_timer(e, ticks60(dt)) <= 0;
+	Enemy* o = &s_en[e->foe];
+	if (o->used) {
+		approach_angle(&e->path_angle, dir_to(e->x, e->z, o->x, o->z), turn * dt * 60.0f);
+		e->yaw = e->path_angle;
+		if (enemy_alive(o))
+			confused_strike(e, b, p, o);
+	}
+	if (!e->anim_end)
+		return false;
+	e->attacking = false;
+	if (++e->slv > 5)
+		return true;
+	// the Pyramid Heads look again whether it is still in reach, the Mannequin does not
+	if (e->kind != EN_KIND_MKN && hypotf(o->x - e->x, o->z - e->z) >= b->within)
+		return true;
+	anim_set(e, e->anim == b->anim[0] ? b->anim[1] : b->anim[0]);
+	e->attacking = true;
+	return false;
+}
+
 // 0x4c65d0 enSCUCtrlDamage
 static void scu_damage(Enemy* e, const EnPlayer* p, float dt)
 {
@@ -1212,6 +1321,19 @@ static void scu_damage(Enemy* e, const EnPlayer* p, float dt)
 		float side = blow_side(e);
 		float endurance = reduce_hp(e);
 		int a;
+		if (sprayed(e)) {
+			// 0x4c65d0, 0x4c2e20, 0x4bac00: the best can kills as a handgun's bullet would, the others
+			// daze; the weakest sends a Lying Figure to the floor, crawling
+			if (spray_type() != 2) {
+				const bool crawl = spray_type() == -1 && e->kind == EN_KIND_SCU;
+				go(e, crawl ? SCU_CRAWL : SCU_CONFUSE);
+				if (crawl)
+					e->slv = 0xff;
+				return;
+			}
+			e->hp = endurance = 0.0f;
+			e->last_atk = 1;
+		}
 		if (endurance > 0.0f && (endurance >= 100.0f || rnd() <= endurance * 0.002f + 0.8f))
 			a = flinch_anim(e, side);
 		else
@@ -1395,8 +1517,14 @@ static void scu_crawl(Enemy* e, const EnPlayer* p, float dt)
 {
 	int ticks = (int)(dt * 60.0f + 0.5f);
 	if (check_damage(e)) {
-		if (e->slv == 2 || e->slv <= 0) {
+		if (e->slv == 2 || e->slv <= 0 || e->slv >= 0xfe) {
 			reset_damage(e);
+		} else if (sprayed(e)) {         // writhes for three seconds
+			reduce_hp(e);
+			e->vx = e->vz = 0.0f;
+			anim_set(e, A_WRITHE);
+			set_timer(e, 180);
+			e->slv = 6;
 		} else {
 			hurt_on_floor(e);
 			e->vx = e->vz = 0.0f;
@@ -1408,6 +1536,7 @@ static void scu_crawl(Enemy* e, const EnPlayer* p, float dt)
 	int seen = sight_check(e, p, dt);
 	switch (e->slv) {
 	case 0:
+		e->flags &= ~0x10000u;           // 0x4a6450
 		pose(e, A_CRAWL);
 		size_lying(e, false);
 		e->path_angle = e->yaw;
@@ -1540,7 +1669,15 @@ static void scu_crawl(Enemy* e, const EnPlayer* p, float dt)
 			go(e, SCU_DOWN);
 		}
 		return;
+	case 6:
+		if (reduce_timer(e, ticks) > 0)
+			return;
+		pose(e, A_LIE);
+		set_timer(e, (int)((1.0f + rnd_signed(-0.5f, 0.5f)) * 180.0f));
+		e->slv = 3;
+		return;
 	case 0xff:
+		e->flags |= 0x10000;             // 0x4a6440, until it crawls
 		pose(e, A_TO_CRAWL);
 		size_lying(e, false);
 		e->slv = 0xfe;
@@ -1798,7 +1935,10 @@ static void scu_update(Enemy* e, const EnPlayer* p, float dt)
 	case SCU_CRAWL: scu_crawl(e, p, dt); break;
 	case SCU_ATTACK: scu_attack(e, p, dt); break;
 	case SCU_DAMAGE: scu_damage(e, p, dt); break;
-	case SCU_CONFUSE: go(e, SCU_PRECAUTION); break;
+	case SCU_CONFUSE:
+		if (check_damage(e) && !sprayed(e)) { go(e, SCU_DAMAGE); break; }   // 0x4c6840
+		if (confused(e, NULL, p, 0.0f, dt)) go(e, SCU_PRECAUTION);
+		break;
 	case SCU_DOWN: scu_down(e, p, dt); break;
 	case SCU_DYING: scu_dying(e); break;
 	}
@@ -2305,7 +2445,12 @@ static void mkn_update(Enemy* e, const EnPlayer* p, float dt)
 			comm_add(e->x, e->z, 1000.0f, 2, 2);
 		scu_damage(e, p, dt);
 		break;
-	case MKN_CONFUSE: go(e, SCU_PRECAUTION); break;   // fights other enemies, not ported
+	case MKN_CONFUSE: {                  // 0x4c3030
+		static const ConfusedBlow blow = { { 44, 45 }, { 3, 4 }, 19.0f, 22.99f, 18.0f, 10.0f, 1000.0f, 700.0f, 1.0f, 0 };
+		if (check_damage(e) && !sprayed(e)) { go(e, SCU_DAMAGE); break; }
+		if (confused(e, mist_tier() != 0 ? &blow : NULL, p, mkn_turn_rate(p), dt)) go(e, SCU_PRECAUTION);
+		break;
+	}
 	case MKN_DOWN: scu_down(e, p, dt); break;
 	case MKN_DYING: scu_dying(e); break;
 	}
@@ -2534,19 +2679,8 @@ static void nse_attack(Enemy* e, const EnPlayer* p, float dt)          // 0x4ba9
 // 0x4badc0: stands dazed. Only the hyper spray (attack ids 8 / 9) sends a nurse here (enemy_damage).
 static void nse_confuse(Enemy* e, const EnPlayer* p, float dt)
 {
-	(void)p;
-	if (check_damage(e)) { go(e, SCU_DAMAGE); return; }
-	if (e->slv == 0) {
-		reduce_hp(e);
-		pose(e, A_STAND);
-		e->slv = 1;
-	}
-	if (e->slv == 1 && e->anim_end) {
-		set_timer(e, 600 - 90 * s_diff);
-		e->slv = 2;
-	} else if (e->slv == 2 && reduce_timer(e, (int)(dt * 60.0f + 0.5f)) <= 0) {
-		go(e, SCU_PRECAUTION);
-	}
+	if (check_damage(e) && !sprayed(e)) { go(e, SCU_DAMAGE); return; }
+	if (confused(e, NULL, p, 0.0f, dt)) go(e, SCU_PRECAUTION);
 }
 
 static void nse_update(Enemy* e, const EnPlayer* p, float dt)
@@ -3480,8 +3614,27 @@ static void red_update(Enemy* e, const EnPlayer* p, float dt)       // 0x4c0b00
 			}
 			reset_damage(e);
 			e->hb = 0.0f;
+			// 0x4bf620, 0x4bf790, 0x4bf980: walking he is dazed by the weakest and the best can; the
+			// best also takes all the health of the one on the stairs (0x4bede0)
+			if (sprayed(e)) {
+				if (e->type == 2 && spray_type() == 2) {
+					e->hp = 0.0f;
+					if (e->mlv != RED_LEAVE) go_raw(e, RED_LEAVE);
+				} else if (e->mlv <= RED_HUNT) {
+					go_raw(e, RED_CONFUSE);
+				} else if (e->mlv == RED_CONFUSE && e->slv != 4) {
+					e->slv = 0;
+				}
+			} else if (e->mlv == RED_CONFUSE) {
+				go_raw(e, RED_WANDER);
+			}
 		}
 		switch (e->mlv) {
+		case RED_CONFUSE: {              // 0x4c0370
+			static const ConfusedBlow blow = { { 50, 50 }, { 3, 3 }, 21.0f, 27.99f, 40.0f, 0.5f, 900.0f, 1000.0f, 1.2f, 16107 };
+			if (confused(e, spray_type() != 0 ? &blow : NULL, p, red_turn(), dt)) go_raw(e, RED_WANDER);
+			break;
+		}
 		case RED_ATTACK: red_attack(e, p, dt); break;
 		case RED_GRAB: red_grab(e, p, dt); break;
 		case RED_STAIRS: red_stairs(e, p, dt); break;
@@ -3696,11 +3849,28 @@ static void pap_sounds(Enemy* e, float f0, float dt)
 	}
 }
 
-static void pap_damage_check(Enemy* e)
+// 0x4b5800: what a blow does in the states 0..4. Of the Hyper Spray's cans the weakest dazes it, the
+// best one takes all its health (it goes down once its endurance is gone too), and the others it does
+// not notice. True: the state changed.
+static bool pap_blow(Enemy* e)
 {
-	if (check_damage(e))
-		go_raw(e, PAP_DAMAGE);
+	if (!check_damage(e))
+		return false;
+	if (sprayed(e)) {
+		reduce_hp(e);
+		if (spray_type() == 0)
+			return false;
+		if (spray_type() == -1) {
+			go_raw(e, PAP_CONFUSE);
+			return true;
+		}
+		e->last_atk = 1;
+		e->hp = 0.0f;
+	}
+	go_raw(e, PAP_DAMAGE);
+	return true;
 }
+static void pap_damage_check(Enemy* e) { pap_blow(e); }
 
 static void pap_chase(Enemy* e, const EnPlayer* p, float dt)   // 0x4b6d10
 {
@@ -3765,8 +3935,7 @@ static void pap_rush(Enemy* e, const EnPlayer* p, float dt)
 			e->damage *= 0.4f;
 			reduce_hp(e);
 			e->amb_n++;
-		} else {
-			go_raw(e, PAP_DAMAGE);
+		} else if (pap_blow(e)) {
 			return;
 		}
 	}
@@ -3787,10 +3956,10 @@ static void pap_attack(Enemy* e, const EnPlayer* p, float dt)
 {
 	static const float meter[5] = { 0.5f, 0.5f, 1.0f, 2.0f, 2.0f };
 	if (e->slv < 2 || !combat_held()) {
-		if (!(e->flags & 0x40) && check_damage(e)) {
+		int sub = e->slv;
+		if (!(e->flags & 0x40) && pap_blow(e)) {
 			e->vx = e->vz = 0.0f;
-			if (e->slv >= 2) combat_grab_james(0.0f);
-			go_raw(e, PAP_DAMAGE);
+			if (sub >= 2) combat_grab_james(0.0f);
 			return;
 		}
 	} else {
@@ -3974,6 +4143,10 @@ static void pap_update(Enemy* e, const EnPlayer* p, float dt)
 	case PAP_RUSH: pap_rush(e, p, dt); break;
 	case PAP_ATTACK: pap_attack(e, p, dt); break;
 	case PAP_DAMAGE: pap_damage(e, p, dt); break;
+	case PAP_CONFUSE:                    // 0x4b7680
+		if (check_damage(e) && !sprayed(e)) { go_raw(e, PAP_DAMAGE); break; }
+		if (confused(e, NULL, p, 0.0f, dt)) go_raw(e, PAP_WANDER);
+		break;
 	case PAP_DOWN: pap_down(e, p, dt); break;
 	case PAP_LAST: pap_last(e); break;
 	case PAP_DYING:
@@ -6853,20 +7026,20 @@ void enemy_damage(Enemy* e, int attack_id, float ap, float sp, float dir_x, floa
 		return;          // a Mannequin lying in wait takes no blows (+0x148 bits 1 and 0x40, mkn_event)
 	if (attack_id >= 31 && attack_id <= 40 && !enemy_is_down(e))
 		return;          // stomps only count on a body on the floor (0x4a8d80)
-	if (attack_id == 8 || attack_id == 9) {
-		// the hyper spray (kind 7) does no harm to these: it sends them to their "confuse" state, in
-		// which a nurse stands dazed (0x4badc0) and a Lying Figure or a Mannequin backs off
-		if ((e->kind == EN_KIND_SCU || e->kind == EN_KIND_MKN || e->kind == EN_KIND_NSE) && !enemy_is_down(e))
-			go(e, SCU_CONFUSE);
-		if (e->kind == EN_KIND_SCU || e->kind == EN_KIND_MKN || e->kind == EN_KIND_NSE)
-			return;
-	}
-	play_at(e, e->kind == EN_KIND_MKN ? 12503 + (int)(rnd() * 1.99f)
-	         : e->kind == EN_KIND_NSE ? 12113 + (int)(rnd() * 3.99f)
-	         : e->kind == EN_KIND_TYU ? 12208 + (int)(rnd() * 5.99f)
-	         : e->kind == EN_KIND_RED || e->kind == EN_KIND_ONI ? 16110
-	         : e->kind == EN_KIND_PAP ? 18301 : e->kind == EN_KIND_ARM ? 12255
-	         : e->kind == EN_KIND_BOS ? 18863 : 12017 + (int)(rnd() * 1.99f));
+	const bool spray = attack_id == 8 || attack_id == 9;
+	// 0x4a8d80: only the weakest and the best can of Hyper Spray do anything to the others: the
+	// Pyramid Heads, Flesh Lip, the Mandarin, Mary, and Eddie in the second round
+	if (spray && spray_type() == 0 &&
+	    !(e->kind == EN_KIND_SCU || e->kind == EN_KIND_MKN || e->kind == EN_KIND_TYU || e->kind == EN_KIND_NSE ||
+	      e->kind == EN_KIND_PAP || e->kind == EN_KIND_NEST || (e->kind == EN_KIND_EDI && e->type == 0)))
+		return;
+	if (!spray || e->kind == EN_KIND_TYU || e->kind == EN_KIND_NEST)
+		play_at(e, e->kind == EN_KIND_MKN ? 12503 + (int)(rnd() * 1.99f)
+		         : e->kind == EN_KIND_NSE ? 12113 + (int)(rnd() * 3.99f)
+		         : e->kind == EN_KIND_TYU ? 12208 + (int)(rnd() * 5.99f)
+		         : e->kind == EN_KIND_RED || e->kind == EN_KIND_ONI ? 16110
+		         : e->kind == EN_KIND_PAP ? 18301 : e->kind == EN_KIND_ARM ? 12255
+		         : e->kind == EN_KIND_BOS ? 18863 : 12017 + (int)(rnd() * 1.99f));
 	e->damage += ap;
 	e->shock = sp;
 	e->last_atk = attack_id;

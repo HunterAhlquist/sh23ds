@@ -11,6 +11,8 @@ bool mist_init(const char* pack_dir, BloodBindFn bind);
 void mist_exit(void);
 void mist_clear(void);                   // a new room
 void mist_set_color(int tier);           // the spray's colour tier (0x1dbeb89): -1, 0 (grey), 1, 2
+int mist_tier(void);                    // the same: what the spray does to the enemies goes by it too
+int mist_rank_tier(int rank);           // the tier a clear's rank gives (0x539dd0)
 
 // One frame of spraying from the can at pos along vel (the spray's reach as a vector): the PC
 // spawns a puff every 60 Hz tick, so a longer frame spawns more.
