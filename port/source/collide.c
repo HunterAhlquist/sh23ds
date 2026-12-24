@@ -114,13 +114,28 @@ static bool tri_height(const FloorTri* t, float x, float z, float* y)
 	return true;
 }
 
+// The stage code's floors of this frame (col_extra_floor), after the room's own.
+#define EXTRA_FLOORS 16  // the cube room adds up to 4 planes of 2 triangles, room 208 4 planes
+static FloorTri s_xfloor[EXTRA_FLOORS];
+static u32 s_nxfloor;
+
+void col_extra_floor(const float (*p)[3], int n)
+{
+	for (int k = 2; k < n && s_nxfloor < EXTRA_FLOORS; k++) {
+		float* v = s_xfloor[s_nxfloor++].v;
+		memcpy(v, p[0], 12), memcpy(v + 3, p[k - 1], 12), memcpy(v + 6, p[k], 12);
+	}
+}
+
+static const FloorTri* floor_at(const Collision* c, u32 i) { return i < c->n_floors ? &c->floors[i] : &s_xfloor[i - c->n_floors]; }
+
 bool col_floor(const Collision* c, float x, float z, float y_ref, float max_step, float* y_out)
 {
 	bool found = false;
 	float best = 0;
-	for (u32 i = 0; i < c->n_floors; i++) {
+	for (u32 i = 0; i < c->n_floors + s_nxfloor; i++) {
 		float y;
-		if (!tri_height(&c->floors[i], x, z, &y))
+		if (!tri_height(floor_at(c, i), x, z, &y))
 			continue;
 		float d = fabsf(y - y_ref);
 		if (d > max_step)
@@ -142,9 +157,9 @@ bool col_floor_climb(const Collision* c, float x, float z, float y_ref, float up
 {
 	bool found = false;
 	float best = 0;
-	for (u32 i = 0; i < c->n_floors; i++) {
+	for (u32 i = 0; i < c->n_floors + s_nxfloor; i++) {
 		float y;
-		if (!tri_height(&c->floors[i], x, z, &y) || y < y_ref - up || y > y_ref + down)
+		if (!tri_height(floor_at(c, i), x, z, &y) || y < y_ref - up || y > y_ref + down)
 			continue;
 		if (!found || y < best) {     // Y down: the smallest is the highest
 			best = y;
@@ -166,7 +181,7 @@ static bool wall_overlaps(const WallSeg* w, float y, float h)
 static WallSeg s_extra[EXTRA_MAX];
 static u32 s_nextra;
 
-void col_extra_clear(void) { s_nextra = 0; }
+void col_extra_clear(void) { s_nextra = s_nxfloor = 0; }
 
 void col_extra_wall(float x0, float z0, float x1, float z1, float y_top, float y_bottom, bool one_sided)
 {

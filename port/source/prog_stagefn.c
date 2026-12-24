@@ -240,21 +240,31 @@ static void cell_maria_tick(void)
 	}
 }
 
-// 0x583960 case 0x87: the cube room's collision. The doors the rings leave shut get a wall
-// (0x5228e0 with 0x8d3a28, the south door, while 325 is clear, and 0x8d3ac8, the north one, while
-// 326 is), and of the cube's four arms only those the rings line up are open: the others get a
-// ceiling at floor height (0x522910 with 0x8d3d48 north, 0x8d3c08 east, 0x8d3ca8 south, 0x8d3b68
-// west), which the port turns into the arm's outline as walls.
-// 0x583960, room 0x87: the walls across the cube room's two ways while they are shut (0x8d3a28 the
-// south one without 325, 0x8d3ac8 the north one without 326). The arms of the cross are floors the
-// PC adds by ring (0x522910 with 0x8d3d48 north, 0x8d3c08 east, 0x8d3ca8 south, 0x8d3b68 west) at
-// y 0 over the room's own at y 75; the port has no added floors and leaves them at 75.
+// 0x583960 case 0x87: the cube room's collision. The walls across its two ways while they are shut
+// (0x5228e0 with 0x8d3a28, the south one, without 325, and 0x8d3ac8, the north one, without 326), and
+// the covers level with the floor over the four gutters, 75 deep, that run out from the cube: which
+// of them lie there goes by the rings (0x522910 with 0x8d3d48 north, 0x8d3c08 east, 0x8d3ca8 south,
+// 0x8d3b68 west), and in the others James steps down.
 static void cube_room_collision(void)
 {
+	static const float north[4][3] = { { 20285, 0, -19210 }, { 19715, 0, -19210 }, { 19715, 0, -18125 }, { 20285, 0, -18125 } };
+	static const float east[4][3] = { { 20790, 0, -20285 }, { 20790, 0, -19715 }, { 21975, 0, -19715 }, { 21975, 0, -20285 } };
+	static const float south[4][3] = { { 19715, 0, -20790 }, { 20285, 0, -20790 }, { 20285, 0, -21825 }, { 19715, 0, -21825 } };
+	static const float west[4][3] = { { 19210, 0, -19715 }, { 19210, 0, -20285 }, { 18075, 0, -20285 }, { 18075, 0, -19715 } };
 	if (!p_flag(325))
 		stagewalls_add(0x8d3a28);
 	if (!p_flag(326))
 		stagewalls_add(0x8d3ac8);
+	int outer = p_flag(317) | p_flag(318) << 1, inner = p_flag(319) | p_flag(320) << 1;
+	bool two_one = outer == 2 && inner == 1, two_two = outer == 2 && inner == 2;
+	if (outer == 0 || two_one)
+		col_extra_floor(north, 4);
+	if (!two_one)
+		col_extra_floor(east, 4);
+	if (!two_two)
+		col_extra_floor(south, 4);
+	if (!two_one)
+		col_extra_floor(west, 4);
 }
 
 // ---------------------------------------------------------------- stage inits (Stage_Data +0x18)

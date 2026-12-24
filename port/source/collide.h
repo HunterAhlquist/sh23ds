@@ -54,6 +54,9 @@ bool col_floor_climb(const Collision* c, float x, float z, float y_ref, float up
 void col_extra_clear(void);
 // one_sided: its front is where col_wall_side is >= 0 (the PC's are all one-sided).
 void col_extra_wall(float x0, float z0, float x1, float z1, float y_top, float y_bottom, bool one_sided);
+// A floor plane of the same lists (0x522910, clAddDynamicFloor): n corners (3 or 4) of x, y, z. Every
+// floor query sees it.
+void col_extra_floor(const float (*p)[3], int n);
 
 // Every wall col_push tests, the room's and the extra ones (for path planning in playtest).
 u32 col_wall_count(const Collision* c);
