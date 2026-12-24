@@ -1,5 +1,6 @@
 #include "perf.h"
 #include "framegpu.h"
+#include "logio.h"
 #include "audio.h"
 #include "profile.h"
 #include <citro3d.h>
@@ -24,11 +25,11 @@ static struct {
 	// named parts of the current frame, for the slow frame lines
 	struct { const char* name; float ms; } part[40];
 	int nparts;
-	// perf.txt lines wait here and go out with the once-a-second line: a file write costs tens of
-	// ms, and a write in the middle of a frame would show up as the very hitch being measured
+	// perf.txt lines wait here and go out with the once-a-second line, through logio.c's thread: a
+	// file write costs tens of ms and would show up as the very hitch being measured
 	struct { const char* name; float sum, max; } psum[48];   // the parts over the second
 	int npsum;
-	char log[4096];
+	char log[16384];
 	int loglen;
 	PerfWindow win;
 	float last_work;
@@ -56,13 +57,10 @@ static void log_flush(void)
 {
 	if (!P.loglen)
 		return;
-	char path[128];
-	snprintf(path, sizeof path, "%s/perf.txt", P.pack);
-	FILE* f = fopen(path, "a");
-	if (f) {
-		fwrite(P.log, 1, P.loglen, f);
-		fclose(f);
-	}
+	static char path[128];
+	if (!path[0])
+		snprintf(path, sizeof path, "%s/perf.txt", P.pack);
+	logio_write(path, P.log, P.loglen, false);
 	P.loglen = 0;
 }
 

@@ -4,6 +4,7 @@
 // answers choices from the "answer" queue (first answer otherwise). Every flag, item, stage and room
 // change, message and program start is logged with the game time, so a failing beat shows what the
 // game did instead.
+#include "logio.h"
 #include "mist.h"
 #include "playtest.h"
 #include "devlink.h"
@@ -40,7 +41,7 @@ static Cmd s_cmd[MAX_CMDS];
 static int s_ncmd, s_pc, s_phase, s_frames;
 static bool s_died;                     // James' death has been logged
 static float s_t, s_cmd_t;               // game time, time in the current command
-static FILE* s_log;
+static bool s_log;                      // LOG_PATH has been started
 static bool s_active, s_skip = true, s_god, s_noenemies, s_stop_on_fail, s_quit;
 static int s_answers[16], s_nanswers;
 static int s_pass, s_fail;
@@ -491,19 +492,17 @@ bool playtest_fast(void) { return s_fast; }
 
 void playtest_log(const char* fmt, ...)
 {
-	if (!s_log) {
-		s_log = fopen(LOG_PATH, "w");
-		if (!s_log)
-			return;
-	}
-	char line[512];
-	int n = snprintf(line, sizeof line, "%7.1f ", s_t);
+	char line[514];
+	int n = snprintf(line, sizeof line - 2, "%7.1f ", s_t);
 	va_list ap;
 	va_start(ap, fmt);
-	vsnprintf(line + n, sizeof line - (size_t)n, fmt, ap);
+	vsnprintf(line + n, sizeof line - 2 - (size_t)n, fmt, ap);
 	va_end(ap);
-	fprintf(s_log, "%s\n", line);
-	fflush(s_log);
+	size_t len = strlen(line);
+	line[len] = '\n';                    // the devlink takes the line without it
+	logio_write(LOG_PATH, line, len + 1, !s_log);
+	s_log = true;
+	line[len] = 0;
 	devlink_log(line);                   // console.py follows the run from here
 }
 

@@ -73,6 +73,7 @@
 #include "camray.h"
 extern u32 camray_stat[4];   // camray.c: the rays' work, for debug.txt "tpcam"
 #include "game/view/sh2cam.h"
+#include "logio.h"
 #include "map.h"
 #include "movie.h"
 #include "movsubs.h"
@@ -6946,6 +6947,7 @@ int main(void)
 	}
 
 	app_closing = !s_pt_quit;           // closed from the HOME Menu: no more GPU frame events
+	logio_exit();
 	stream_exit();
 	neighbours_clear();
 	if (s_loaded)
