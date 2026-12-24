@@ -20,6 +20,7 @@
 #include "enemy.h"
 #include "game/view/sh2cam.h"
 #include "room.h"
+#include "screenfx.h"
 #include <math.h>
 #include <string.h>
 
@@ -826,6 +827,7 @@ void prog_stagefn_reload(void)
 	sfx_stop(0x2716);
 	s_siren22 = 0.0f;
 	vcSetCamNoise(0);
+	screenfx_reset();
 }
 
 // A scene's frame. The PC's per-frame stage function runs whatever plays; several only switch map
@@ -836,8 +838,10 @@ void prog_stagefn_scene_tick(int stage, float dt)
 {
 	float pos[3], yaw;
 	p_player(pos, &yaw);
+	const int room = bgm_room_id(ev_glb_crd(), pos[0], pos[2]);
+	screenfx_tick(stage, room, dt);        // the stage's PostDraw (screenfx.c)
 	if (dt > 0.0f) {
-		stageparts_tick(stage, bgm_room_id(ev_glb_crd(), pos[0], pos[2]), dt);
+		stageparts_tick(stage, room, dt);
 		npc_tick(dt);
 		prog_stagesnd_scene(stage, dt);
 	}
@@ -858,6 +862,7 @@ void prog_stagefn_tick(int stage, float dt)
 		s_hall_t = 0.0f;                // 0x576960: the corridor's timer starts again on entering
 		room_enter(stage, room);
 	}
+	screenfx_tick(stage, room, dt);     // the stage's PostDraw (screenfx.c)
 	col_extra_clear();
 	stagewalls_tick(stage, room, pos);  // the walls the PC adds with clAddDynamicWall (stagewalls.c)
 	if (dt <= 0.0f)
