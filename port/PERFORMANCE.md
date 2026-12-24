@@ -566,7 +566,9 @@ start-up and a mode change only copies one; the walk from cb03 then has no slow 
    more of them spread out), going back to 60 after two seconds of frames that would fit (14.5 and 16.2 ms; one that
    would not takes eight of them back). The GPU's limit was the CPU's too until a New 3DS XL held at 60 counted its missed
    refreshes (`cc53` and fifteen rooms, the `fit` lines): 3 of 804 frames of 14.5 to 16.5 ms, 88 of 675 of longer ones. In the
-   fight with the two Pyramid Heads (ru25) 48 of 56 seconds were below 50 fps before and 12 of 94 with the new limits. The
+   fight with the two Pyramid Heads (ru25) 48 of 56 seconds were below 50 fps before and 12 of 94 with the new limits, on
+   the walk through `cc44` to `ma57` (Born From a Wish, sw11) 36 of 644 and 22 of 656. On that walk 3 % of the frames missed a
+   refresh whatever their length from 13 to 16.5 ms (144 of 4,335, most likely after a late frame before them), and 14 of 28 above. The
    next frame starts as soon as the GPU is free, so a frame a little late is caught up; a CPU that comes late waits
    for the next refresh. Where 60 lasted less than 10 seconds the next try waits twice as long, up
    to 16 seconds. Until 2026-12-24 going back took 120 frames in a row under 11 ms, which a fight, with
