@@ -118,6 +118,8 @@ static struct {
 	float cam_lock, stick_at_lock;   // the PC 2D type's camera yaw and stick angle, held across cuts
 	bool cam_locked;
 	float cam_grace;      // seconds the held camera survives the stick in the middle (3DS-only)
+	float heading;        // 0x1d8248c: the way the 2D type's stick last pointed, which he turns to
+	float yaw_out;        // his yaw as the last update left it
 	u32 allow;            // 0x1fba900: the states this one may change to (STATE_NEXT, then the runs)
 	const Clip* clip;
 	float frame;
@@ -311,6 +313,12 @@ void move_update(const MoveInput* in, float* yaw, float dt, MoveOut* out)
 
 	bool dir_move = false;      // the 2D type locked on goes the stick's own way (0x548bf0)
 	float dir_yaw = 0.0f;
+	// 0x547bf0 keeps the 2D type's heading (0x1d8248c, copied to +0xb4 every frame) when the stick is
+	// let go; locked on it is his facing. So it is once something else has turned him: a door, a
+	// blow, a lock, a program's walk, the quick turn.
+	if (tank || (in->aim && in->locked) || in->autowalk || M.state == MV_LTURN || M.state == MV_RTURN ||
+	    fabsf(wrap(*yaw - M.yaw_out)) > 1e-3f)
+		M.heading = *yaw;
 	if (!tank) {
 		// Directional Style, the PC's 2D type (0x547bf0, 0x546760, 0x548bf0): the stick's direction
 		// on screen, taken from the camera James saw when he pushed it, so he does not spin round
@@ -381,11 +389,15 @@ void move_update(const MoveInput* in, float* yaw, float dt, MoveOut* out)
 				else if (d >= 0.7853982f)
 					fwd = false, sl = false, sr = true;
 			} else {
-				// 0x546760: unlocked, the weapon up or not, he turns to the stick's way; the 2D hold
-				// stance (0x547a30, 0x558200) has no turn of its own
-				float k = 20.0f * 0.32345787f * dt;
-				*yaw += d * (k > 1.0f ? 1.0f : k);
+				M.heading = want;
 			}
+		}
+		if (!(in->aim && in->locked)) {
+			// 0x546760, from 0x548bf0 every frame: unlocked, the weapon up or not, he turns to the
+			// stick's way, and goes on to the last one after it is let go; the 2D hold stance
+			// (0x547a30, 0x558200) has no turn of its own
+			float k = 20.0f * 0.32345787f * dt;
+			*yaw += wrap(M.heading - *yaw) * (k > 1.0f ? 1.0f : k);
 		}
 	}
 
@@ -621,6 +633,7 @@ void move_update(const MoveInput* in, float* yaw, float dt, MoveOut* out)
 		M.off = off_to;
 	}
 	*yaw = wrap(*yaw);
+	M.yaw_out = *yaw;
 
 	float v = (pace >= 0.0f ? pace : M.spd) * UNIT * maria, a = *yaw + M.off;
 	out->dx = sinf(a) * v * dt;
@@ -642,10 +655,12 @@ void move_update(const MoveInput* in, float* yaw, float dt, MoveOut* out)
 	// With the stick the walk and the back-off slow with the tilt by a fixed share, not in
 	// proportion: 0x54bd70 (1 - tilt) x -896, 0x54c0e0 x -1024; the 2D type's movers by the stick's
 	// length, 0x546aa0 walk -896, 0x546cc0 back -512, 0x546ea0 / 0x547050 strafes -1001 / -1024,
-	// 0x547700 strafe runs -1536. Run held with a target locked adds 512 with the keys (and to the
-	// 3D strafes, 0x54c470 / 0x54c810); with the stick 0x54bd70 adds (1 - tilt) x 512, 0x54c0e0
-	// tilt x 512, 0x546aa0 length x 512 (0x546cc0's own sum is left out: it takes the turn key's
-	// byte x 10). A program's walk and the great knife keep the clip in step with the tilt as before.
+	// 0x547700 strafe runs -1536. Run held (0x1fbab0d) quickens the clip with the pace: backing off and
+	// the 2D strafes always, the walk and the 3D strafes with a target locked. That is 0x200 with the
+	// keys (and for the 3D strafes, 0x54c470 / 0x54c810, with the stick too); with the stick 0x54bd70
+	// adds (1 - tilt) x 512, 0x54c0e0 tilt x 512, 0x546aa0, 0x546ea0 and 0x547050 length x 512, and
+	// 0x546cc0 sets the turn key's byte x 10 in the slack's place, taken as 0 here (the key is not
+	// held with the stick). A program's walk and the great knife keep the clip in step with the tilt.
 	float arate = 0.0f, fps;
 	if (in->autowalk || in->drag) {
 		fps = c->speed / 2048.0f * 30.0f;
@@ -655,24 +670,24 @@ void move_update(const MoveInput* in, float* yaw, float dt, MoveOut* out)
 		float slack = 1.0f - (ty > 1.0f ? 1.0f : ty);
 		bool strafe = M.state == MV_LSWALK || M.state == MV_RSWALK;
 		if (in->digital) {
-			if (lock_run && (M.state == MV_WALK || M.state == MV_BACK || strafe))
+			if (M.state == MV_BACK || (strafe && !tank) ? run : lock_run && (M.state == MV_WALK || strafe))
 				arate = 512.0f;
 		} else if (tank) {
 			if (M.state == MV_WALK)
 				arate = slack * -896.0f + (lock_run ? slack * 512.0f : 0.0f);
 			else if (M.state == MV_BACK)
-				arate = slack * -1024.0f + (lock_run ? ty * 512.0f : 0.0f);
+				arate = slack * -1024.0f + (run ? ty * 512.0f : 0.0f);
 			else if (strafe && lock_run)
 				arate = 512.0f;
 		} else {
 			if (M.state == MV_WALK)
 				arate = slack * -896.0f + (lock_run ? ty * 512.0f : 0.0f);
 			else if (M.state == MV_BACK)
-				arate = slack * -512.0f;
+				arate = run ? 0.0f : slack * -512.0f;
 			else if (M.state == MV_LSWALK)
-				arate = slack * -1001.0f;
+				arate = slack * -1001.0f + (run ? ty * 512.0f : 0.0f);
 			else if (M.state == MV_RSWALK)
-				arate = slack * -1024.0f;
+				arate = slack * -1024.0f + (run ? ty * 512.0f : 0.0f);
 			else if (M.state == MV_LSRUN || M.state == MV_RSRUN)
 				arate = slack * -1536.0f;
 		}

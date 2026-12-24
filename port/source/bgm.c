@@ -44,6 +44,8 @@ static float s_start_at = -1.0f;    // 3DS: bgm_start_at's point in the file, un
 static bool s_instant;              // 3DS: the tracks it starts come in at full, without a fade
 static bool s_reload = true;        // SeBgmChange is due: a stage load or a warp
 static int s_prog_page = -1;        // a page a program set since the last bgm_update
+static bool s_knife_scene;          // 0x1d866a8: James came into stage 10's room 0x24 before Angela's scene
+static int s_last_demo;             // the last scene's DramaDemoNumber (bgm_results)
 static bool s_music_box;            // 0x1d85fa4: EvProgOrgel plays the box with a wrong order
 static float s_master = 0.4f;
 static float s_duck = 1.0f;         // 0x1f837d4
@@ -278,8 +280,8 @@ static int bgm_control(int stage, int room, bool scene, int demo)
 	case 7:                              // 0x59c070
 	case 8:                              // 0x599c10
 		return F(540) ? 0xe : 0;
-	case 10:                             // 0x598850: 0x1d866a8, which the room init 0x598700 sets
-		return room == 0x24 && F(85) && !F(109) ? 4 : 0;
+	case 10:                             // 0x598850
+		return s_knife_scene ? 4 : 0;
 	case 12:                             // 0x596810
 		return F(529) && !F(526);
 	case 14:                             // 0x593f80
@@ -494,29 +496,10 @@ void bgm_hold(bool on) { s_hold = on; }
 void bgm_start_at(float seconds) { s_start_at = seconds; }
 void bgm_set_music_box(bool on) { s_music_box = on; }
 
-void bgm_update(int stage, int glb, const float pos[3], float dt)
+// SeBgmManager (0x516080): starts the page asked for once the old tracks are out, fades the tracks
+// and moves the duck.
+static void manager(int stage, const float pos[3], float duck, float dt)
 {
-	if (!s_ok)
-		return;
-	int room = bgm_room_id(glb, pos[0], pos[2]);
-	// SeBgmChange runs while a stage loads (0x401fc0 gEventIndex 3, through 0x516760), so after a
-	// stage change or a warp, not as James walks from room to room; a page a program set
-	// (bgm_set_page) holds until then
-	s_room = room;
-	if (stage != s_stage || s_reload) {
-		s_stage = stage;
-		s_reload = false;
-		if (stage == 0xf && !ev_flag(159))     // SeBgmChange case 0xf: EvProgEddieAndLaura lets it go
-			s_hold = true;
-		set_page(s_prog_page >= 0 ? s_prog_page : pick_page(stage, room));
-	}
-	s_prog_page = -1;
-	int demo = demo_number();            // the scene's, else the one the stage program set
-	bool scene = demo >= 0;
-	if (!scene)
-		demo = prog_demo_number();
-	s_situation = situation(stage, room, scene, demo, pos);
-	float duck = duck_target(demo);
 	s_duck = s_duck > duck ? fmaxf(duck, s_duck - 0.5f * dt) : fminf(duck, s_duck + 0.5f * dt);
 	if (s_start_at >= 0.0f && s_page && !s_hold) {
 		// 3DS (bgm_start_at): the page from that point, its tracks in at once on the next frame
@@ -561,8 +544,54 @@ void bgm_update(int stage, int glb, const float pos[3], float dt)
 		if (t < nl)
 			audio_set_layer_volume(t, tr->vol * s_master * s_duck);
 	}
-	snprintf(s_status, sizeof s_status, "bgm st%d rm%#x pg%d s%d %.1f %.1f %.1f %.1f", stage, room, s_playing_page,
+	snprintf(s_status, sizeof s_status, "bgm st%d rm%#x pg%d s%d %.1f %.1f %.1f %.1f", stage, s_room, s_playing_page,
 	         s_situation, s_tracks[0].vol, s_tracks[1].vol, s_tracks[2].vol, s_tracks[3].vol);
+}
+
+void bgm_update(int stage, int glb, const float pos[3], float dt)
+{
+	if (!s_ok)
+		return;
+	int room = bgm_room_id(glb, pos[0], pos[2]);
+	// SeBgmChange runs while a stage loads (0x401fc0 gEventIndex 3, through 0x516760), so after a
+	// stage change or a warp, not as James walks from room to room; a page a program set
+	// (bgm_set_page) holds until then
+	if (stage != s_stage || s_reload || room != s_room)   // stage 10's room init, 0x598700
+		s_knife_scene = stage == 10 && room == 0x24 && ev_flag(85) && !ev_flag(109);
+	s_room = room;
+	if (stage != s_stage || s_reload) {
+		s_stage = stage;
+		s_reload = false;
+		if (stage == 0xf && !ev_flag(159))     // SeBgmChange case 0xf: EvProgEddieAndLaura lets it go
+			s_hold = true;
+		set_page(s_prog_page >= 0 ? s_prog_page : pick_page(stage, room));
+	}
+	s_prog_page = -1;
+	int demo = demo_number();            // the scene's, else the one the stage program set
+	bool scene = demo >= 0;
+	if (!scene)
+		demo = prog_demo_number();
+	else
+		s_last_demo = demo;
+	s_situation = situation(stage, room, scene, demo, pos);
+	manager(stage, pos, duck_target(demo), dt);
+}
+
+// The results screen (0x447650) and the clear save after it. Every ending's program asks for page 0x2b
+// on its last frame (0x48d7e0's callers) and so does the screen itself (0x44772e); with gEventIndex
+// 0xb SeBgmManager takes the situation page 0xf, track 0 alone over 3 s, wherever James is. The save
+// screen (gEventIndex 9) leaves the track on, at half.
+void bgm_results(bool saving, float dt)
+{
+	static const float nowhere[3];
+	if (!s_ok)
+		return;
+	set_page(0x2b);
+	s_situation = 0xf;
+	// EventMain (0x48ecb0) clears DramaDemoNumber before a program runs; only the Leave and Maria
+	// endings' (0x59f8b0, 0x5a10e0) set theirs on every frame, so on the last one too
+	int demo = s_last_demo == 0x5a || s_last_demo == 0x5d ? s_last_demo : 0;
+	manager(-1, nowhere, saving ? 0.5f : duck_target(demo), dt);
 }
 
 const char* bgm_status(void) { return s_status; }
