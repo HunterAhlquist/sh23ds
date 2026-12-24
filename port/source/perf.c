@@ -32,7 +32,7 @@ static struct {
 	char log[16384];
 	int loglen;
 	PerfWindow win;
-	float last_work;
+	float last_cpu, last_span;       // the last frame: the CPU's work, and up to the GPU's last command
 	int pace_fps, pace_over, pace_fit, pace_cap, pace_need, pace_run;
 	double win_upd, win_cpu, win_gpu;
 	// low-water marks between two mem.txt lines (memlog): the area change lines alone miss the
@@ -153,7 +153,7 @@ void perf_frame_end(const char* where)
 	// as the cause of the console's fog flashes, which showed on the screen but not in the frame.)
 	// What has to fit is the whole span from the end of the wait to the GPU's last command: the GPU
 	// begins a frame only after the CPU's first part of it (framegpu.h).
-	P.last_work = upd + ren - wait > span ? upd + ren - wait : span;
+	P.last_cpu = upd + ren - wait, P.last_span = span;
 	P.span_sum += span;
 	P.span_max = fmaxf(P.span_max, span);
 	P.win.frames++;
@@ -213,11 +213,14 @@ int perf_pace(int cap)
 		// over budget in 4 of the last frames or so: 30. Back to 60 after 2 s of frames that would fit;
 		// one that would not (a hitch: a sound, a model) takes 8 of them back, not all. Where 60 lasts
 		// less than 10 s the next try waits twice as long, up to 16 s, so it does not go back and forth.
-		if (P.last_work > 15.5f)
+		// The two have different limits. A CPU that comes after the vertical blank waits for the next one, a whole
+		// refresh. The GPU's end only has to come before it: of 804 frames of 14.5 to 16.5 ms on a console 3
+		// missed the refresh, and past that one in nine to one in three (perf.txt's "fit" lines, 2026-12-24).
+		if (P.last_cpu > 15.5f || P.last_span > 16.6f)
 			P.pace_over += 2;
 		else if (P.pace_over > 0)
 			P.pace_over--;
-		if (P.last_work < 14.5f)
+		if (P.last_cpu < 14.5f && P.last_span < 16.2f)
 			P.pace_fit++;
 		else
 			P.pace_fit = P.pace_fit > 8 ? P.pace_fit - 8 : 0;

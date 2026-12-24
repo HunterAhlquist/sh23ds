@@ -5558,6 +5558,7 @@ static void dump_info(u32 n)
 		        s_env.fog_end, s_env.clip_near, s_env.clip_far, s_bright, s_flash_on);
 		fprintf(f, "linear free %lu KB, verts %lu\n", (unsigned long)(linearSpaceFree() / 1024),
 		        (unsigned long)s_cur.n_vertices);
+		fprintf(f, "%s\n", vtxmem_status());
 		fprintf(f, "fog test %d (%s), %s, demo %s\n", fog_debug_mode(), fog_debug_name(), chrlight_status(), demo_status());
 		fprintf(f, "picture %s\n", supersample_status());
 		fprintf(f, "%s, room spot %d, james flash %d\n", shadow_status(), s_chrflash.room, s_flash_james);

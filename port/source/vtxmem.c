@@ -3,6 +3,7 @@
 #include "framegpu.h"
 #include "gpufree.h"
 #include "perf.h"
+#include <stdio.h>
 
 #define COPIES 64
 #define SMALLEST 2048                // below it the command list's split costs more than it saves
@@ -44,6 +45,20 @@ void vtxmem_clear(void)
 	for (int i = 0; i < COPIES; i++)
 		if (s_copy[i].src)
 			drop(&s_copy[i]);
+}
+
+const char* vtxmem_status(void)
+{
+	static char text[96];
+	int n[2] = { 0 };
+	u32 kb[2] = { 0 };
+	for (int i = 0; i < COPIES; i++)
+		if (s_copy[i].src)
+			n[s_copy[i].kind]++, kb[s_copy[i].kind] += s_copy[i].size >> 10;
+	snprintf(text, sizeof text, "vram free %lu KB, vertex copies: map %d (%lu KB), models %d (%lu KB)",
+	         (unsigned long)(vramSpaceFree() >> 10), n[VTX_MAP], (unsigned long)kb[VTX_MAP], n[VTX_MODEL],
+	         (unsigned long)kb[VTX_MODEL]);
+	return text;
 }
 
 void vtxmem_enable(bool on)

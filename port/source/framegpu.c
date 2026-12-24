@@ -13,6 +13,7 @@ static void (*s_c3d_done)(gxCmdQueue_s*);
 static bool s_enabled = true, s_kicked, s_parts, s_in_frame;
 static volatile bool s_busy;
 static volatile u64 s_busy_from, s_busy_sum, s_done_at;
+static volatile u32 s_done_in;       // the refresh s_done_at fell into
 static u64 s_begin, s_first;
 static float s_gpu_ms, s_span_ms;
 
@@ -26,6 +27,7 @@ static void queue_done(gxCmdQueue_s* queue)
 		s_busy = false;
 	}
 	s_done_at = now;
+	s_done_in = C3D_FrameCounter(0);
 	if (s_c3d_done)
 		s_c3d_done(queue);
 }
@@ -73,17 +75,21 @@ Result __wrap_GX_ProcessCommandList(u32* list, u32 size, u8 flags)
 }
 
 // How long a frame may take: of those at 60 fps, by its span in half milliseconds from FIT_FROM on, how many
-// there were and how many missed the refresh, the CPU having come in time.
+// there were and how many missed the refresh, the CPU having come in time. Missed: done two refreshes after the
+// frame before. The next frame starts at once then and may catch up, so its start says nothing.
 #define FIT_FROM 13.0f
 static u16 s_fit[12][2];
 
-static void fit_count(float cpu, float interval)
+static void fit_count(float cpu)
 {
+	static u32 last;
+	const u32 since = s_done_in - last;
+	last = s_done_in;
 	int i = (int)floorf((s_span_ms - FIT_FROM) * 2.0f);
 	if (i < 0 || i >= 12 || cpu > 15.5f || C3D_FrameRate(0.0f) < 59.0f)
 		return;
 	s_fit[i][0]++;
-	s_fit[i][1] += interval > 25.0f;
+	s_fit[i][1] += since > 1;
 }
 
 void frame_fit_text(char* out, size_t size)
@@ -111,7 +117,7 @@ void frame_begin(void)
 	s_first = 0;
 	const u64 now = svcGetSystemTick();
 	if (s_begin)
-		fit_count((float)(came - s_begin) * k, (float)(now - s_begin) * k);
+		fit_count((float)(came - s_begin) * k);
 	s_begin = now;
 }
 

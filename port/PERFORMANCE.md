@@ -205,6 +205,25 @@ until it is done and drops such pairs (`gpuopt` 128): half the walls of the 83 c
 monster's. Azahar, screens of stencil: ap42 18.3 to 8.9, ap46 10.7 to 3.5, ps45 14.3 to 10.7, the middle room 1.1 to 0.8; a
 Lying Figure in the light 1.8 to 1.0, a nurse 3.1 to 1.4, a Pyramid Head 2.1 to 1.1. Not timed on a console yet.
 
+On a New 3DS XL (2026-12-24, `gputime`, the two Pyramid Heads in ru25, two runs of 49 seconds with the ways drawn in turn
+frame by frame), ms a frame and the worst frame:
+
+| Volumes | First run | Second run |
+| --- | --- | --- |
+| as they are | 3.0 / 16.5 | 2.8 / 19.3 |
+| no stencil test | 3.1 / 26.0 | |
+| no caps | 2.6 / 22.7 | |
+| no walls | 1.6 / 4.5 | |
+| 3,000 long in place of 6,000 | 2.0 / 5.4 | 2.0 / 5.3 |
+| a viewport of 8 x 8, so vertices only | 2.3 / 6.1 | |
+| without the triangles beyond the view | | 2.3 / 18.3 |
+| cut to the view | | 2.4 / 18.6 |
+
+The long walls are what costs, and the bad frames come from them. Shorter volumes would end shadows short of the walls, so
+nothing of this is in. Leaving out triangles or cutting them takes 2.1 and 2.5 ms of CPU for 0.4 of the GPU and the bad frames
+stay. Ending each volume behind the room's walls and floor: 2.9 against 3.2 ms and a worst frame of 21 against 25, but
+between two different fights, so not proven, and it changed up to 33 pixels a picture in 33 of 39 views; taken out again.
+
 The rooms' volumes stop at `MAP_TRIS` triangles a frame. At 4,096 two rooms lost shadows to it (the hotel's rr25 and the
 bowling alley's bw05); they need 4,960 at most without the pairs, and the limit is now 6,144.
 
@@ -537,9 +556,13 @@ start-up and a mode change only copies one; the walk from cb03 then has no slow 
    the town fell from 3.8 to 3.0 ms on the New 3DS model and from 3.1 to 2.4 on the Old.
 5. **Frame pacing.** `perf_pace` runs after every frame. With a fixed cap (30 or 60) it sets
    `C3D_FrameRate` once; with `frame_cap` 0 it runs at 60 while the frames' work fits and drops to
-   an even 30 when frames keep missing (four in a row with more than 15.5 ms of work, or more of them
-   spread out), going back to 60 after two seconds of frames that would fit (14.5 ms; one that would not
-   takes eight of them back). Where 60 lasted less than 10 seconds the next try waits twice as long, up
+   an even 30 when frames keep missing (four in a row with more than 15.5 ms of CPU work or 16.6 to the GPU's end, or
+   more of them spread out), going back to 60 after two seconds of frames that would fit (14.5 and 16.2 ms; one that
+   would not takes eight of them back). The GPU's limit was the CPU's too until a New 3DS XL held at 60 counted its missed
+   refreshes (`cc53` and fifteen rooms, the `fit` lines): 3 of 804 frames of 14.5 to 16.5 ms, 88 of 675 of longer ones. In the
+   fight with the two Pyramid Heads (ru25) 48 of 56 seconds were below 50 fps before and 12 of 94 with the new limits. The
+   next frame starts as soon as the GPU is free, so a frame a little late is caught up; a CPU that comes late waits
+   for the next refresh. Where 60 lasted less than 10 seconds the next try waits twice as long, up
    to 16 seconds. Until 2026-12-24 going back took 120 frames in a row under 11 ms, which a fight, with
    a hitch every second or two, never had: the Pyramid Head's room in the apartments ran at 30 with 10
    to 13 ms of work, and so did 45 of the 80 seconds of that test on a New 3DS XL.
