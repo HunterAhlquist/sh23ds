@@ -130,10 +130,12 @@ static void soft_once(const PictureTarget* t)
 	u32 s = (u32)(s_softness * 255 / 100);
 	C3D_TexEnvColor(env, 0xFF000000 | s << 16 | s << 8 | s);
 	C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
+	frame_access(0);
 	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uTap, 0.5f * t->sx / t->tex->width, 0.5f * t->sy / t->tex->height, 0.0f, 0.0f);
 	C3D_DrawArrays(GPU_TRIANGLES, PLAIN, 6);
 	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uTap, 0.0f, 0.0f, 0.0f, 0.0f);   // the edges take the pixel as it is
 	C3D_DrawArrays(GPU_TRIANGLES, EDGES, 24);
+	frame_access(FA_ALL);
 	tex_units_off(t->tex, t->tex);
 	C3D_TexEnvInit(C3D_GetTexEnv(1));
 }

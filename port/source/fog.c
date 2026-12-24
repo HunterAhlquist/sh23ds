@@ -1930,6 +1930,7 @@ static void emit(u8* buf, const C3D_Mtx* proj, const C3D_Mtx* view, const C3D_Mt
 		C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, F.uMv, view);
 		C3D_DepthTest(s_test != 2, GPU_GREATER, GPU_WRITE_COLOR);
 		C3D_DepthMap(true, -1.0f, 0.0f);
+		frame_access(FA_COLOR_READ | FA_DEPTH_READ);
 		C3D_DrawArrays(GPU_TRIANGLES, 0, sprites_v);
 	}
 	if (screen_v >= 0) {
@@ -1938,9 +1939,11 @@ static void emit(u8* buf, const C3D_Mtx* proj, const C3D_Mtx* view, const C3D_Mt
 		C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, F.uProj, ortho);
 		C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, F.uMv, &id);
 		C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
+		frame_access(FA_COLOR_READ);
 		C3D_DrawArrays(GPU_TRIANGLES, screen_v, 6);
 		gpucost_px(GC_FOG_SCREEN, 400.0f * 240.0f, 6);
 	}
+	frame_access(FA_ALL);
 	C3D_AlphaTest(false, GPU_ALWAYS, 0);
 	C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
 	if (tex)

@@ -1,10 +1,10 @@
 # Performance on the New 3DS
 
 This page records where the main loop spends its time, what was moved off it, and how the memory is
-split. The numbers come from Azahar (software renderer, New 3DS mode, headless through `lr3ds`),
-so treat them as estimates until someone repeats them on a console with the same debug switches.
-Azahar counts emulated CPU time and also charges time for SD card reads, but it does not model the
-PICA's drawing time, so the "gpu" column below is close to zero everywhere and says nothing.
+split. "On a New 3DS XL" below has the numbers of a real console. The others come from Azahar (software
+renderer, New 3DS mode, headless through `lr3ds`) and are estimates: Azahar counts emulated CPU time and
+also charges time for SD card reads, but it does not model the PICA's drawing time, so anything it says
+about the GPU says nothing.
 
 ## Measuring
 
@@ -33,7 +33,8 @@ Switches in `debug.txt` on the SD card (`sdmc:/3ds/sh23ds/debug.txt`):
 | `autotest warps F N views` | the same with four views a room, James turned a quarter round for each: every `perf` line also has the GPU's average and longest drawing time and the supersampling's step. `console.py test <file with this line>` runs it on a console and stops when it is done |
 | `fogsprites N`, `shadows 0/1`, `framecap 0/30/60`, `tiledist N`, `fogfill N` | override one `quality.h` knob (see Frame rate) for a test; `fogfill` in tenths of a screen, 0 for no limit |
 | `framekick 0` | hands the GPU the whole frame at its end, as before the early starts (`source/framegpu.c`), for comparison |
-| `gpuopt <bits>` | which of the GPU shortcuts are on, 15 for all (the default): 1 the map without the fragment light unit while no flashlight shines (the same picture), 2 the Picture's soft pass in one draw instead of five (`picture.c`: a pixel's four corners weigh a little differently), 4 the fog sprites' fade from a small texture instead of the procedural one (within 4 of 255), 8 the fog sprites without the rim whose alpha comes to less than 1.5 of 255 (24 to 31 % of their area in the streets) |
+| `gpuopt <bits>` | which of the GPU shortcuts are on, 31 for all (the default): 1 the map without the fragment light unit while no flashlight shines (the same picture), 2 the Picture's soft pass in one draw instead of five (`picture.c`: a pixel's four corners weigh a little differently), 4 the fog sprites' fade from a small texture instead of the procedural one (within 4 of 255), 8 the fog sprites without the rim whose alpha comes to less than 1.5 of 255 (24 to 31 % of their area in the streets), 16 each pass has the GPU read and write only the buffers it needs (`frame_access`); 32 is a test, off: the early depth test over the map's solid parts |
+| `gputest <bits>` | draws a pass into a corner of 8 x 8 pixels only, so `gputime` shows what it costs without its pixels: 1 the map, 2 the characters, 4 the fog |
 | `gputime 1` | the GPU's own time for each pass, on a console: the frame stops after each and waits for the GPU. The `parts` lines get `g_map`, `g_chr`, `g_decal`, `g_shadow`, `g_water` (with blood and spray), `g_fog`, `g_soft`, `g_ui` and `g_touch`; the frame as a whole is slower for it |
 | `gpucost 1` | the GPU cost model (`source/gpucost.c`): a `gpucost` line every 60 frames with each pass's pixels and vertices per eye (see 3D) |
 | `mapcull 0` | sends every map triangle, as before the map was culled per eye (see 3D), for comparing GPU times |
@@ -41,6 +42,54 @@ Switches in `debug.txt` on the SD card (`sdmc:/3ds/sh23ds/debug.txt`):
 The log lines are kept in memory and written once a second, after the frame's timing has been
 taken, because an SD card write costs tens of milliseconds and would otherwise show up as the very
 hitch being measured. Leave `perflog` off for normal play all the same.
+
+## On a New 3DS XL
+
+Measured 2026-12-23 with `console.py test` (`TESTING.md`, "Hands-free console tests") on the development
+build, New 3DS profile, high quality, 60 fps, the over-the-shoulder camera and the flashlight as the room
+starts. Every room is entered by a warp and looked at in four directions, James turned a quarter round
+each time.
+
+**Every room, before the changes below** (233 rooms, 932 views): the GPU's longest frame was over 16.7 ms in
+53 views and over 12 ms in 173, and 47 frames of about 49,000 took over 33 ms. The slowest are all in the fog:
+the forest path (`ca13` 28.9, `ca15` 26.9, `ca11` 28.2, `ca12` 21.5) and the streets (`cc53` 23.9, `cb54` 20.9,
+`cb47` 19.9, `cb67` 19.8). Also over 16.7: `cb03`, `cb46`, `cb41`, `cb68`, `cc04`, `cc07`, `cc11`, `cc64`,
+`cd02`, `ca04`, `ma57`, `ap30`, `ob01` and `qp05` (16.9 to 19.6). The original camera gives nearly the same list; a room's four views differ by 1.2 ms on average, twice as much as with that camera.
+
+**Where the GPU's time goes** (`gputime 1`, ms per frame, average over four views; first with `gpuopt 0`, then
+with everything on):
+
+| Room | Map | Characters | Fog | Soft pass | Grain and 2D | Bottom screen | All |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `ca15` forest path | 9.3 / 9.1 | 1.8 / 1.9 | 8.4 / 7.3 | 2.3 / 0.6 | 1.1 / 1.2 | 0.7 / 0.7 | 24.1 / 21.2 |
+| `ca13` forest path, lake | 8.0 / 7.5 | 2.0 / 2.0 | 4.0 / 3.4 | 2.3 / 0.6 | 1.0 / 1.0 | 0.8 / 0.7 | 19.3 / 16.3 |
+| `cb54` street | 5.4 / 5.1 | 1.9 / 1.9 | 10.0 / 6.3 | 2.3 / 0.5 | 1.0 / 1.0 | 1.3 / 1.3 | 22.4 / 16.7 |
+| `cb46` street | 5.6 / 5.3 | 1.1 / 1.1 | 6.6 / 5.3 | 2.3 / 0.5 | 1.0 / 1.0 | 1.2 / 1.2 | 18.3 / 15.0 |
+| `cb03` street | 4.2 / 3.9 | 1.1 / 1.1 | 7.8 / 6.6 | 2.3 / 0.5 | 1.0 / 1.0 | 1.2 / 1.2 | 18.2 / 15.0 |
+| `cc76` street | 1.9 / 1.9 | 1.9 / 1.9 | 7.2 / 6.2 | 2.3 / 0.6 | 1.0 / 1.0 | 1.2 / 1.2 | 16.5 / 13.7 |
+| `ap100` apartments | 3.6 / 3.4 | 1.0 / 1.0 | - | 2.8 / 1.1 | 1.0 / 1.0 | 0.8 / 0.7 | 9.5 / 7.6 |
+| `er05` hallway | 2.1 / 2.1 | 1.0 / 1.0 | - | 2.6 / 0.9 | 1.0 / 1.0 | 0.7 / 0.7 | 7.9 / 6.1 |
+
+**What the early start and the shortcuts change** (the frame's length from the end of `C3D_FrameBegin`'s wait to
+the GPU's last command, which has to fit into 16.7 ms, and the frames of 210 that took over 17 ms):
+
+| Room | Before | Early start alone | With the shortcuts | Late frames |
+| --- | --- | --- | --- | --- |
+| `ca15` | 30.4 | 25.9 | 23.3 | 207 to 198 |
+| `ca13` | 31.8 | 27.1 | 24.1 | 209 to 165 |
+| `cb54` | 27.6 | 23.2 | 17.4 | 210 to 12 |
+| `cb46` | 24.0 | 20.1 | 17.0 | 205 to 60 |
+| `cb03` | 23.1 | 18.1 | 14.6 | 144 to 24 |
+| `cc76` | 19.9 | 16.5 | 13.5 | 149 to 9 |
+| `cb64` | 18.8 | 15.0 | 13.4 | 53 to 18 |
+| `ap100` | 12.1 | 11.4 | 9.7 | 2 to 7 |
+| `er05` | 10.9 | 9.9 | 8.2 | 1 to 27 |
+
+In small rooms, whose frames are half empty, a few more now count as over 17 ms. None is over 18.2: the frame is
+measured from one wake-up after the vertical blank to the next, and no refresh is missed.
+
+`gpuopt` 16 saves 2 to 7 % of the GPU's time in small rooms and nothing measurable in the fog. A warp by the
+debug menu, without a door's read ahead, loads in 2.2 to 2.7 s from the console's card.
 
 ## Results
 
@@ -540,10 +589,7 @@ number to check on hardware, since it sets the open time.
 
 ## Not done
 
-- Nothing here has been run on a console yet. Worth checking there: that the audio line says
-  core 2, the perf.txt numbers for the town walk, and how long the tile reads take on a real SD
-  card (the reader thread has 7000 units of walking, a few seconds, to finish one).
+- The forest path (`ca11` to `ca15`) is still over 16.7 ms on a console, see "On a New 3DS XL".
 - The warp autotest calls `apply_warp` without a door's read ahead, so its load frames read
   everything from the SD card (its measuring window starts after them).
-- Azahar does not time the GPU. The town at 60 fps and the fog-heavy rooms are where a console
-  would show it first; `quality.h` has the knobs to turn down.
+- Azahar does not time the GPU: a change to what is drawn needs a console run.

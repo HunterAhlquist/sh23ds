@@ -35,12 +35,26 @@ float frame_span_ms(void);
 // left on is sampled by every draw after it.
 void tex_units_off(C3D_Tex* t0, C3D_Tex* t1);
 
+// What the draws from here on do with the buffers of the target. citro3d has the GPU read and write
+// both the colour and the depth for every draw; a solid wall needs no colour read, a fog sprite writes no
+// depth, and each costs memory traffic. A pass that needs less says so and sets FA_ALL after it (another
+// target sets it too). The colour is always written.
+enum { FA_COLOR_READ = 1, FA_DEPTH_READ = 2, FA_DEPTH_WRITE = 4, FA_ALL = 7 };
+void frame_access(int what);
+
+// debug.txt "gputest <bits>", to see what a pass costs without its pixels: 1 the map, 2 the characters,
+// 4 the fog drawn into one corner of 8 x 8 only. Call with the pass's bit before it and with 0 after.
+void frame_test_corner(int bit);
+void frame_test_set(int bits);
+
 // debug.txt "gpuopt <bits>": the shortcuts that save the GPU work, each to be left out for a comparison.
 enum {
 	GPUOPT_MAP = 1,                  // no fragment light unit on the map while no flashlight shines
 	GPUOPT_SOFT = 2,                 // the Picture's soft pass in one draw, not five
 	GPUOPT_FADE = 4,                 // the fog sprites' fade from a small texture, not the procedural one
 	GPUOPT_RIM = 8,                  // the fog sprites without the rim whose alpha comes to nothing
+	GPUOPT_ACCESS = 16,              // frame_access below
+	GPUOPT_EARLY = 32,               // (test, off) the early depth test over the map's solid parts
 };
 bool frame_opt(int bit);
 void frame_opt_set(int bits);

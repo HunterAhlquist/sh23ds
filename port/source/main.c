@@ -3348,6 +3348,9 @@ static u32 draw_room_group(const Room* r, int group)
 		int a = group == GROUP_TRANSPARENT || (textured && (m->flags & 1));
 		if (a != alpha) {
 			C3D_AlphaTest(a != 0, GPU_GREATER, 0);
+			// the early test keeps a depth of its own, which a texel cut by the alpha test must not write
+			if (group == GROUP_OPAQUE && frame_opt(GPUOPT_EARLY))
+				C3D_EarlyDepthTest(!a, GPU_EARLYDEPTH_GREATER, 0);
 			alpha = a;
 		}
 		while (c < nc) {
@@ -3437,6 +3440,7 @@ static u32 draw_room_pass(int group)
 		C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
 		C3D_DepthTest(true, test, GPU_WRITE_ALL);
 		C3D_DepthMap(true, -1.0f, 0.0f);
+		frame_access(FA_DEPTH_READ | FA_DEPTH_WRITE);
 	} else {
 		C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA,
 		               GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA);
@@ -3452,6 +3456,10 @@ static u32 draw_room_pass(int group)
 	if ((s_map_test == 4 || s_map_test == 5) && s_cam.mode == CAM_PLAYER)
 		C3D_FogGasMode(GPU_FOG, GPU_PLAIN_DENSITY, false);
 	C3D_CullFace(GPU_CULL_NONE);
+	if (group == GROUP_OPAQUE) {
+		frame_access(FA_ALL);
+		C3D_EarlyDepthTest(false, GPU_EARLYDEPTH_GREATER, 0);
+	}
 	return calls;
 }
 
@@ -5726,11 +5734,13 @@ static u32 draw_top(const PictureTarget* t, const C3D_Mtx* proj, const C3D_Mtx* 
 		if (!stereo_eye())
 			shadow_frame(s_paused);      // the second eye draws the first one's volumes
 		u64 tr = svcGetSystemTick();
+		frame_test_corner(1);
 		calls = draw_room();
 		gpucost_count(GC_MAP, calls);
 		perf_part("r_map", tr);
 		frame_kick();                    // the GPU draws the map while the rest is built (framegpu.h)
 		frame_gpu_part("g_map");
+		frame_test_corner(2);
 		tr = svcGetSystemTick();
 		if (demo_active())
 			draw_demo(proj, mv);
@@ -5738,6 +5748,7 @@ static u32 draw_top(const PictureTarget* t, const C3D_Mtx* proj, const C3D_Mtx* 
 			draw_james(proj, mv);     // same light environment as the room
 		C3D_LightEnvBind(NULL);
 		frame_gpu_part("g_chr");
+		frame_test_corner(0);
 		perf_part("r_chr", tr);
 		tr = svcGetSystemTick();
 		u32 dc = draw_room_decals(proj, mv);
@@ -5764,8 +5775,10 @@ static u32 draw_top(const PictureTarget* t, const C3D_Mtx* proj, const C3D_Mtx* 
 		perf_part("r_shadow", tr);
 		tr = svcGetSystemTick();
 		frame_kick();
+		frame_test_corner(4);
 		if (s_cam.mode == CAM_PLAYER && s_state == ST_GAME && s_opt.fog)
 			fog_frame(proj, mv, ortho, s_paused ? 0.0f : dt);
+		frame_test_corner(0);
 		if (s_cam.mode == CAM_PLAYER)
 			roomfx_draw_flare(proj, mv);   // the lake's light, in front of the fog (roomfx.c)
 		frame_gpu_part("g_fog");
@@ -5940,6 +5953,7 @@ int main(void)
 			}
 			if (!strcmp(key, "framekick")) frame_kick_enable(val != 0);
 			if (!strcmp(key, "gputime")) frame_gpu_parts_enable(val != 0);
+			if (!strcmp(key, "gputest")) frame_test_set(val);
 			if (!strcmp(key, "gpuopt")) frame_opt_set(val);
 			if (!strcmp(key, "sdlegacy")) sdsim_legacy = val != 0;   // reads as before the read-ahead, for A/B tests
 			if (!strcmp(key, "shadowdebug")) shadow_debug(val);

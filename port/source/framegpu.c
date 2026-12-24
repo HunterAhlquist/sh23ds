@@ -75,7 +75,9 @@ static void kick(void)
 
 void frame_kick(void)
 {
-	if (s_enabled && s_queue && !s_parts)
+	// A kick costs the CPU a flush of the caches (0.35 ms): while the GPU still has work from the last
+	// one it gains nothing by more, so the list just goes on.
+	if (s_enabled && s_queue && !s_parts && !(s_kicked && s_busy))
 		kick();
 }
 
@@ -102,7 +104,7 @@ void frame_gpu_parts_enable(bool on) { s_parts = on; }
 float frame_gpu_ms(void) { return s_gpu_ms; }
 float frame_span_ms(void) { return s_span_ms; }
 
-static int s_opt = GPUOPT_MAP | GPUOPT_SOFT | GPUOPT_FADE | GPUOPT_RIM;
+static int s_opt = GPUOPT_MAP | GPUOPT_SOFT | GPUOPT_FADE | GPUOPT_RIM | GPUOPT_ACCESS;
 bool frame_opt(int bit) { return (s_opt & bit) != 0; }
 void frame_opt_set(int bits) { s_opt = bits; }
 
@@ -117,4 +119,36 @@ void tex_units_off(C3D_Tex* t0, C3D_Tex* t1)
 		return;
 	__C3D_Context[at + 1] = __C3D_Context[at + 2] = 0;
 	C3D_TexBind(0, t0);              // has citro3d set the units again before the next draw
+}
+
+void frame_access(int what)
+{
+	static int now = FA_ALL;
+	C3D_FrameBuf* fb = C3D_GetFrameBuf();
+	if (!frame_opt(GPUOPT_ACCESS) || !fb || (what == FA_ALL && now == FA_ALL))
+		return;
+	now = what;
+	// what is set so far goes out first, a new target's own access bits among it (citro3d's
+	// C3Di_FrameBufBind, before the first draw on it), then the caches are written back and emptied
+	extern void C3Di_UpdateContext(void);
+	C3Di_UpdateContext();
+	u32 depth = fb->depthBuf ? fb->depthMask : 0;
+	u32 p[4] = { what & FA_COLOR_READ ? fb->colorMask : 0, fb->colorMask, what & FA_DEPTH_READ ? depth : 0,
+	             what & FA_DEPTH_WRITE ? depth : 0 };
+	GPUCMD_AddWrite(GPUREG_FRAMEBUFFER_FLUSH, 1);
+	GPUCMD_AddWrite(GPUREG_FRAMEBUFFER_INVALIDATE, 1);
+	GPUCMD_AddIncrementalWrites(GPUREG_COLORBUFFER_READ, p, 4);
+}
+
+static int s_test;
+void frame_test_set(int bits) { s_test = bits; }
+
+void frame_test_corner(int bit)
+{
+	if (!s_test)
+		return;
+	if (bit & s_test)
+		C3D_SetScissor(GPU_SCISSOR_NORMAL, 0, 0, 8, 8);
+	else
+		C3D_SetScissor(GPU_SCISSOR_DISABLE, 0, 0, 0, 0);
 }

@@ -317,8 +317,9 @@ Earlier results, as of 2026-10-18:
 - Frame rate in Azahar: no frame over 33 ms after a room load in any of 229 rooms on the New 3DS model
   (60 fps target, slowest 18.9 ms) or 228 on the Old 3DS model (30 fps target).
 - Real consoles: 0.1.1 ran once on a console; 0.1.2 fixes what it showed (characters too dark, cutscene
-  audio stutter, left and right swapped, the flashlight button before the flashlight). Those fixes are
-  unconfirmed, nothing has been measured on a console, and nothing has run on an original 3DS.
+  audio stutter, left and right swapped, the flashlight button before the flashlight). Since 2026-12-23 a
+  New 3DS XL runs tests by itself: every room was measured in four directions (`PERFORMANCE.md`, "On a New
+  3DS XL"). Nothing has run on an original 3DS.
 
 ## Gaps
 
