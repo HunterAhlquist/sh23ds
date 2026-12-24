@@ -360,9 +360,15 @@ static const u8 s_mix[10][2][TRACKS] = {
 };
 
 // SeBgmManager's duck (0x516080, its end): 1.0 or 0.7 by DramaDemoNumber, moving 0.5 a second.
-// It is 0.5 while gEventIndex is 5..9 (the menus that stop the game); not ported.
+// It is 0.5 while gEventIndex is 5..9: the map, the item screen, the memos and the save screen, not
+// the pause menu or the options (0x401fc0's states 0x10 and 0xb).
+static bool s_menu;
+void bgm_menu(bool open) { s_menu = open; }
+
 static float duck_target(int demo)
 {
+	if (s_menu)
+		return 0.5f;
 	switch (demo) {
 	case 0: case 1: case 2: case 3: case 0xe: case 0x10: case 0x12: case 0x15: case 0x16: case 0x26:
 	case 0x27: case 0x28: case 0x29: case 0x31: case 0x32: case 0x35: case 0x36: case 0x37: case 0x38:

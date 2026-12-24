@@ -465,12 +465,9 @@ Ordered by weight. Each line names where the work starts.
   resting rooms (type 1 stands), appear points in streamed town tiles,
   being drawn behind the pause menu. In Born From a Wish, her hurt voice by damage state and her ground
   speeds from the PC's table.
-- Music (`bgm.c`): no 0.5 duck in the menus that stop
-  the game (gEventIndex 5..9); scenes duck by DramaDemoNumber. A skipped scene before the last battle starts the boss theme at its intro's peak and sets flag 531 (3DS-only; the PC plays on from the file's start, and its Maria ending skipped before frame 600 has a silent battle). Stage 10's `bgm_control` reads its room test live, where the PC sets it at room init
+- Music (`bgm.c`): a skipped scene before the last battle starts the boss theme at its intro's peak and sets flag 531 (3DS-only; the PC plays on from the file's start, and its Maria ending skipped before frame 600 has a silent battle). Stage 10's `bgm_control` reads its room test live, where the PC sets it at room init
   (0x598700). The ending programs' page 0x2b and the page-0 sets in their results are not ported. The
   0.7 scene duck is from SOUND.md's formula (the function that applies it, 0x56e3b0, is encrypted).
-- Movies (`movie.c`): A or START always skip, where the PC has its own skip rules (0x43ded0) and treats
-  `gero` apart; no subtitles over movies.
 - The hospital elevator's radio quiz plays as a voice track over the game view.
 - Cutscenes (`demo.c`): scene light gains are a guess (colour x 0.5 x brightness) and scene lights don't
   light the map; transparent cluster maps are not morphed; agl_himei is a best fit.
@@ -632,10 +629,10 @@ and 23) in `water.c`.
   by the kind each model file names (`stagemodels.py`). A pack built before 2026-12-07 has neither
   those models nor the icons, and has no `pack.txt`, so the play page asks for a new pack. Born From a Wish uses its own sheet (itemmenux.tex, 0x475fa0's table at
   0x7f6748 / 0x7f6700).
-- Examine shows a picture for Mary's letter (p_letterm, blank p_letterm_w after flag 626, with item
-  message 0xcf / 0xd0) and photo (pic/item/x_mary_p) as the PC's item menu does (0x471590 case 9,
-  0x46a850); the PC's close-ups of the other items (the keys, coins, rings and tablets in 0x46a850,
-  Laura's letter, the books and the birthday card in case 9) still show only their text.
+- Examine shows the PC item menu's pictures (`main.c` INV_PICS: 0x471590 cases 9 to 0xb, 0x46a850):
+  the letters, the books and the birthday card page by page, the photo, keys, coins, rings and tablets
+  over their own text, the coins with their other side on the extra riddle level. The PC draws the
+  text of a close-up in its own place, the port in a dark band at the foot of the screen.
 - Item models on the item screen drew black on a console after their first frame (2026-12-07):
   citro3d writes a light environment's registers only when it changed, not when it is bound again,
   so from the second frame the model was lit by what the room's character lights had left.
@@ -645,7 +642,6 @@ and 23) in `water.c`.
 - The text console shows for a moment at boot before the touch screen starts.
 - The EE packs are tested only on a synthetic copy built in the packs' layout, never on the real packs.
 - The cube room's arms sit 75 units lower than the PC's added floors.
-- "There's no use for just this." for items that do not combine is a guess at the PC's message.
 
 ## Decomp status
 

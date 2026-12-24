@@ -1052,7 +1052,7 @@ static void inventory_use(int item, int mark0, int mark1)
 		if (combo)
 			s_use_item = combo;
 		else
-			show_message(ev_item_message(17));
+			show_message(ev_item_message(18));     // "This combination doesn't make any sense." (0x46a790)
 	} else if (item >= 1 && item <= 3) {
 		heal_item(item);
 	} else if (combat_held() && combat_equip_item(item)) {
@@ -1062,17 +1062,67 @@ static void inventory_use(int item, int mark0, int mark1)
 	}
 }
 
-// Examine on Mary's letter or photo puts its picture over the item screen, as the PC's item menu
-// does: the letter (0x471590 case 9) loads data/pic/etc/p_letterm.tex with item message 0xcf, or once
-// flag 626 is set (the third Eddie scene, FLAGW_608 |= 0x40000) the blank p_letterm_w with 0xd0, and
-// shows it with the message until that is closed (0x472c80, EvSubMessage 0x4a1e40); the photo's
-// close-up is data/pic/item/x_mary_p.tex (0x46a850, drawn by 0x46c300) under its own text.
+// Examine puts the picture of some items over the item screen, as the PC's item menu does. The
+// letters, the books and the birthday card (0x471590 case 9) show theirs with an item message of its
+// own, Mary's letter the blank p_letterm_w and 0xd0 once flag 626 is set (the third Eddie scene,
+// FLAGW_608 |= 0x40000), page by page until it is closed (0x472c80, EvSubMessage 0x4a1e40). The photo,
+// the keys, coins, rings and tablets (cases 0xb and 10, 0x46a850, drawn by 0x46c300) have a close-up
+// under their own text; on the extra riddle level a coin is turned over before it is put away
+// (0x474410 states 0xc and 0xd).
+static const struct { u8 item, msg; const char *pic, *back; } INV_PICS[] = {
+	{ 0x14, 0, "item_x_mary_p", NULL }, { 0x15, 0xcf, "etc_p_letterm", NULL }, { 0x16, 0xd2, "etc_p_laura_letter", NULL },
+	{ 0x1a, 0, "item_x_keygate", NULL }, { 0x1c, 0, "item_x_keyclock", NULL }, { 0x20, 0, "item_x_keynorth", NULL },
+	{ 0x24, 0, "item_x_keyrapis", NULL }, { 0x29, 0, "item_x_keyspiral", NULL },
+	{ 0x32, 0, "item_x_coinsnake", "item_x_coinsnake_ura" }, { 0x33, 0, "item_x_coinelder", "item_x_coinelder_ura" },
+	{ 0x34, 0, "item_x_coinprisoner", "item_x_coinprisoner_ura" }, { 0x38, 0, "item_x_ringopper", NULL },
+	{ 0x39, 0, "item_x_ringlead", NULL }, { 0x3b, 0, "item_x_plate_kick", NULL }, { 0x3c, 0, "item_x_plate_pig", NULL },
+	{ 0x3d, 0, "item_x_plate_female", NULL }, { 0x4a, 0xd3, "out_p_lostmemory", NULL },
+	{ 0x4b, 0xd4, "htl_p_redreling", NULL }, { 0x4f, 0xf6, "add_xwhitehouban", NULL },
+	{ 0x50, 0xf7, "add_xblackhouban", NULL }, { 0x51, 0xf8, "add_xredhouban", NULL }, { 0x54, 0xf9, "add_p_birthday", NULL },
+};
+static int s_inv_page;               // the page of the picture's text (its form feeds), from 0
+static bool s_inv_back;              // the coin's other side is up
+
+static int inv_pic_find(int item)
+{
+	for (int i = 0; i < (int)(sizeof INV_PICS / sizeof INV_PICS[0]); i++)
+		if (INV_PICS[i].item == item)
+			return i;
+	return -1;
+}
+
+static const char* inv_pic_text(int item)
+{
+	int i = inv_pic_find(item);
+	int msg = i < 0 ? 0 : item == 0x15 && ev_flag(626) ? 0xd0 : INV_PICS[i].msg;
+	if (item == 0x12)            // the flashlight's text follows its battery's flags (0x472e80)
+		msg = ev_flag(272) ? 0xd5 : ev_flag(625) ? 0xd6 : 0;
+	const char* d = msg ? ev_item_message(msg) : ev_item_desc(item);
+	return d ? d : "";
+}
+
 static bool inv_picture(int item)
 {
-	const char* name = item == 20 ? "item_x_mary_p" :
-	                   item == 21 ? (ev_flag(626) ? "etc_p_letterm_w" : "etc_p_letterm") : NULL;
-	s_inv_pic = name && host_picture(name);
+	int i = inv_pic_find(item);
+	s_inv_page = 0;
+	s_inv_back = false;
+	s_inv_pic = i >= 0 && host_picture(item == 0x15 && ev_flag(626) ? "etc_p_letterm_w" : INV_PICS[i].pic);
 	return s_inv_pic;
+}
+
+// A on the picture: its text's next page, then a coin's other side; false: nothing is left to show
+static bool inv_picture_next(int item)
+{
+	int pages = 1, i = inv_pic_find(item);
+	for (const char* c = inv_pic_text(item); *c; c++)
+		pages += *c == '\f' && c[1];
+	if (s_inv_page + 1 < pages) {
+		s_inv_page++;
+		return true;
+	}
+	if (i >= 0 && INV_PICS[i].back && !s_inv_back && prog_riddle_level() == 3 && host_picture(INV_PICS[i].back))
+		return s_inv_back = true;
+	return false;
 }
 
 static void inv_picture_close(void)
@@ -1096,8 +1146,11 @@ static bool inventory_update(u32 down)
 		return false;
 	}
 	if (s_inv_pic) {
-		// the picture's text is up: A, B or X closes it and the item screen comes back (0x472c80)
-		if (down & (KEY_A | KEY_B | KEY_X | KEY_Y)) {
+		// the picture's text is up: A or X turns to what is left of it, then closes it, B closes it at
+		// once, and the item screen comes back (0x472c80)
+		if ((down & (KEY_A | KEY_X)) && !(down & KEY_B) && inv_picture_next(s_inv_examined)) {
+			sfx_play(SFX_MENU_OK, 1.0f, 0.0f);
+		} else if (down & (KEY_A | KEY_B | KEY_X | KEY_Y)) {
 			inv_picture_close();
 			s_inv_examined = 0;
 			sfx_play(SFX_MENU_CANCEL, 1.0f, 0.0f);
@@ -1317,14 +1370,15 @@ static void inventory_draw_top(void)
 		return;
 	}
 	if (s_inv_pic && s_inv_examined == it) {
-		// the letter's or the photo's picture (draw_picture, under this): its text in a dark band
-		const char* d = it == 21 ? ev_item_message(ev_flag(626) ? 0xd0 : 0xcf) : ev_item_desc(it);
+		// the item's picture (draw_picture, under this): a page of its text in a dark band
+		const char* d = inv_pic_text(it);
+		for (int k = s_inv_page; k && strchr(d, '\f'); k--)
+			d = strchr(d, '\f') + 1;
 		char text[1024];
-		snprintf(text, sizeof text, "%s", d ? d : "");
+		snprintf(text, sizeof text, "%.*s", (int)strcspn(d, "\f"), d);
 		int lines = 1;
-		for (char* c = text; *c; c++)
-			if (*c == '\f' || *c == '\n')
-				*c = '\n', lines++;
+		for (const char* c = text; *c; c++)
+			lines += *c == '\n';
 		// the band holds every line with pad pixels above and below, in screen pixels: font_text puts
 		// the PC's row y at 120 + (y + 1 - 256) * 0.46875 (font.c put_glyph) and steps the big
 		// font's cell height a line
@@ -1369,8 +1423,7 @@ static void inventory_draw_top(void)
 	}
 	if (s_inv_examined == it) {
 		char text[400];
-		const char* d = ev_item_desc(it);
-		snprintf(text, sizeof text, "%s", d ? d : "");
+		snprintf(text, sizeof text, "%s", inv_pic_text(it));
 		for (char* c = text; *c; c++)
 			if (*c == '\f')
 				*c = '\n';
@@ -6438,6 +6491,7 @@ int main(void)
 			// real time: the PC's frame loop (0x402d00) runs SeBgmManager (0x516080, through 0x516dd0)
 			// every frame whatever screen is up, so fades and ducking go on behind the pause menu and
 			// the item screen, which freeze dt
+			bgm_menu(screens_open() || s_inv_open || savescreen_active());
 			bgm_update(gp.stage, gp.glb_crd, gp.pos, real_dt);
 			perf_part("bgm", tb);
 			stage_fog(view_eye(), tp ? tpcam_watch() : gamecam_watch());

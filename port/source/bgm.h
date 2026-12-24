@@ -22,6 +22,7 @@ bool bgm_page_pending(void);   // the page asked for has not started yet (0x1f83
 void bgm_start_at(float seconds);   // 3DS: restart the page that far in, its tracks at full at once
 void bgm_hold(bool on);        // 0x1f837d0: a page asked for waits until a program lets it start
 void bgm_warped(void);         // a warp: SeBgmChange picks the page again, as the PC does on a load
+void bgm_menu(bool open);        // a screen that halves the music is up (the map, items, memos, saving)
 void bgm_set_music_box(bool on);   // 0x1d85fa4: the music box plays with the boxes in a wrong order
 
 void bgm_stop(void);           // title screen: silence, forget the page
