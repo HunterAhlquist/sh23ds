@@ -1835,7 +1835,25 @@ static ChrFlash s_chrflash;          // the flashlight for chrlight.c (character
 static bool s_chr_begun;             // draw_demo has set up chrlight for the scene
 static int s_level_room = -1;        // PC room id the Enhanced Edition room levels were checked for
 static bool s_chr_nofog;             // characters drawn without fog (final boss room, see below)
-static int s_uLightDir, s_uLightCol, s_uAmb, s_uGain, s_uVgain, s_uBase;
+static int s_uLightDir, s_uLightCol, s_uGain, s_uVgain, s_uBase;
+
+// The colour of the world program (world.v.pica): gain * (lights + amb) + vgain * vertex colour + base.
+// What all vertices share is worked out here.
+static void world_colour(const float gain[3], const float amb[3], const float vgain[3], float base)
+{
+	const float u8 = 1.0f / 255.0f;
+	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uGain, gain[0], gain[1], gain[2], 0.0f);
+	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uVgain, vgain[0] * u8, vgain[1] * u8, vgain[2] * u8, u8);
+	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uBase, gain[0] * amb[0] + base, gain[1] * amb[1] + base,
+		gain[2] * amb[2] + base, 0.0f);
+}
+
+// And the vertices' own colour alone: the interface, lines and quads.
+static void world_colour_plain(void)
+{
+	static const float none[3] = { 0, 0, 0 }, one[3] = { 1, 1, 1 };
+	world_colour(none, none, one, 0.0f);
+}
 
 // Record variant for the current state (LIGHTING.md): the town at night (game flag 251), the
 // toilet after that flag, Born From a Wish stages.
@@ -2292,10 +2310,7 @@ static void material_uniforms(const RoomMaterial* m, bool lit)
 		for (int i = 0; i < 3; i++)
 			gain[i] *= k, vgain[i] *= k;
 	}
-	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uGain, gain[0], gain[1], gain[2], 0.0f);
-	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uAmb, amb[0], amb[1], amb[2], 0.0f);
-	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uVgain, vgain[0], vgain[1], vgain[2], 1.0f);
-	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uBase, base, base, base, 0.0f);
+	world_colour(gain, amb, vgain, base);
 }
 
 static void use_skin_program(void)
@@ -2319,16 +2334,15 @@ static void setup_pipeline(void)
 	s_uModelView = shaderInstanceGetUniformLocation(s_prog.vertexShader, "modelView");
 	s_uLightDir = shaderInstanceGetUniformLocation(s_prog.vertexShader, "lightDir");
 	s_uLightCol = shaderInstanceGetUniformLocation(s_prog.vertexShader, "lightCol");
-	s_uAmb = shaderInstanceGetUniformLocation(s_prog.vertexShader, "amb");
 	s_uGain = shaderInstanceGetUniformLocation(s_prog.vertexShader, "gain");
 	s_uVgain = shaderInstanceGetUniformLocation(s_prog.vertexShader, "vgain");
 	s_uBase = shaderInstanceGetUniformLocation(s_prog.vertexShader, "base");
 	// the program without the flashlight's outputs (map_plain) takes the uniforms set for the other
 	shaderProgramInit(&s_plain_prog);
 	shaderProgramSetVsh(&s_plain_prog, &DVLB_ParseFile((u32*)worldplain_shbin, worldplain_shbin_size)->DVLE[0]);
-	static const char* const UNIFORM[8] = { "projection", "modelView", "lightDir", "lightCol", "amb", "gain", "vgain", "base" };
+	static const char* const UNIFORM[7] = { "projection", "modelView", "lightDir", "lightCol", "gain", "vgain", "base" };
 	s_plain_ok = true;
-	for (int i = 0; i < 8; i++)
+	for (int i = 0; i < 7; i++)
 		s_plain_ok = s_plain_ok && shaderInstanceGetUniformLocation(s_plain_prog.vertexShader, UNIFORM[i]) ==
 		                           shaderInstanceGetUniformLocation(s_prog.vertexShader, UNIFORM[i]);
 
@@ -3754,10 +3768,7 @@ static void ui_program_2d(const C3D_Mtx* ortho)
 	use_world_program();
 	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uProjection, ortho);
 	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uModelView, &id);
-	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uGain, 0.0f, 0.0f, 0.0f, 0.0f);
-	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uAmb, 0.0f, 0.0f, 0.0f, 0.0f);
-	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uVgain, 1.0f, 1.0f, 1.0f, 1.0f);
-	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uBase, 0.0f, 0.0f, 0.0f, 0.0f);
+	world_colour_plain();
 }
 
 // The floor under a pool or a stain (blood.c), from the room's collision.
@@ -3772,10 +3783,7 @@ static void ui_program_flat(const C3D_Mtx* proj, const C3D_Mtx* view)
 	use_world_program();
 	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uProjection, proj);
 	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uModelView, view);
-	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uGain, 0.0f, 0.0f, 0.0f, 0.0f);
-	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uAmb, 0.0f, 0.0f, 0.0f, 0.0f);
-	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uVgain, 1.0f, 1.0f, 1.0f, 1.0f);
-	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uBase, 0.0f, 0.0f, 0.0f, 0.0f);
+	world_colour_plain();
 }
 
 // The lens flare's seen test (lensflare.h). The PC reads its depth buffer (0x511170); the port
@@ -3828,10 +3836,7 @@ static void ui_draw_font(C3D_Tex* tex, const FontVert* v, int n)
 	use_world_program();
 	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uProjection, s_ui_ortho);
 	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uModelView, &id);
-	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uGain, 0.0f, 0.0f, 0.0f, 0.0f);
-	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uAmb, 0.0f, 0.0f, 0.0f, 0.0f);
-	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uVgain, 1.0f, 1.0f, 1.0f, 1.0f);
-	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uBase, 0.0f, 0.0f, 0.0f, 0.0f);
+	world_colour_plain();
 	C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
 	C3D_AlphaTest(false, GPU_ALWAYS, 0);
 	C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA,
@@ -6361,7 +6366,9 @@ int main(void)
 			autotest_frame(&down, &held);
 		touchui_input(&down, &held);
 		int quick_item, quick = touchui_quick(&quick_item);   // a quick slot of the play page, this frame only
+		t_part = svcGetSystemTick();
 		pt_frame(&down, &held, dt);
+		perf_part("pt", t_part);         // a test script's own work: a long walk's route takes seconds on a console
 		if (s_pt_quit)
 			break;
 		down = menu_keys(down, held, dt, menu_frame());

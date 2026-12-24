@@ -2210,7 +2210,13 @@ void playtest_frame(const PtState* st, u32* down, u32* held, float dt)
 			if (s_press_f == 0)
 				*down = p->keys;
 		}
-		if (++s_press_f >= p->hold + p->gap) {
+		// counted in 60ths of a second: a hold turns a clock's hands as far at 30 fps. Every press is
+		// seen for a frame, and so is its gap
+		int f = (int)(dt * 60.0f + 0.5f), was = s_press_f;
+		s_press_f += f < 1 ? 1 : f;
+		if (was < p->hold && p->gap && s_press_f > p->hold)
+			s_press_f = p->hold;
+		if (s_press_f >= p->hold + p->gap) {
 			memmove(s_press, s_press + 1, --s_npress * sizeof s_press[0]);
 			s_press_f = 0;
 		}
