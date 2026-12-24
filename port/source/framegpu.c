@@ -1,5 +1,6 @@
 #include "framegpu.h"
 #include "perf.h"
+#include <stdio.h>
 
 // citro3d keeps its queue to itself; the linker sends its call to gxCmdQueueRun here (Makefile,
 // --wrap), which is where the pointer comes from.
@@ -53,6 +54,22 @@ static void flush_linear(void)
 	GSPGPU_FlushDataCache((void*)__ctru_linear_heap, __ctru_linear_heap_size);
 }
 
+// citro3d's own splits leave the list in the CPU's cache until the frame's end: C3D_FrameSplit(0) in
+// C3D_SyncTextureCopy, in a clear of a render target. Once the queue runs, the GPU starts on such a list as
+// soon as it is free and reads what the memory held before: a New 3DS hung on vtxmem.c's copies
+// (2026-12-24), and the touch screen's clear splits the same way. Azahar has no cache to show it. So every list
+// after a kick goes out flushed.
+Result __real_GX_ProcessCommandList(u32* list, u32 size, u8 flags);
+Result __wrap_GX_ProcessCommandList(u32* list, u32 size, u8 flags)
+{
+	if (s_kicked && !(flags & GX_CMDLIST_FLUSH)) {
+		flush_linear();
+		gpu_starts();
+		flags |= GX_CMDLIST_FLUSH;
+	}
+	return __real_GX_ProcessCommandList(list, size, flags);
+}
+
 void frame_begin(void)
 {
 	C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
@@ -91,9 +108,6 @@ void frame_kick(void)
 		kick();
 }
 
-// citro3d's own split (C3D_FrameSplit(0), in C3D_SyncTextureCopy) leaves the list in the CPU's cache until
-// the frame's end. Once the queue runs, the GPU starts on it at once and reads what the memory held before:
-// a New 3DS hung on it (2026-12-24, vtxmem.c's copies after the first kick). Azahar has no cache to show it.
 bool frame_split(void)
 {
 	if (s_queue && s_queue->numEntries > s_queue->maxEntries / 2)
@@ -126,6 +140,36 @@ void frame_end(void)
 	gpu_starts();
 	perf_part("r_first", svcGetSystemTick() - (s_first - s_begin));   // how long the GPU stood still for the frame's first list
 	C3D_FrameEnd(s_kicked ? GX_CMDLIST_FLUSH : 0);
+}
+
+// For a console freeze (perf.c's watchdog): what the GPU's queue was at, and where in the list
+void frame_stall_text(const char* pack, char* out, size_t size)
+{
+	size_t n = 0;
+	*out = 0;
+	if (!s_queue)
+		return;
+	n += snprintf(out + n, size - n, "gpu queue: %u entries, %u submitted, %u done, kicked %d\n", s_queue->numEntries,
+	              s_queue->curEntry, s_queue->lastEntry, s_kicked);
+	for (int i = 0; i < s_queue->numEntries && n < size; i++) {
+		const gxCmdEntry_s* e = &s_queue->entries[i];
+		n += snprintf(out + n, size - n, " %c%2d type %u: %08lx %08lx %08lx %08lx %08lx %08lx\n",
+		              i == s_queue->lastEntry ? '>' : ' ', i, e->type, (unsigned long)e->args[0], (unsigned long)e->args[1],
+		              (unsigned long)e->args[2], (unsigned long)e->args[3], (unsigned long)e->args[4], (unsigned long)e->args[5]);
+	}
+	// the list it stands at, whole, to be read on a computer
+	const gxCmdEntry_s* at = &s_queue->entries[s_queue->lastEntry];
+	if (s_queue->lastEntry < s_queue->numEntries && at->type == 1) {
+		char path[128];
+		snprintf(path, sizeof path, "%s/stalllist.bin", pack);
+		FILE* f = fopen(path, "wb");
+		if (f) {
+			fwrite(at->args, 4, 2, f);
+			fwrite((void*)at->args[0], 1, at->args[1], f);
+			fclose(f);
+		}
+	}
+	// not the GPU's own registers: reading them while it hung stopped the whole console, Wi-Fi and all
 }
 
 void frame_kick_enable(bool on) { s_enabled = on; }

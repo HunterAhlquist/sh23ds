@@ -21,6 +21,7 @@ void frame_kick(void);               // inside a frame
 // C3D_SyncTextureCopy inside a frame. False: the GPU's queue has no room for one in this frame.
 bool frame_split(void);
 void frame_end(void);                // C3D_FrameEnd
+void frame_stall_text(const char* pack, char* out, size_t size);   // the GPU's queue, for stall.txt; stalllist.bin
 void frame_kick_enable(bool on);     // debug.txt "framekick 0": one list a frame, as before
 // debug.txt "gputime 1": the frame stops at each of these, runs what was drawn since the last one and
 // waits for it, so perf.txt's parts get the GPU's own time for it under this name. The frame as a whole

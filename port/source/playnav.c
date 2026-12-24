@@ -458,7 +458,6 @@ const float* nav_last_heights(void) { return s_last_ys; }
 // so a long walk first finds its way over every tile of the area (pack bg/<area>/*.s3l) on a
 // coarser grid (at most 450 cells a side over the box of the walk), and then goes from one of its
 // waypoints to the next with nav_plan on the loaded tiles.
-#include <dirent.h>
 #include <stdio.h>
 
 static Collision s_ac;
@@ -496,19 +495,15 @@ static bool load_area(const char* area)
 		size_t fl = strcspn(f, ",");
 		char dir[64];
 		snprintf(dir, sizeof dir, "sdmc:/3ds/sh23ds/bg/%.*s", (int)fl, f);
-		DIR* d = opendir(dir);
-		if (d) {
-			struct dirent* de;
-			while ((de = readdir(d)) != NULL) {
-				size_t n = strlen(de->d_name);
-				if (n > 4 && !strcmp(de->d_name + n - 4, ".s3l")) {
-					char path[128];
-					snprintf(path, sizeof path, "%s/%s", dir, de->d_name);
-					load_s3l_append(path);
-				}
-			}
-			closedir(d);
+		char path[128], room[32];
+		snprintf(path, sizeof path, "%s/rooms.txt", dir);
+		FILE* list = fopen(path, "r");
+		while (list && fscanf(list, "%31s", room) == 1) {
+			snprintf(path, sizeof path, "%s/%s.s3l", dir, room);
+			load_s3l_append(path);
 		}
+		if (list)
+			fclose(list);
 		f += fl;
 		if (*f == ',')
 			f++;

@@ -167,6 +167,90 @@
 		async finish() {}
 	}
 
-	root.SH2Sinks = { ZipSink, DirSink, crc32 };
+	// The pack's small files in archives in front of one of the sinks above: tools/sh2conv/pak.py has the
+	// format and the reason (a console takes up to 0.2 s to open a file in a large folder). The files come from
+	// several workers, so an archive takes them as they arrive, up to PAK_BYTES, which is what this keeps in
+	// memory. pak/list.txt names the archives in order; of a file in two, the app reads the later one's.
+	const PAK_BYTES = 64 << 20, PAK_ALIGN = 512;
+	const PAK_DIRS = /^(bg|chr|demo|events|map|pic|sheet|sound\/floor)\//;     // pak.py groups()
+
+	function inPak(rel) {
+		return PAK_DIRS.test(rel) && !rel.endsWith('.json') && !rel.includes('/png/') &&
+			!/^bg\/[^/]+\/rooms\.txt$/.test(rel) && !rel.split('/').pop().startsWith('.');
+	}
+
+	function fnv64(rel) {
+		let h = 0xcbf29ce484222325n;
+		for (const c of new TextEncoder().encode(rel.toLowerCase())) h = BigInt.asUintN(64, (h ^ BigInt(c)) * 0x100000001b3n);
+		return h;
+	}
+
+	class PakSink {
+		constructor(sink) {
+			this.sink = sink;
+			this.names = [];                 // the archives written
+			this.files = new Map();          // the next one's: path -> Uint8Array
+			this.bytes = 0;
+		}
+
+		// the paths the sink got, for files.txt
+		async add(rel, data) {
+			if (!inPak(rel)) {
+				await this.sink.add(rel, data);
+				return [rel];
+			}
+			const u8 = await bytesOf(data);
+			this.files.set(rel, u8);
+			this.bytes += u8.length;
+			return this.bytes >= PAK_BYTES ? this.flush() : [];
+		}
+
+		async flush() {
+			if (!this.files.size) return [];
+			const up = (n) => Math.ceil(n / PAK_ALIGN) * PAK_ALIGN;
+			const index = [];
+			let at = 0;
+			for (const [rel, u8] of this.files) {
+				index.push({ hash: fnv64(rel), at, u8 });
+				at += up(u8.length);
+			}
+			index.sort((a, b) => (a.hash < b.hash ? -1 : a.hash > b.hash ? 1 : 0));
+			for (let i = 1; i < index.length; i++) {
+				if (index[i].hash === index[i - 1].hash) throw new Error('Two files of the pack have the same hash.');
+			}
+			const out = new Uint8Array(at + index.length * 16 + 16), v = new DataView(out.buffer);
+			index.forEach((e, i) => {
+				out.set(e.u8, e.at);
+				v.setBigUint64(at + i * 16, e.hash, true);
+				v.setUint32(at + i * 16 + 8, e.at, true);
+				v.setUint32(at + i * 16 + 12, e.u8.length, true);
+			});
+			const foot = at + index.length * 16;
+			v.setUint32(foot, 0x4b503353, true);      // "S3PK"
+			v.setUint32(foot + 4, 1, true);
+			v.setUint32(foot + 8, index.length, true);
+			v.setUint32(foot + 12, at, true);
+			this.files.clear();
+			this.bytes = 0;
+			const name = 'p' + String(this.names.length).padStart(2, '0') + '.pak';
+			this.names.push(name);
+			await this.sink.add('pak/' + name, out);
+			return ['pak/' + name];
+		}
+
+		// the last archive and the list, before files.txt
+		async close() {
+			const rels = await this.flush();
+			if (!this.names.length) return rels;
+			await this.sink.add('pak/list.txt', new TextEncoder().encode(this.names.map((n) => n + '\n').join('')));
+			return [...rels, 'pak/list.txt'];
+		}
+
+		finish() {
+			return this.sink.finish();
+		}
+	}
+
+	root.SH2Sinks = { ZipSink, DirSink, PakSink, crc32 };
 	if (typeof module !== 'undefined') module.exports = root.SH2Sinks;
 })(typeof self !== 'undefined' ? self : globalThis);

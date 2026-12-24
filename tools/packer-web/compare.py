@@ -18,6 +18,7 @@ Exits 1 when a file is missing or a file that must match doesn't.
 """
 import io
 import os
+import struct
 import subprocess
 import sys
 import tempfile
@@ -29,6 +30,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', 'texenc'))
 sys.path.insert(0, os.path.join(HERE, '..', 'sh2conv'))
 import pack  # noqa: E402
+from pak import fnv  # noqa: E402
 
 PREFIX = '3ds/sh23ds/'
 
@@ -42,8 +44,31 @@ class Tree:
         else:
             self.names = {os.path.relpath(os.path.join(dp, f), path).replace(os.sep, '/')
                           for dp, _, fs in os.walk(path) for f in fs}
+        # what the archives hold (tools/sh2conv/pak.py), under the hash of its path
+        self.packed = {}
+        for pak in self.read('pak/list.txt').decode().split() if 'pak/list.txt' in self.names else []:
+            d = self.read('pak/' + pak)
+            count, index = struct.unpack('<II', d[-8:])
+            for h, at, n in struct.iter_unpack('<QII', d[index:index + count * 16]):
+                self.packed[h] = (pak, at, n)
+            if 'pak/' + pak[:-4] + '.lst' in self.names:
+                self.names |= set(self.raw('pak/' + pak[:-4] + '.lst').decode().split())
+        self.last = (None, b'')
+        self.names = {n for n in self.names if not n.startswith('pak/')}
+
+    def take_names(self, names):
+        """The names of another pack's files that this one has in its archives."""
+        self.names |= {n for n in names if fnv(n) in self.packed}
 
     def read(self, rel):
+        at = getattr(self, 'packed', {}).get(fnv(rel))
+        if at:
+            if self.last[0] != at[0]:
+                self.last = (at[0], self.raw('pak/' + at[0]))
+            return self.last[1][at[1]:at[1] + at[2]]
+        return self.raw(rel)
+
+    def raw(self, rel):
         if self.zip:
             return self.zip.read(PREFIX + rel)
         return open(os.path.join(self.root, rel), 'rb').read()
@@ -97,6 +122,7 @@ def movie_psnr(a, b):
 
 def main():
     web, native = Tree(sys.argv[1]), Tree(sys.argv[2])
+    web.take_names(native.names)
     nmov = int(sys.argv[sys.argv.index('--movies') + 1]) if '--movies' in sys.argv else 3
     want = {n for n in native.names if not pack.is_extra(n) and not n.startswith('.steps')}
     missing, extra = sorted(want - web.names), sorted(web.names - want)

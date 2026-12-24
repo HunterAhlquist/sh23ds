@@ -7,6 +7,7 @@
 // player), circle pad move, C-stick or Y/A/X/B look, L/R down/up, START title.
 #include <3ds.h>
 #include "framegpu.h"
+#include "t3xcap.h"
 #include "gpusync.h"
 #include <citro3d.h>
 #include <dirent.h>
@@ -36,6 +37,7 @@
 #include "nodata.h"
 #include "noise.h"
 #include "npc.h"
+#include "pak.h"
 #include "picture.h"
 #include "blood.h"
 #include "boat.h"
@@ -1355,7 +1357,7 @@ static void draw_item_icon(int item)
 		s_icon_state[sheet] = -1;
 		FILE* f = fopen(sheet ? PACK_DIR "/ui/itemicons_wish.t3x" : PACK_DIR "/ui/itemicons.t3x", "rb");
 		if (f) {
-			Tex3DS_Texture t = Tex3DS_TextureImportStdio(f, &s_icon_tex[sheet], NULL, false);
+			Tex3DS_Texture t = t3x_import(f, &s_icon_tex[sheet]);
 			fclose(f);
 			if (t) {
 				Tex3DS_TextureFree(t);
@@ -3684,7 +3686,7 @@ static bool host_picture(const char* name)
 	FILE* f = fopen(path, "rb");
 	if (!f)
 		return false;
-	Tex3DS_Texture t = Tex3DS_TextureImportStdio(f, &s_pic_tex, NULL, false);
+	Tex3DS_Texture t = t3x_import(f, &s_pic_tex);
 	fclose(f);
 	if (!t)
 		return false;
@@ -4103,7 +4105,7 @@ static bool host_sheet(const char* name)
 	FILE* f = fopen(path, "rb");
 	if (!f)
 		return false;
-	Tex3DS_Texture t = Tex3DS_TextureImportStdio(f, &s_sheet_tex, NULL, false);
+	Tex3DS_Texture t = t3x_import(f, &s_sheet_tex);
 	fclose(f);
 	if (!t)
 		return false;
@@ -4607,7 +4609,7 @@ static void load_title(void)
 	FILE* f = fopen(PACK_DIR "/ui/title.t3x", "rb");
 	if (!f)
 		return;
-	Tex3DS_Texture t = Tex3DS_TextureImportStdio(f, &s_title_tex, NULL, false);
+	Tex3DS_Texture t = t3x_import(f, &s_title_tex);
 	fclose(f);
 	if (!t)
 		return;
@@ -6094,6 +6096,7 @@ static void compare_frames(const C3D_Mtx* proj, const C3D_Mtx* mv, const C3D_Mtx
 int main(void)
 {
 	sd_main = true;                  // its reads come before the reader thread's (sdturn.c)
+	pak_init(PACK_DIR);              // before the first read of a pack file
 	profile_init(PACK_DIR "/options.txt");   // Old / New 3DS profile, clock, core 1 (profile.c)
 	s_is_new3ds = profile_console_new();
 
@@ -6211,6 +6214,7 @@ int main(void)
 			if (!strcmp(key, "gputest")) frame_test_set(val);
 			if (!strcmp(key, "vtxram")) vtxmem_enable(val != 0);
 			if (!strcmp(key, "gpuopt")) frame_opt_set(val);
+			if (!strcmp(key, "paks")) pak_on = val != 0;
 			if (!strcmp(key, "sdbench") && val) sdsim_bench(PACK_DIR);
 			if (!strcmp(key, "sdlegacy")) sdsim_legacy = val != 0;   // reads as before the read-ahead, for A/B tests
 			if (!strcmp(key, "sdturns")) sd_turns = val != 0;       // the main thread's reads before the reader's (sdturn.c)
@@ -6710,6 +6714,7 @@ int main(void)
 		}
 
 		perf_part("game", t_part);
+		sd_log(NULL);
 		if (s_state == ST_GAME)
 			radio_frame(real_dt);
 		t_part = svcGetSystemTick();

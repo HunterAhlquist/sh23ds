@@ -15,6 +15,8 @@
 //   put <size> <crc32> <path>     ok, then the client sends the bytes; ok <mtime> once they are in place
 //   del <path>                    a file
 //   mv|cp <from> TAB <to>
+//   pak <size> <pack>/pak/<name>.lst   writes <name>.pak of that size from the pack's loose files that the list
+//                                 names, as tools/sh2conv/pak.py does: ok <files>. Much quicker than sending it
 //   run <path> [TAB arg ...]      leave and start another program
 //   exit                          leave to the boot program (the agent)
 //   fault <crash|thread|break|freeze>   fails on purpose, to check the recovery: a bad write in the main
@@ -836,6 +838,101 @@ static bool cmd_log(const char* arg)
 	return sayf("ok %lu %lu", (unsigned long)n, (unsigned long)end) && send_bytes(D.buf, n);
 }
 
+typedef struct { u64 hash; u32 ofs, size; } PakEntry;     // pak.c
+
+static int by_hash(const void* a, const void* b)
+{
+	u64 x = ((const PakEntry*)a)->hash, y = ((const PakEntry*)b)->hash;
+	return x < y ? -1 : x > y;
+}
+
+// The named files into out, 512-aligned; false with a reason in why
+static bool pak_files(Handle out, char* names, const char* root, PakEntry* e, u32 max, u32* n, u32* at, char why[96])
+{
+	for (char* p = strtok(names, "\n"); p; p = strtok(NULL, "\n"), (*n)++) {
+		char path[512];
+		Handle f;
+		u64 size = 0;
+		u32 got = 0, put;
+		snprintf(path, sizeof path, "%s/%.200s", root, p);
+		if (*n >= max || !open_read(path, &f, &size)) {
+			snprintf(why, 96, "no %.80s", p);
+			return false;
+		}
+		e[*n] = (PakEntry){ 0xcbf29ce484222325ull, *at, (u32)size };
+		for (const char* c = p; *c; c++)
+			e[*n].hash = (e[*n].hash ^ (u8)(*c >= 'A' && *c <= 'Z' ? *c + 32 : *c)) * 0x100000001b3ull;
+		for (u32 off = 0, piece; off < size; off += got, *at += piece) {
+			bool ok = R_SUCCEEDED(FSFILE_Read(f, &got, off, D.buf, BUF_SIZE)) && got;
+			piece = (got + 511) & ~511u;     // the last one with the zeros up to the next file
+			if (ok)
+				memset(D.buf + got, 0, piece - got);
+			if (!ok || R_FAILED(FSFILE_Write(out, &put, *at, D.buf, piece, 0)) || put != piece) {
+				FSFILE_Close(f);
+				snprintf(why, 96, "copying %.80s", p);
+				return false;
+			}
+		}
+		FSFILE_Close(f);
+	}
+	return true;
+}
+
+static bool cmd_pak(char* arg)
+{
+	unsigned long total;
+	int skip = 0;
+	char root[240], part[256], path[248], why[96] = "";
+	if (sscanf(arg, "%lu %n", &total, &skip) < 1 || !skip || !path_ok(arg + skip, true))
+		return sayf("err bad pak");
+	snprintf(root, sizeof root, "%s", arg + skip);
+	char* dir = strstr(root, "/pak/");
+	char* dot = strrchr(arg + skip, '.');
+	if (!dir || !dot || strcmp(dot, ".lst"))
+		return sayf("err bad pak");
+	*dir = 0;
+	snprintf(path, sizeof path, "%.*s.pak", (int)(dot - (arg + skip)), arg + skip);
+	snprintf(part, sizeof part, "%s.part", path);
+	Handle f = 0, out = 0;
+	u64 size = 0;
+	u32 got = 0, n = 0, at = 0, max = 0, put = 0;
+	if (!open_read(arg + skip, &f, &size) || size > 0x100000)
+		return sayf("err no list");
+	char* names = malloc((u32)size + 1);
+	bool ok = names && R_SUCCEEDED(FSFILE_Read(f, &got, 0, names, (u32)size)) && got == size;
+	FSFILE_Close(f);
+	if (ok) {
+		names[size] = 0;
+		for (u32 i = 0; i < size; i++)
+			max += names[i] == '\n';
+	}
+	PakEntry* e = ok ? malloc(max * sizeof *e + 16) : NULL;
+	FSUSER_DeleteFile(D.sd, fsp(part));
+	ok = e && R_SUCCEEDED(FSUSER_OpenFile(&out, D.sd, fsp(part), FS_OPEN_CREATE | FS_OPEN_WRITE, 0));
+	if (ok && R_FAILED(FSFILE_SetSize(out, total))) {
+		snprintf(why, sizeof why, "no room");
+		ok = false;
+	}
+	ok = ok && pak_files(out, names, root, e, max, &n, &at, why);
+	if (ok) {
+		u32 index = at, foot[4] = { 0x4b503353, 1, n, index };
+		qsort(e, n, sizeof *e, by_hash);
+		memcpy(e + n, foot, sizeof foot);
+		u32 bytes = n * sizeof *e + sizeof foot;
+		ok = index + bytes == total && R_SUCCEEDED(FSFILE_Write(out, &put, index, e, bytes, FS_WRITE_FLUSH)) && put == bytes;
+		if (!ok)
+			snprintf(why, sizeof why, "it would have %lu bytes", (unsigned long)(index + bytes));
+	}
+	free(names);
+	free(e);
+	if (out)
+		FSFILE_Close(out);
+	ok = ok && R_SUCCEEDED(replace(part, path));
+	if (!ok)
+		FSUSER_DeleteFile(D.sd, fsp(part));
+	return ok ? sayf("ok %lu", (unsigned long)n) : sayf("err %s", why[0] ? why : "failed");
+}
+
 // One command; false hangs up.
 static bool command(char* line)
 {
@@ -848,6 +945,7 @@ static bool command(char* line)
 	if (!strcmp(line, "log")) return cmd_log(arg);
 	if (!strcmp(line, "put")) return cmd_put(arg);
 	if (!strcmp(line, "get")) return cmd_get(arg);
+	if (!strcmp(line, "pak")) return cmd_pak(arg);
 	if (!strcmp(line, "sum")) return cmd_sum(arg, true);
 	if (!strcmp(line, "crc")) return cmd_sum(arg, false);
 	if (!strcmp(line, "tree") || !strcmp(line, "ls")) {

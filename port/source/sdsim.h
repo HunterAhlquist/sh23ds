@@ -8,6 +8,7 @@
 // unless the switch is given. Thread-safe: they only read two words.
 void sdsim_set(int kb_per_s, int open_ms);
 void sdsim_open(void);                // a file opened (the directory lookup)
+extern __thread bool sdsim_in_pak;    // the last fopen was of a file in an archive, which has none (pak.c)
 void sdsim_read(u32 bytes);           // bytes read
 const char* sdsim_status(void);
 void sdsim_bench(const char* pack);   // debug.txt "sdbench 1": the card's own times, into sdbench.txt

@@ -363,6 +363,9 @@ static void watchdog(void* arg)
 		static char steps[CRUMBS * 96];
 		perf_crumbs_text(steps, sizeof steps);
 		fputs(steps, f);
+		fflush(f);
+		frame_stall_text(P.pack, steps, sizeof steps);
+		fputs(steps, f);
 		fclose(f);
 	}
 }

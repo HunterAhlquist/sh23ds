@@ -1,4 +1,5 @@
 #include "titlemenu.h"
+#include "t3xcap.h"
 #include "events.h"
 #include "font.h"
 #include "movie.h"
@@ -47,7 +48,7 @@ static bool load(const char* pack_dir, const char* name, C3D_Tex* tex)
 	FILE* f = fopen(path, "rb");
 	if (!f)
 		return false;
-	Tex3DS_Texture t = Tex3DS_TextureImportStdio(f, tex, NULL, false);
+	Tex3DS_Texture t = t3x_import(f, tex);
 	fclose(f);
 	if (!t)
 		return false;

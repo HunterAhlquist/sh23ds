@@ -1,5 +1,8 @@
 #include <3ds.h>
 #include "sdio.h"
+#include "perf.h"
+#include <stdio.h>
+#include <string.h>
 
 // Who reads the SD card first (3DS-only). A console's FS service takes one request at a time, in the order
 // they come, and one of the reader thread's pieces (64 KB) takes about 30 ms. In the first 40 seconds of a
@@ -17,6 +20,9 @@ bool sd_turns = true;
 volatile bool sd_waited;
 static volatile bool s_busy;
 static volatile u32 s_last;
+static u64 s_t0, s_ticks;            // the main thread's: the request's start, the file's requests so far
+static u32 s_kb;
+static char s_path[96];
 
 static u32 ms(void) { return (u32)(svcGetSystemTick() / (SYSCLOCK_ARM11 / 1000)); }
 
@@ -24,6 +30,7 @@ static void enter(void)
 {
 	if (sd_main) {
 		s_busy = true;
+		s_t0 = svcGetSystemTick();
 	} else if (sd_reader && sd_turns) {
 		for (u32 t = ms(); !sd_waited && (s_busy || ms() - s_last < AFTER_MS) && ms() - t < MOST_MS;)
 			svcSleepThread(2 * 1000000LL);
@@ -35,7 +42,18 @@ static void leave(void)
 	if (sd_main) {
 		s_last = ms();
 		s_busy = false;
+		s_ticks += svcGetSystemTick() - s_t0;
 	}
+}
+
+void sd_log(const char* next)
+{
+	float t = perf_ms(s_ticks);
+	if (t > 8.0f)
+		perf_event("sd", "%s: %.0f ms, %lu KB", s_path[0] ? s_path : "?", t, (unsigned long)(s_kb >> 10));
+	s_ticks = 0;
+	s_kb = 0;
+	snprintf(s_path, sizeof s_path, "%s", next ? next : "");
 }
 
 Result __real_FSUSER_OpenFile(Handle* out, FS_Archive archive, FS_Path path, u32 flags, u32 attributes);
@@ -53,6 +71,8 @@ Result __wrap_FSFILE_Read(Handle h, u32* got, u64 at, void* to, u32 size)
 	enter();
 	Result r = __real_FSFILE_Read(h, got, at, to, size);
 	leave();
+	if (sd_main)
+		s_kb += size;
 	return r;
 }
 

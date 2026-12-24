@@ -13,6 +13,8 @@
         --draw                       draw every frame at the game's speed (leaves out "pt fast"), to measure it:
                                      tools/console/perfsum.py sums up the logs
   console.py sync [--dry-run]        send the pack files that differ (--pack DIR; the test SD card by default)
+  console.py paks --pack DIR         the archives of DIR (tools/sh2conv/pak.py) built on the console from its own
+                                     loose files and checked against DIR's: minutes, where sending them takes hours
         --delete                     also delete files the pack no longer has
         --big                        allow more than 300 MB
         --recheck                    read every file on the console again (after changing single files by hand)
@@ -54,7 +56,7 @@ AGENT = os.path.join(ROOT, 'tools', 'console', 'agent', 'devagent.3dsx')
 PACK = '/3ds/sh23ds'
 APP = '/3ds/sh23ds-dev.3dsx'
 KEPT = PACK + '/devlink-player'          # the player's files while a test runs
-LOGS = ['ptlog.txt', 'perf.txt', 'stall.txt', 'crash.txt', 'mem.txt', 'sdbench.txt', 'enemylog.txt', 'textcheck.txt',
+LOGS = ['ptlog.txt', 'perf.txt', 'stall.txt', 'crash.txt', 'mem.txt', 'sdbench.txt', 'stalllist.bin', 'enemylog.txt', 'textcheck.txt',
         'autotest.txt', 'autoperf_seen.txt']
 BIG = 300 << 20
 
@@ -192,8 +194,11 @@ class Link:
     def put(self, path, data):
         """Sends a file, returns its time on the card."""
         self.cmd('put %d %08x %s' % (len(data), binascii.crc32(data), path))
+        self.s.settimeout(90 + len(data) / 200e3)    # sendall's limit is for all of it, and an archive has 130 MB
         self.s.sendall(data)
-        return int(self.reply())
+        when = int(self.reply())
+        self.s.settimeout(90)
+        return when
 
     def remove(self, path):
         try:
@@ -365,6 +370,10 @@ def sync(link, pack, dry=False, delete=False, big=False, recheck=False):
             return
         if size > BIG and not big:
             raise SystemExit('that is a lot for the Wi-Fi: copy the pack to the SD card instead, or add --big')
+        # archives on the console only (console.py paks) would hide the newer loose files
+        if send and 'pak/list.txt' in have and 'pak/list.txt' not in want:
+            link.remove(PACK + '/pak/list.txt')
+            say('the console\'s archives are older than this: off until the next "console.py paks"')
         # the list goes last: the game takes it for a finished copy
         t, done = time.time(), 0
         for i, n in enumerate(sorted(send, key=lambda n: n == 'files.txt')):
@@ -383,6 +392,48 @@ def sync(link, pack, dry=False, delete=False, big=False, recheck=False):
                 link.remove(PACK + '/' + n)
     finally:
         save_json(cache_path, cache)
+
+
+def paks(link, pack):
+    """The agent has no pak command (devlink.c), so the development build runs for it."""
+    names = read(os.path.join(pack, 'pak', 'list.txt')).decode().split()
+    before = link.info()['id']
+    link.cmd('run ' + APP)
+    link.close()
+    link = wait_link(120, 'game', before)
+    if not link:
+        raise SystemExit('the game did not start')
+    good = []
+    for n in names:
+        path = os.path.join(pack, 'pak', n)
+        there = PACK + '/pak/' + n
+        want = [os.path.getsize(path), '%08x' % binascii.crc32(read(path))]
+        t = time.time()
+        try:
+            have = link.files('ls', PACK + '/pak')
+        except ConsoleError:                 # no such folder yet
+            have = {}
+        if have.get(there) == want[0] and next(link.crcs([there])) == want[1]:
+            say('%s is there' % n)
+            good.append(n)
+            continue
+        link.put(there[:-4] + '.lst', read(path[:-4] + '.lst'))
+        link.s.settimeout(1800)
+        try:
+            link.cmd('pak %d %s' % (want[0], there[:-4] + '.lst'))
+            crc = next(link.crcs([there]))
+        except ConsoleError as e:
+            say('%s: %s' % (n, e))
+            continue
+        say('%s: %.1f MB in %.0f s, %s' % (n, want[0] / 1e6, time.time() - t, 'the same' if crc == want[1] else 'DIFFERENT'))
+        if crc == want[1]:
+            good.append(n)
+        else:
+            link.remove(there)
+        link.put(PACK + '/pak/list.txt', ''.join(g + '\n' for g in good).encode())
+    link.put(PACK + '/pak/list.txt', ''.join(g + '\n' for g in good).encode())
+    link.cmd('exit')
+    return 0 if len(good) == len(names) else 1
 
 
 # ---------------------------------------------------------------- the player's files
@@ -640,7 +691,7 @@ def main():
     sub = ap.add_subparsers(dest='op', required=True)
     for name in ('install', 'uninstall', 'info', 'log', 'crash', 'exit', 'reboot', 'restore'):
         sub.add_parser(name)
-    for name in ('run', 'test', 'sync'):
+    for name in ('run', 'test', 'sync', 'paks'):
         p = sub.add_parser(name)
         p.add_argument('--pack', default=SD)
         if name == 'test':
@@ -671,7 +722,7 @@ def main():
         install()
     elif args.op == 'test':
         return test(args)
-    elif args.op in ('run', 'sync', 'restore', 'uninstall'):
+    elif args.op in ('run', 'sync', 'restore', 'uninstall', 'paks'):
         with to_agent() as link:
             restored = restore_player_files(link)
             if args.op == 'restore':
@@ -682,6 +733,9 @@ def main():
                 link.cmd('run /3ds/devagent.3dsx\tuninstall')
                 again = wait_link(60, 'agent', before)
                 say(again.log(0)[0].strip() if again else 'the agent did not answer again')
+            elif args.op == 'paks':
+                send_app(link)
+                return paks(link, args.pack)
             elif args.op == 'sync':
                 sync(link, args.pack, args.dry_run, args.delete, args.big, args.recheck)
             else:

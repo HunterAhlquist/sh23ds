@@ -4,6 +4,12 @@ The packer reads your `Silent Hill 2` folder (the one with `sh2pc.exe` and `data
 room, texture, character, animation, event, message, picture, map, sound and movie into the formats the
 port reads. It writes a `3ds` folder for the SD card and never changes the game folder.
 
+The rooms', characters', scenes' and pictures' files, about 6,200, go into a few archives in `pak/` at the end
+(`tools/sh2conv/pak.py` has the format), because a console takes up to 0.2 s to open a file in a large folder. The game
+reads a pack without archives too. After running one converter again by hand, run `pak.py <pack>`: the game takes an
+archive's copy before a loose file, and looks for these folders' files nowhere else. `pak.py <pack> --unpack` puts the files back in their folders, and
+`pack.py ... --loose` leaves the archives out.
+
 The last file written is `files.txt`, the list of every file in the pack (the inspection extras left out).
 If the game data on the card turns out incomplete, sh23ds compares the card against it and lists the
 missing files on the touch screen.

@@ -1,4 +1,5 @@
 #include "blood.h"
+#include "t3xcap.h"
 #include "water.h"
 #include <math.h>
 #include <stdio.h>
@@ -199,7 +200,7 @@ bool blood_init(const char* pack_dir, BloodBindFn bind, BloodFloorFn floor)
 	snprintf(path, sizeof path, "%s/effect/blood.t3x", pack_dir);
 	FILE* f = fopen(path, "rb");
 	if (f) {
-		Tex3DS_Texture t = Tex3DS_TextureImportStdio(f, &s_sprite, NULL, false);
+		Tex3DS_Texture t = t3x_import(f, &s_sprite);
 		fclose(f);
 		if (t) {
 			Tex3DS_TextureFree(t);

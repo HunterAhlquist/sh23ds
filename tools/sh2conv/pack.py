@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds the sh23ds SD card pack from your own Silent Hill 2 PC Director's Cut install.
 
-  pack.py <Silent Hill 2 folder> [output dir, default ./pack] [--strip-extras]
+  pack.py <Silent Hill 2 folder> [output dir, default ./pack] [--strip-extras] [--loose]
 
 This is the packer's step list. tools/make_pack.sh and the Docker image run it with the computer's
 Python; the browser packer (site/packer/) runs the same file in Pyodide, one step at a time through
@@ -12,7 +12,8 @@ Environment, as for make_pack.sh: FRESH=1 starts over instead of resuming at the
 (each finished step leaves a stamp in <out>/.steps until the end), HALF_MOVIES=1 adds the half-size
 movies for the Old 3DS profile, and SH2EE / SH2EE_SKIP / SH2EE_DIR choose the Enhanced Edition files
 (ee.py, EE_PACKS.md). --strip-extras (the Docker image) removes the inspection files that the 3DS
-doesn't read: the png folders and the .json files, about 0.6 GB.
+doesn't read: the png folders and the .json files, about 0.6 GB. The small files go into archives at the end
+(pak.py), which --loose leaves out.
 """
 import os
 import runpy
@@ -42,9 +43,10 @@ JAMES_ANIMS = ['jms_basic1.anm', 'jms_wpkaku.anm', 'jms_wpnone.anm', 'jms_wphand
 
 
 def is_extra(rel):
-    """Files the 3DS doesn't read: the png folders and the .json files (kept for inspection)."""
+    """Files the 3DS doesn't read: the png folders and the .json files (kept for inspection), and the
+    archives' lists of names (pak.py)."""
     parts = rel.replace(os.sep, '/').split('/')
-    return 'png' in parts[:-1] or rel.endswith('.json')
+    return 'png' in parts[:-1] or rel.endswith('.json') or (parts[0] == 'pak' and rel.endswith('.lst'))
 
 
 LIST = 'files.txt'
@@ -425,6 +427,9 @@ def main():
     p.finish()
     if '--strip-extras' in sys.argv:
         strip_extras(out)
+    if '--loose' not in sys.argv:
+        import pak
+        pak.fold(out)
     print('%s: %d files' % (LIST, write_list(out)))
     print('done: %s' % out)
 

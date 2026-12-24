@@ -2,6 +2,7 @@
 // lake), and 27 to 41 (the flooded rooms), their wave code and their draw, at the PC's 30 updates a
 // second.
 #include "water.h"
+#include "t3xcap.h"
 #include "gpucost.h"
 #include "boat.h"
 #include "events.h"
@@ -636,7 +637,7 @@ static void room_texture(const char* name)
 	FILE* f = fopen(path, "rb");
 	if (!f)
 		return;
-	Tex3DS_Texture t = Tex3DS_TextureImportStdio(f, &S.tex, NULL, false);
+	Tex3DS_Texture t = t3x_import(f, &S.tex);
 	fclose(f);
 	if (!t)
 		return;
@@ -670,7 +671,7 @@ bool water_init(const char* pack_dir, WaterBindFn bind)
 		snprintf(path, sizeof path, "%s/effect/boatmask.t3x", pack_dir);
 		FILE* f = fopen(path, "rb");
 		if (f) {
-			Tex3DS_Texture t = Tex3DS_TextureImportStdio(f, &s_mask_tex, NULL, false);
+			Tex3DS_Texture t = t3x_import(f, &s_mask_tex);
 			fclose(f);
 			if (t) {
 				Tex3DS_TextureFree(t);

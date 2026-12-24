@@ -1,4 +1,5 @@
 #include "lensflare.h"
+#include "t3xcap.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -95,7 +96,7 @@ bool lensflare_init(const char* pack_dir, LensFlareBindFn bind, LensFlareClearFn
 	snprintf(path, sizeof path, "%s/effect/lensflare.t3x", pack_dir);
 	FILE* f = fopen(path, "rb");
 	if (f) {
-		Tex3DS_Texture t = Tex3DS_TextureImportStdio(f, &s_tex, NULL, false);
+		Tex3DS_Texture t = t3x_import(f, &s_tex);
 		fclose(f);
 		if (t) {
 			Tex3DS_TextureFree(t);

@@ -1,4 +1,5 @@
 #include "gameover.h"
+#include "t3xcap.h"
 #include "audio.h"
 #include "font.h"
 #include "framegpu.h"
@@ -27,7 +28,7 @@ bool gameover_init(const char* pack_dir)
 	FILE* f = fopen(path, "rb");
 	if (!f)
 		return false;
-	Tex3DS_Texture t = Tex3DS_TextureImportStdio(f, &s_tex, NULL, false);
+	Tex3DS_Texture t = t3x_import(f, &s_tex);
 	fclose(f);
 	if (!t)
 		return false;

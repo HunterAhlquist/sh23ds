@@ -1,4 +1,5 @@
 #include "font.h"
+#include "t3xcap.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
@@ -70,7 +71,7 @@ bool font_init(const char* pack_dir, FontDrawFn draw)
 	f = fopen(path, "rb");
 	if (!f)
 		return false;
-	Tex3DS_Texture t = Tex3DS_TextureImportStdio(f, &s_tex, NULL, false);
+	Tex3DS_Texture t = t3x_import(f, &s_tex);
 	fclose(f);
 	if (!t)
 		return false;

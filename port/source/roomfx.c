@@ -1,4 +1,5 @@
 #include "roomfx.h"
+#include "t3xcap.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -619,7 +620,7 @@ static bool load(C3D_Tex* tex, const char* pack_dir, const char* name)
 	FILE* f = fopen(path, "rb");
 	if (!f)
 		return false;
-	Tex3DS_Texture t = Tex3DS_TextureImportStdio(f, tex, NULL, false);
+	Tex3DS_Texture t = t3x_import(f, tex);
 	fclose(f);
 	if (!t)
 		return false;

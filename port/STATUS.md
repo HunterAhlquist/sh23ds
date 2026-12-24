@@ -31,7 +31,8 @@ summary and the list of what to do next. How to run the tests is in TESTING.md.
 
 Pack layout: `bg/<area>/<room>.s3m` (geometry), `.s3l` (collision), `tex/<id>.t3x` (ETC1/ETC1A4, the
 PC's 512 px, mipmaps), `area.idx`; `chr/<folder>/<model>.s3c` + `.s3a` + `tex/`; `demo/`, `movie/`, `sound/`,
-`events/`, `fog/`, `pic/`, `map/`, `effect/`.
+`events/`, `fog/`, `pic/`, `map/`, `effect/`. The packers put most of these files into archives, `pak/*.pak`
+(`tools/sh2conv/pak.py`, `pak.c`).
 
 ## Working (tested in Azahar)
 

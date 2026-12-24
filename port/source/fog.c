@@ -1,4 +1,5 @@
 #include "fog.h"
+#include "t3xcap.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1981,7 +1982,7 @@ bool fog_init(const char* pack_dir)
 	FILE* f = fopen(path, "rb");
 	if (!f)
 		return false;
-	Tex3DS_Texture t = Tex3DS_TextureImportStdio(f, &F.tex, NULL, false);
+	Tex3DS_Texture t = t3x_import(f, &F.tex);
 	fclose(f);
 	if (!t)
 		return false;

@@ -13,6 +13,9 @@ extern volatile bool sd_movie;
 extern __thread bool sd_reader;
 // The main thread's requests come before the reader's (sdturn.c); sd_main is set on the main thread only.
 extern __thread bool sd_main;
+// perf.txt names what the main thread read, each file of 8 ms or more: called with the next file's name at
+// its fopen (pak.c), and with NULL once a frame.
+void sd_log(const char* next);
 extern volatile bool sd_waited;      // but not while a door waits for what the reader brings (main.c)
 extern bool sd_turns;                // debug.txt "sdturns 0": in the order they come, as before
 

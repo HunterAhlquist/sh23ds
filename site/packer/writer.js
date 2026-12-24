@@ -96,8 +96,7 @@ async function fileSink(fh) {
 
 function add(rel, data) {
 	queue = queue.then(async () => {
-		await sink.add(rel, data);
-		listed.add(rel);
+		for (const r of await sink.add(rel, data)) listed.add(r);
 		files++;
 		bytes += data.size !== undefined ? data.size : data.length;
 	}).catch((err) => post({ type: 'error', message: String(err && err.message || err) }));
@@ -106,6 +105,7 @@ function add(rel, data) {
 function maybeFinish() {
 	if (!finishing || ended < lanes) return;
 	queue.then(async () => {
+		for (const r of await sink.close()) listed.add(r);
 		const list = fileList();
 		await sink.add('files.txt', list);
 		files++;
@@ -120,8 +120,8 @@ self.onmessage = async (e) => {
 	try {
 		if (m.type === 'open') {
 			lanes = m.lanes;
-			sink = m.out === 'dir' ? new SH2Sinks.DirSink(m.dir, '3ds/sh23ds/')
-				: m.out === 'file' ? await fileSink(m.file) : await zipSink();
+			sink = new SH2Sinks.PakSink(m.out === 'dir' ? new SH2Sinks.DirSink(m.dir, '3ds/sh23ds/')
+				: m.out === 'file' ? await fileSink(m.file) : await zipSink());
 			post({ type: 'ready' });
 		} else if (m.type === 'port') {
 			m.port.onmessage = (ev) => {

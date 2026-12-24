@@ -1,4 +1,5 @@
 #include "nodata.h"
+#include "pak.h"
 #include "nodata_font.h"
 #include "nodata_qr.h"
 #include <3ds.h>
@@ -127,7 +128,7 @@ static bool has_file(const char* dir, const char* file)
 	char path[192];
 	snprintf(path, sizeof path, "%s/%s", dir, file);
 	struct stat st;
-	return stat(path, &st) == 0 && S_ISREG(st.st_mode);
+	return pak_has(path) || (stat(path, &st) == 0 && S_ISREG(st.st_mode));
 }
 
 // The length of a path's folder part, 0 at the pack's root
@@ -227,7 +228,8 @@ static bool scan(const char* pack_dir)
 			qsort(names, nnames, sizeof *names, cmp_name);
 		}
 		const char* base = all[i] + dl + (dl ? 1 : 0);
-		if (!nnames || !bsearch(&base, names, nnames, sizeof *names, cmp_name))
+		snprintf(path, sizeof path, "%s/%s", pack_dir, all[i]);
+		if ((!nnames || !bsearch(&base, names, nnames, sizeof *names, cmp_name)) && !pak_has(path))
 			s_missing[s_nmissing++] = all[i];
 	}
 	for (int k = 0; k < nnames; k++)

@@ -242,6 +242,7 @@ Then, from any checkout:
 | `console.py test --draw w02 w06` | the walk scripts with every frame drawn at the game's speed, to measure them; `tools/console/perfsum.py <log folder ...>` sums up the frame times by room and names the slow frames |
 | `console.py run` | the build with the console's own `debug.txt`, for playing by hand |
 | `console.py sync --dry-run`, `sync` | the pack files that differ from the test SD card's pack (`--pack` for another); `test --sync` and `run --sync` do it first |
+| `console.py paks --pack DIR` | DIR's archives (`tools/sh2conv/pak.py`), built on the console from its own loose files and checked against DIR's by checksum |
 | `console.py info`, `log`, `crash` | what runs, its log, the last crash with function names |
 | `console.py fault break` | makes the running game fail on purpose, to check the recovery (`crash`, `thread`, `break`, `freeze`) |
 

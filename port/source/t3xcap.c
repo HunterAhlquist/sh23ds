@@ -127,3 +127,16 @@ u8* t3x_read_capped(FILE* f, int max_side, long* size, int* dropped)
 	*size = n;
 	return d;
 }
+
+Tex3DS_Texture t3x_import(FILE* f, C3D_Tex* tex)
+{
+	long at = ftell(f);
+	fseek(f, 0, SEEK_END);
+	long n = ftell(f) - at;
+	setvbuf(f, NULL, _IONBF, 0);
+	fseek(f, at, SEEK_SET);
+	void* d = n > 0 ? malloc(n) : NULL;
+	Tex3DS_Texture t = d && sd_fread(d, n, f) == (size_t)n ? Tex3DS_TextureImport(d, n, tex, NULL, false) : NULL;
+	free(d);
+	return t;
+}

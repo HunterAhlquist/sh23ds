@@ -1,4 +1,5 @@
 #include "savescreen.h"
+#include "t3xcap.h"
 #include "i18n.h"
 #include "events.h"
 #include "font.h"
@@ -41,7 +42,7 @@ static void bg_load(bool on)
 	FILE* f = on ? fopen(s_chapter == 1 ? PACK_DIR "/ui/savebg2.t3x" : PACK_DIR "/ui/savebg.t3x", "rb") : NULL;
 	if (!f)
 		return;
-	Tex3DS_Texture t = Tex3DS_TextureImportStdio(f, &s_bg, NULL, false);
+	Tex3DS_Texture t = t3x_import(f, &s_bg);
 	fclose(f);
 	if (t) {
 		Tex3DS_TextureFree(t);

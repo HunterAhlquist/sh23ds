@@ -23,7 +23,7 @@ Switches in `debug.txt` on the SD card (`sdmc:/3ds/sh23ds/debug.txt`):
 | Line | Effect |
 | --- | --- |
 | `debughud 1` | bottom screen debug page, with the last second of timings and the free memory |
-| `perflog 1` | appends a line per 60 frames to `perf.txt` (with the free linear memory and the music decoding's share of a core), plus a line for every frame half a refresh over its time (25 ms at 60 fps, 41.7 ms with the 30 fps cap), with the time of each named part of that frame, one per streamed tile and stage model, and after each per-60-frames line a `parts` line with every named part's average and worst over those frames |
+| `perflog 1` | appends a line per 60 frames to `perf.txt` (with the free linear memory and the music decoding's share of a core), plus a line for every frame half a refresh over its time (25 ms at 60 fps, 41.7 ms with the 30 fps cap), with the time of each named part of that frame, one per streamed tile and stage model, an `sd` line for each file that the main thread spent 8 ms or more reading (its name, time and size), and after each per-60-frames line a `parts` line with every named part's average and worst over those frames |
 | `memlog 1` | appends the free linear, VRAM and heap memory to `mem.txt` at boot and after every area change, with the lowest linear free and the highest malloc use since the line before |
 | `memtest N` | warps through ten rooms of different areas N times, one every 150 frames, and logs memory after each (implies `memlog`) |
 | `streamsync 1` | reads streamed tiles, a door's destination and its tiles on the main loop as before, for comparison |
@@ -34,6 +34,7 @@ Switches in `debug.txt` on the SD card (`sdmc:/3ds/sh23ds/debug.txt`):
 | `fogsprites N`, `shadows 0/1`, `framecap 0/30/60`, `tiledist N`, `fogfill N` | override one `quality.h` knob (see Frame rate) for a test; `fogfill` in tenths of a screen, 0 for no limit |
 | `framekick 0` | hands the GPU the whole frame at its end, as before the early starts (`source/framegpu.c`), for comparison |
 | `gpuopt <bits>` | which of the GPU shortcuts are on, 95 for all (the default): 1 the map without the fragment light unit while no flashlight shines (the same picture), 2 the Picture's soft pass in one draw instead of five (`picture.c`: a pixel's four corners weigh a little differently), 4 the fog sprites' fade from a small texture instead of the procedural one (within 4 of 255), 8 the fog sprites without the rim whose alpha comes to less than 1.5 of 255 (24 to 31 % of their area in the streets), 16 each pass has the GPU read and write only the buffers it needs (`frame_access`); 64 the map's triangles ordered by place as a room loads (`room.c` `space_order`: half the vertices and half the draws in the forest and the streets, the same picture). Tried and taken out: the early depth test over the map's solid parts (0 to 0.6 ms saved, and rubbish on a console's screen that Azahar does not show), and the solid parts from near to far (nothing saved: the GPU tests the depth after the texturing). TESTING.md, "Do the GPU shortcuts change the picture?", is the check for any of these |
+| `paks 0` | the pack's loose files instead of its archives (`pak.c`) |
 | `sdbench 1` | times opening and reading files of the pack at the start, into `sdbench.txt` |
 | `sdturns 0` | the SD card serves the main thread and the reader thread in the order they ask (`sdturn.c`) |
 | `vtxram 0` | draws every vertex from the main memory, without the copies in VRAM (`vtxmem.h`) |
@@ -261,6 +262,22 @@ file in 2.3 ms), but opening a file takes 0.2 ms for every directory entry befor
 start of `bg/hp/tex`, 106 to 121 in its middle, 227 at its end. A card written by a Mac has a hidden `._` twin of every
 file, so its folders are twice as long. A room opens 15 to 30 files, which is most of a door's black screen.
 `sdthrottle 8000 90` is closer to a console than the 2000 10 used before.
+
+So the packers put the small files, about 6,200, into archives (`pak/*.pak`: `tools/sh2conv/pak.py`, `pak.c`), one for
+each area and a few more. From an open archive a file costs one read. The linker's `--wrap=fopen` finds each path in
+the archives' indexes (16 bytes a file in memory), so no reader had to change, and a pack without archives works as
+before. The same walk through 15 doors of the apartments on a New 3DS XL:
+
+| | loose files | archives |
+| --- | --- | --- |
+| black at the doors, in all | 37.3 s | 6.4 s |
+| at one door, on average / longest | 2.5 / 4.0 s | 0.43 / 1.0 s |
+| a picture of the coin puzzle | 0.9 to 1.2 s | 34 to 48 ms |
+
+The picture's time is also `sdturn.c`'s work (below) and `t3x_import`'s, which reads the file whole where Tex3DS asks for
+small pieces: 250 ms before it. At most five archives are open at a time: with all 24 open a console could open nothing
+else, not `debug.txt` either. Wi-Fi moves a pack to the console at 150 to 450 KB/s, so `console.py paks` has the console
+build the archives from the files it has, in about 12 minutes, and compares checksums.
 
 `sd_open` (`sdio.h`) opens without stdio's 32 KB buffer, which fetched 32 KB for a texture's 25-byte header.
 

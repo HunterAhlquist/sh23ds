@@ -29,9 +29,11 @@ static bool s_one_sided;
 static u8* s_file;
 static bool s_missing;
 
-// Read again with each stage, as the other events files are.
+// Read once: every stage's lists are in it.
 static void load(void)
 {
+	if (s_nlist)
+		return;
 	free(s_file);
 	s_file = NULL;
 	s_nlist = 0;
