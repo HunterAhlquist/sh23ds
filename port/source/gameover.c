@@ -1,6 +1,7 @@
 #include "gameover.h"
 #include "audio.h"
 #include "font.h"
+#include "framegpu.h"
 #include "sfx.h"
 #include <math.h>
 #include <stdio.h>
@@ -67,6 +68,7 @@ void gameover_capture(const void* color, int w, int h)
 	// both tiled in 8x8 blocks: a row of blocks at a time, the texture's wider rows leaving a gap
 	u32 line = (u32)w * 8 * 4, gap = (u32)(tw - w) * 8 * 4;
 	// (flags bit 3: the transfer engine's texture copy mode, which GX_TextureCopy leaves to the caller)
+	frame_split();
 	C3D_SyncTextureCopy((u32*)color, GX_BUFFER_DIM(line >> 4, 0), (u32*)s_still.data, GX_BUFFER_DIM(line >> 4, gap >> 4),
 	                    line * (u32)(h / 8), 8);
 	s_still_w = w;

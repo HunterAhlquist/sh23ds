@@ -5981,8 +5981,9 @@ static void compare_frames(const C3D_Mtx* proj, const C3D_Mtx* mv, const C3D_Mtx
 		{ "again", -1, true, true, true, true }, { "map", GPUOPT_MAP, false, false, false },
 		{ "soft", GPUOPT_SOFT, false, false, false }, { "fade", GPUOPT_FADE, false, false, false },
 		{ "rim", GPUOPT_RIM, false, false, false }, { "access", GPUOPT_ACCESS, false, false, false },
-		{ "order", 0, true, false, false }, { "cull", 0, true, true, false },
 		{ "kick", 0, false, false, true }, { "vtx", 0, false, false, false, true },
+		{ "order", 0, true, false, false }, { "cull", 0, true, true, false },
+		{ "plain2", 0, false, false, false },   // what the triangles' change of order and back leaves behind
 	};
 	// "... steady": as the game draws, ten times in a row, and the plain way after it and after itself
 	static const struct Way STEADY[] = {

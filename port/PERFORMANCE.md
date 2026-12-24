@@ -112,6 +112,11 @@ The copies go when a target needs the room. GPU ms per frame, average over four 
 | `cc76` street | 1.8 / 1.8 | 1.8 / 1.4 | 10.7 / 9.7 |
 | `ap100` apartments | 3.5 / 3.1 | 1.0 / 0.8 | 7.1 / 6.5 |
 
+The first version hung a console at some loads (`w04`, room `cc11`, two times of two): `C3D_SyncTextureCopy` ends the
+command list without flushing it, and after an early start (`frame_kick`) the GPU runs that list at once, from memory the
+cache has not reached. `frame_split()` flushes first and belongs before every transfer inside a frame. `vtxmem.c` makes at
+most four copies a frame, as citro3d's queue holds 32 commands and panics when it is full.
+
 A vertex program that leaves a component of an output register unwritten (`mov outview.xyz, r1`) draws in Azahar and
 hangs a console's GPU; `tools/check_shaders.py` finds it.
 

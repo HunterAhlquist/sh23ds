@@ -91,6 +91,21 @@ void frame_kick(void)
 		kick();
 }
 
+// citro3d's own split (C3D_FrameSplit(0), in C3D_SyncTextureCopy) leaves the list in the CPU's cache until
+// the frame's end. Once the queue runs, the GPU starts on it at once and reads what the memory held before:
+// a New 3DS hung on it (2026-12-24, vtxmem.c's copies after the first kick). Azahar has no cache to show it.
+bool frame_split(void)
+{
+	if (s_queue && s_queue->numEntries > s_queue->maxEntries / 2)
+		return false;                // the rest is for the frame's own lists and transfers: a full queue panics
+	if (s_kicked) {
+		flush_linear();
+		gpu_starts();
+	}
+	C3D_FrameSplit(GX_CMDLIST_FLUSH);
+	return true;
+}
+
 void frame_gpu_part(const char* name)
 {
 	if (!s_parts || !s_queue)

@@ -1,11 +1,13 @@
 #include "vtxmem.h"
 #include <citro3d.h>
+#include "framegpu.h"
 #include "perf.h"
 
 #define COPIES 64
 #define SMALLEST 2048                // below it the command list's split costs more than it saves
 #define MAP_LEAVES (512 * 1024)      // what the map leaves free, for the models that come later
 #define RETRY 60                     // frames until a full VRAM is tried again
+#define A_FRAME 4                    // copies made in one frame: each is a list, a transfer and a flush
 
 typedef struct {
 	const void* src;
@@ -16,6 +18,7 @@ typedef struct {
 
 static Copy s_copy[COPIES];
 static bool s_off;
+static u32 s_made, s_made_in;        // copies made in frame s_made_in
 static u32 s_full[2];                // per kind: the frame VRAM had no room, + 1
 
 static u32 now(void) { return C3D_FrameCounter(0); }
@@ -79,7 +82,9 @@ const void* vtxmem(const void* src, u32 size, VtxKind kind)
 		if (!c->src && !place)
 			place = c;
 	}
-	if (!place || (s_full[kind] && now() + 1 - s_full[kind] < RETRY))
+	if (s_made_in != now())
+		s_made_in = now(), s_made = 0;
+	if (!place || s_made >= A_FRAME || (s_full[kind] && now() + 1 - s_full[kind] < RETRY))
 		return src;
 	const u32 bytes = (size + 127) & ~127u, leave = kind == VTX_MAP ? MAP_LEAVES : 0;
 	void* copy;
@@ -88,6 +93,11 @@ const void* vtxmem(const void* src, u32 size, VtxKind kind)
 			s_full[kind] = now() + 1;
 			return src;
 		}
+	if (!frame_split()) {
+		vramFree(copy);
+		return src;
+	}
+	s_made++;
 	GSPGPU_FlushDataCache(src, size);
 	C3D_SyncTextureCopy((u32*)src, 0, (u32*)copy, 0, bytes, 8);   // 8: bytes as they are
 	*place = (Copy){ src, copy, size, now(), kind };
