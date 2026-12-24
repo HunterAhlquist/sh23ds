@@ -77,6 +77,10 @@ static struct {
 	u8 dcol;                     // their grey
 	float dcam[3];
 	char status[64];
+	int demo;                    // the running scene (shadow_scene), its frame, and whether it is the
+	float timer;                 // part of the piano scene after Laura's letter
+	bool letter;
+	u64 off;                     // objects of the .kg1 being cast that cast nothing, bit n
 	int debug;                   // shadow_debug(): 1 volumes in red, 2 darken every changed count
 } S;
 
@@ -448,6 +452,8 @@ static void cast(const Character* c, const Mtx34* model, V3 Lw, bool cull, bool 
 			V3 cw = sub(xf(&w, s16v(bnd)), Lw);
 			float r = bnd[3], dist = sqrtf(dot(cw, cw));
 			bool in = S.parallel || !cull || dist <= RANGE + r;
+			if (k < 64 && (S.off >> k & 1))
+				in = false;
 			if (in && !S.parallel && cull && dist > r) {
 				float ca = dot(cw, D) / dist, sa = sqrtf(fmaxf(0.0f, 1.0f - ca * ca));
 				float sr = r / dist, cr = sqrtf(fmaxf(0.0f, 1.0f - sr * sr));
@@ -513,6 +519,10 @@ static bool placed_excluded(int kind)
 
 void shadow_cast_placed(const Character* c, const C3D_Mtx* model, int kind)
 {
+	if (S.demo) {
+		shadow_cast_demo(c, model, kind);
+		return;
+	}
 	// 0x50b5d0 / 0x50b770 add kinds 0x400..0x5ff through 0x50b210 when the model table gives a .kg1
 	if (kind < 0x400 || kind > 0x5ff || !c->kg1 || placed_excluded(kind))
 		return;
@@ -543,6 +553,209 @@ void shadow_cast_james(const Character* c, const float pos[3], float yaw, const 
 		return;
 	cast(c, &m, v3(light[0], light[1], light[2]), false, false, S.cos_cone);
 }
+
+// ================================================================ cutscenes
+//
+// The PC casts in scenes as in play (0x5a5c70, 0x5a7a00), under the light of 0x47e000: the scene's or
+// event's spot, else the flashlight. By scene and frame, characters stay out (0x5aeb90), take another
+// light (0x5ad1e0), length and clip kind (0x5ac740) or leave some objects of their .kg1 out
+// (0x5ae060); the maps have their own list (0x5ac5d0, map_env_scene).
+// James casts only where his light is the parallel one (0x5acf30): 0x5a63f0 passes him over for a spot.
+// Not ported: the light James carries for himself in scenes 9, 0xb, 0xe, 0x13, 0x2f and 0x44 (0x5acf30's
+// kinds 1, 2, 3 and 8, 0x5aa4b0 and 0x5aa650): he casts nothing there either. The drop shadows of scenes in
+// lit rooms (0x5adbf0, 0x5add90) neither: the port does not know the floor under a scene's character.
+
+void shadow_scene(int demo, float timer, bool after_letter)
+{
+	S.demo = demo, S.timer = timer, S.letter = after_letter;
+}
+
+static bool in(float t, float a, float b) { return t >= a && t <= b; }
+static bool near_to(float a, float b, float d) { return fabsf(a - b) <= d; }
+
+// 0x5aeb90
+static bool scene_excluded(int kind)
+{
+	bool james = kind >= 0x100 && kind <= 0x103;
+	float t = S.timer;
+	switch (S.demo) {
+	case 0xf: return true;
+	case 0x21: case 0x27: return james;
+	case 0x22: return james && t < 902.0f;
+	case 0x30: return (t > 71.0f ? james : kind == 0x420) || (t >= 567.0f && kind == 0x106);
+	case 0x32: return kind == 0x420;
+	case 0x44: return kind == 0x204 && in(t, 670.0f, 798.0f);
+	case 0x48: case 0x49: case 0x4a: case 0x4b:
+		return kind == 0x438 || kind == 0x421 || kind == 0x100 || kind == 0x101 || kind == 0x205;
+	case 0x4c: return t >= 60.0f;
+	case 0x4d: return t < 1160.0f;
+	case 0x51: case 0x52: return kind == 0x412;
+	case 0x5b: return t > 2500.0f;
+	}
+	return false;
+}
+
+#define OFF_ALL (~(u64)0)
+#define O(n) ((u64)1 << (n))
+#define LAURA_OFF (O(0) | O(1) | O(0xb) | O(0xc) | O(0xf) | O(0x10) | O(3) | O(7) | O(0x12) | O(0x16) | O(0x1f) | O(0x25))
+
+// 0x5ae060; laura_z: hers in the piano scene
+static u64 scene_off(int kind, float laura_z)
+{
+	float t = S.timer;
+	switch (S.demo) {
+	case 0xa: return kind == 0x50e ? OFF_ALL : 0;
+	case 0xd: return kind == 0x103 ? OFF_ALL : 0;
+	case 0xe:
+		if (kind == 0x103)
+			return t > 1699.0f ? O(0xf) | O(8) | O(1) | O(3) | O(0x1a) | O(0x19) | O(0xe) | O(0xd) | O(5) | O(4) : OFF_ALL;
+		return kind != 0x208 ? 0 : t < 190.0f ? O(0x24) | O(0x1d) : in(t, 360.0f, 1699.0f) ? OFF_ALL : 0;
+	case 0x19:
+		return kind == 0x104 ? O(0x11) | O(0xd) : kind == 0x108 ? O(0xf) | O(0xe) | O(4) | O(3) | O(0) | O(6) : 0;
+	case 0x1a: return kind == 0x108 && t > 1591.0f && t < 1929.0f ? OFF_ALL : 0;
+	case 0x22: return kind == 0x103 ? O(0xf) | O(8) : 0;
+	case 0x27: return kind == 0x103 ? O(0x1a) : 0;
+	case 0x2f:
+		if (in(t, 498.0f, 570.0f))
+			return kind != 0x103 ? 0 : O(1) | O(3) | O(0x1c) | O(0x1b) | O(0x22) | O(0x21) | O(0x23) | O(0x28) | O(8) | O(0xf);
+		return kind == 0x106 && t > 758.0f ? O(0x10) | O(6) | O(0x27) | O(3) | O(0xa) | O(0x1b) | O(5) | O(0xf) | O(0x1e) : 0;
+	case 0x44: {
+		bool a = in(t, 135.0f, 192.0f), b = in(t, 518.0f, 608.0f);
+		if (kind == 0x204 && (a || b))
+			return O(0) | O(3) | (a ? O(4) : 0) | O(5) | O(7) | O(8) | O(9) | O(0x11) | O(0x12) | O(0x13) | O(0x16) |
+			       O(0x1a) | O(0x1b);
+		return kind == 0x107 && b ? O(0x1f) | O(6) | O(2) | O(0) : 0;
+	}
+	case 0x4e:
+		if (kind != 0x104)
+			return 0;
+		if (laura_z <= 59000.0f)
+			return t >= 782.0f && t < 1420.0f ? LAURA_OFF : 0;
+		return t > 320.0f && t <= 962.0f ? OFF_ALL : 0;
+	case 0x52:
+		if (t <= 1750.0f)
+			return 0;
+		if (t < 2249.0f)
+			return kind == 0x103 ? OFF_ALL : 0;
+		if (t >= 3220.0f)
+			return 0;
+		return kind == 0x103 ? O(0x1a) | O(0x19) | O(0xe) | O(0xd) | O(5) | O(4) | O(1) | O(0x1b) | O(0x21)
+		                     : kind == 0x104 ? LAURA_OFF : 0;
+	case 0x63: return kind == 0x106 ? O(9) : 0;
+	case 0x66: return kind == 0x106 && in(t, 4041.0f, 4226.0f) ? O(1) | O(4) : 0;
+	case 0x68:
+		if (kind != 0x106)
+			return 0;
+		if ((t > 559.0f && t < 730.0f) || (t > 1090.0f && t < 1350.0f) || in(t, 2249.0f, 2733.0f))
+			return O(9) | O(6);
+		return in(t, 4190.0f, 4591.0f) ? O(9) | O(6) | O(0x1e) : 0;
+	}
+	return 0;
+}
+
+void shadow_cast_demo(const Character* c, const C3D_Mtx* model, int kind)
+{
+	static float laura_z = 1e9f;         // from the frame before when she is drawn after James
+	static int laura_demo;
+	if (laura_demo != S.demo)
+		laura_z = 1e9f, laura_demo = S.demo;
+	if (stereo_eye() || !S.on || !S.demo)
+		return;
+	if (kind == 0x104 && c->n_bones)
+		laura_z = model->r[2].x * c->skin[0].m[0][3] + model->r[2].y * c->skin[0].m[1][3] +
+		          model->r[2].z * c->skin[0].m[2][3] + model->r[2].w;
+	bool james = kind >= 0x100 && kind <= 0x103;
+	if (!c->kg1 || c->kg1_size < 16 || S.casters >= MAX_CASTERS || scene_excluded(kind))
+		return;
+	u64 off = scene_off(kind, laura_z);
+	if (off == OFF_ALL)
+		return;
+	float t = S.timer, len = 4000.0f;    // 0x8f1d60: clip kind 0
+	int clip = 0;
+	V3 Lw = v3(S.light[0], S.light[1], S.light[2]), D = v3(S.dir[0], S.dir[1], S.dir[2]);
+	float cc = S.cos_cone, sc = S.sin_cone;
+	bool par = S.parallel;
+	switch (S.demo) {                    // 0x5ad1e0
+	case 0x51: par |= james; break;      // 0x5acf30's kind 4
+	case 0x52:
+		par |= james || kind == 0x104;
+		if (kind == 0x104)
+			D = v3(-0.00404f, 0.6262416f, 0.7796187f);
+		break;
+	case 0x5f: par |= t >= 3294.0f; break;
+	case 0x63:
+		if (t < 1439.0f)
+			return;
+		Lw = v3(59500.0f, -1500.0f, 20250.0f);
+		break;
+	case 0x66:
+		if ((in(t, 463.0f, 878.0f) && in(Lw.x, -19800.0f, -18700.0f) && in(Lw.z, 19600.0f, 19700.0f)) ||
+		    (t > 7700.0f && near_to(Lw.x, -18249.0f, 50.0f) && near_to(Lw.z, 20875.0f, 50.0f)) ||
+		    (Lw.x == -18249.0f && Lw.z == 20875.0f))
+			return;
+		break;
+	case 0x68:
+		if ((in(t, 1710.0f, 2250.0f) && near_to(Lw.z, 19675.0f, 5.0f)) || (t > 5200.0f && t <= 7091.0f) ||
+		    (t > 7091.0f && Lw.x == -18249.0f && Lw.z == 20875.0f))
+			return;
+		break;
+	}
+	if (james && !par)                   // 0x5a63f0: James casts nothing from a spot (kind 0), his own lamp
+		return;
+	switch (S.demo) {                    // 0x5ac740
+	case 0xc: clip = kind == 0x422 ? 999 : 0; break;
+	case 0xe: clip = 999, len = 6000.0f; break;
+	case 0x19: len = 2000.0f; break;
+	case 0x1a:
+		clip = 999;
+		if (kind == 0x108)
+			len = 2000.0f;
+		if (kind == 0x108 || kind == 0x42f)
+			Lw = v3(15850.0f, -1500.0f, 18650.0f), D = v3(0.0f, 1.0f, 0.0f), cc = sc = 0.707f;
+		break;
+	case 0x27:
+		clip = S.cam[0] <= -141000.0f || S.cam[2] >= -101000.0f ? 999 : 666, len = 2000.0f;
+		if (t > 2860.0f)
+			clip = 666;
+		break;
+	case 0x29: clip = t > 784.0f && t < 875.0f ? 666 : 999; break;
+	case 9: case 0xd: case 0x21: case 0x22: case 0x2d: case 0x3f: case 0x48: case 0x49: case 0x53: case 0x54: case 0x63:
+		clip = 999;
+		break;
+	case 0x2f: clip = 999, len = t >= 758.0f ? 800.0f : 2000.0f; break;
+	case 0x44:
+		if (kind == 0x107)
+			clip = t < 136.0f ? 0 : t > 191.0f ? 999 : 666;
+		else if (kind == 0x204 && (in(t, 130.0f, 200.0f) || in(t, 470.0f, 490.0f)))
+			clip = 666;
+		break;
+	case 0x4e:
+		if (S.letter && t < 781.0f)
+			Lw = v3(-60000.0f, -2500.0f, 57150.0f), D = v3(0.0f, 1.0f, 0.0f);
+		else if (S.letter && t < 1421.0f)
+			Lw.x -= 50.0f, Lw.y -= 100.0f;
+		break;
+	}
+	if (clip == 666)
+		return;
+	Mtx34 m;
+	c3d_to34(&m, model);
+	// the tests and pull_from read the light from S
+	float keep_l[3], keep_d[3], keep_cc = S.cos_cone, keep_sc = S.sin_cone;
+	bool keep_p = S.parallel;
+	memcpy(keep_l, S.light, sizeof keep_l), memcpy(keep_d, S.dir, sizeof keep_d);
+	if (par)
+		Lw = sub(v3(m.m[0][3], m.m[1][3], m.m[2][3]), scl(D, 100000.0f));
+	S.light[0] = Lw.x, S.light[1] = Lw.y, S.light[2] = Lw.z;
+	S.dir[0] = D.x, S.dir[1] = D.y, S.dir[2] = D.z;
+	S.cos_cone = cc, S.sin_cone = sc, S.parallel = par;
+	S.len = len, S.off = off;
+	cast(c, &m, Lw, clip != 999, true, cc);
+	S.len = EXTRUDE, S.off = 0;
+	memcpy(S.light, keep_l, sizeof keep_l), memcpy(S.dir, keep_d, sizeof keep_d);
+	S.cos_cone = keep_cc, S.sin_cone = keep_sc, S.parallel = keep_p;
+}
+#undef O
 
 // ================================================================ the maps' shadow models (.kg2)
 //
@@ -975,6 +1188,25 @@ static void map_geom(const Mtx34* w, const s16* h, V3 L, V3 Lw, const MapLight* 
 	}
 }
 
+// 0x5ac5d0: the same in scenes, by the scene's number and frame
+static void map_env_scene(MapLight* m)
+{
+	float t = S.timer;
+	m->clip = 0, m->leng = 6000.0f;      // DAT_008f1d58
+	switch (S.demo) {
+	case 9: m->clip = 999, m->leng = 8000.0f; break;
+	case 0xb: case 0x29: case 0x32: case 0x48: case 0x49: m->clip = 999; break;
+	case 0xe: m->clip = 666; break;
+	case 0x1a:
+		m->clip = 999, m->leng = 3000.0f;
+		env_light(m, 15850.0f, -1500.0f, 18650.0f, 0.707f);
+		break;
+	case 0x27: m->clip = 999, m->leng = 2500.0f; break;
+	case 0x2f: m->clip = t >= 563.0f && t <= 576.0f ? 0 : 999; break;
+	case 0x44: m->clip = in(t, 136.0f, 192.0f) ? 666 : 0; break;
+	}
+}
+
 static void map_cast(const MapShd* ms, int glb, const ShadowMapCtx* c)
 {
 	MapLight m;
@@ -987,7 +1219,10 @@ static void map_cast(const MapShd* ms, int glb, const ShadowMapCtx* c)
 		float k = l > 0.0f ? 1.0f / l : 1.0f;
 		m.camf = dx * k * m.D.x + dz * k * m.D.z > 0.0f;
 	}
-	map_env(&m, glb, ms->map, c);
+	if (S.demo)
+		map_env_scene(&m);
+	else
+		map_env(&m, glb, ms->map, c);
 	const u8* d = ms->d;
 	u32 size = ms->size, o = 16;
 	if (S.parallel) {
@@ -1066,7 +1301,13 @@ void shadow_cast_maps(const ShadowMapCtx* c)
 		return;
 	u64 t0 = svcGetSystemTick();
 	int off_from = s_noff;
-	bool on = map_rules(c);
+	bool on = true;
+	if (!S.demo)
+		on = map_rules(c);
+	else if (S.demo == 0x3f)             // 0x5acf30
+		on = false;
+	else if (S.demo == 0x32 && c->james[2] > -222800.0f)   // 0x5ae060
+		shadow_map_off(0x96, 8);
 	int nv0 = S.nv, vmax = S.vmax;
 	S.vmax = S.nv + 3 * MAP_TRIS < MAX_VERTS ? S.nv + 3 * MAP_TRIS : MAX_VERTS;
 	for (int i = 0; on && i < s_norder && S.maps < MAX_MAPS; i++) {

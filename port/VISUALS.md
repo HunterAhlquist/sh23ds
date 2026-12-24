@@ -213,8 +213,8 @@ By what a player sees against what it costs the GPU. Each starts from the PC fun
 
 | # | What | PC | On the 3DS | GPU cost |
 | --- | --- | --- | --- | --- |
-| 1 | Character specular: the gloss masks in the textures' alpha (the Lying Figure's sheath, skin, James' jacket) | the character pixel shader and its presets (EE's 0x4ff1c6, 0x502b96; alpha test 0x4ffa30), `SpecularFix` | the fragment lighting the characters already have, specular into the combiner times the texture's alpha (ETC1A4 keeps 4 bits, enough for a mask) | small: characters cover little of the screen |
-| 2 | Event lights outside cutscenes (the hotel's swinging lamp) | 0x47b040, 0x576fa0 | a point light in `envlight.c` and `chrlight.c` | none |
+| 1 | Character specular: **done** for material type 4 under a spot light, as on the PC (`chr.c` `chr_light_gloss`), on the high quality level. The transparent parts' is left | 0x501190, 0x50c540, 0x507930 | the PICA's Fresnel table by N . H, times the texture's alpha | small: one light more on those parts |
+| 2 | Event lights outside cutscenes (the hotel's lamp): **done** | 0x47b040, 0x576fa0 | `stagefog.c` `stagefog_spot`, `chrlight.c`, the map's flashlight in `main.c` | what the flashlight costs |
 | 3 | The EE's maps at 1024 x 1024 | | `maps.py`, `map.c` | none, 1 MB while the map is open |
 | 4 | The PC's 2D filters: motion blur (boss deaths, scenes), glow (the radio tunnel, room 312), soft focus (the closet), depth of field (the opening toilets), with the Enhanced Edition's `RestoreSpecialFX` corrections | the dispatcher 0x479840 (motion blur 0x478de0, the blur 0x477a60), the setter 0x478740, `enSetBlur` 0x4a7d80 | the Picture's frame copy (`picture.c`) blended over or blurred, while a filter runs. **Done** (`screenfx.c`, `picture.c`; not yet timed on a console) | one to four full screens while it runs, 512 KB of VRAM an eye for the motion blur |
 | 5 | Rain and smoke particles | rain 0x4ee470 and 0x4ee510 (tasks 0x4edcc0, 0x4ee060); smoke: Effect2 class 52, gun smoke | **Done**: the rain in `weather.c`, the smoke in `roomfx.c` | up to 960 thin quads, about a fifth of a screen; 132 KB while it rains |

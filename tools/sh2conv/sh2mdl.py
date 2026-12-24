@@ -41,6 +41,7 @@ class Primitive:
     ambient: tuple
     specular: tuple
     transparent: bool = False
+    spec_scale: float = 0.0     # +0x34: how tight the highlight of material type 4 is (0x501190)
 
 
 @dataclass
@@ -131,7 +132,8 @@ def _load_mdl(path):
         bones = list(struct.unpack_from(f'<{bcount}H', d, h + 124))
         pidx = list(struct.unpack_from(f'<{pcount}H', d, p + pofs)) if pcount else []
         tidx = list(struct.unpack_from(f'<{tcount}H', d, p + tofs)) if tcount else [0]
-        prims.append(Primitive(bones, pidx, tidx[0], start, length, pose, mtype, cull, diffuse, ambient, specular))
+        prims.append(Primitive(bones, pidx, tidx[0], start, length, pose, mtype, cull, diffuse, ambient, specular,
+                               spec_scale=struct.unpack_from('<f', d, h + 48)[0]))
         p += size
 
     # opaque vertices

@@ -12,7 +12,8 @@
 typedef struct { float m[3][4]; } Mtx34;   // row-major 3x4 affine
 
 typedef struct {
-	// flags: bit0 texture alpha, bit1 transparent part, bit2 cull back faces, bits 8..15 the pose
+	// flags: bit0 texture alpha, bit1 transparent part, bit2 cull back faces, bits 8..15 the pose,
+	// bits 16..23 the highlight's strength (255 is 1, 0 none) and bits 24..31 its scale x 32
 	u32 texture_slot, first_index, index_count, flags, palette_count;
 	u8 palette[CHR_PALETTE_MAX];
 	u16* indices;     // own linear allocation
@@ -136,4 +137,11 @@ void chr_light_ambient(C3D_LightEnv* env, float r, float g, float b);
 // colours above and the ambient at a quarter and chr_draw multiplies by four; 2 is the default.
 // chrlight.c picks it per character and sets 2 again in chrlight_end.
 void chr_light_range(int k);
+// The lights' specular output is a spot light's, which the PC's character pixel shaders (0x8a41e0 to
+// 0x8a4438) multiply by the texture's alpha (the gloss mask) before adding it to the rest.
+void chr_light_masked(bool on);
 int chr_light_range_now(void);
+// The highlight of the primitives of material type 4 (0x501190, see chr.c): l is the light it follows,
+// without colours of its own, set up as the environment's last one and left off; chr_draw turns it on
+// for the parts that have one. k is the brightness. env NULL: no highlights.
+void chr_light_gloss(C3D_LightEnv* env, C3D_Light* l, float k);

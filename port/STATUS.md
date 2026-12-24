@@ -357,8 +357,9 @@ Ordered by weight. Each line names where the work starts.
   and the town's night fog start (0x47cc50). A scan of every call to
   0x47cc10..0x47cc40 and every write to the fog and clip globals finds no other writer except
   0x5996e0 (near 100, the closet scene's slats, called by stage 9's PostDraw 0x599b30; the clip is not
-  applied). Not ported: the characters' light (0x47ad10,
-  0x47adf0; stages 9, 12, 14, 34..37, 44, 48..51), and the point light counts (stages 7, 44, 48..51).
+  applied). The characters' lights they set (0x47adf0) and the point light counts are ported too
+  (`chrlight.c`); the record's point light of 0x6000d for stages 48 to 51 is not in the pack. Not ported:
+  the reflection light of demo 0x15 (0x5945d0), whose direction is only known as the scene runs.
   The stage state 0x48c9d0 (Ghidra's "RadioNoise") is ported in `stagefog.c` for them. SpecDraw is
   empty but for stage 51's clip (ported). CharaDraw_Hook, which darkens characters far down the
   tunnel (stage 5 0x59eea0, scenes 6 and 7) and at the edge of stage 11 (0x596b30), is not run. The
@@ -459,7 +460,8 @@ Ordered by weight. Each line names where the work starts.
   PC's table. Enemy blows on her have run in no test since their attack ids pick her motion.
 - Music (`bgm.c`): a skipped scene before the last battle starts the boss theme at its intro's peak and sets flag 531 (3DS-only; the PC plays on from the file's start, and its Maria ending skipped before frame 600 has a silent battle).
 - The hospital elevator's radio quiz plays as a voice track over the game view.
-- Cutscenes (`demo.c`): the scenes' spot and parallel lights don't light the map (0x47b870); transparent
+- Cutscenes (`demo.c`): the scenes' lights go where DdsPlay (0x4a0560, 0x4a0f30) puts them, on the
+  characters and the map (point lights on the characters only, as on the PC); transparent
   cluster maps are not morphed (the converter); agl_himei is a best fit. The PC picks a character's lights
   at its first bone (0x50d900), play here at the feet.
 - Sound: a streamed effect
@@ -519,7 +521,10 @@ Ordered by weight. Each line names where the work starts.
 - The lights' gain of 1.2 over the PC's shader output (`main.c` bright_scale) is the port's, from
   0.1.2, at every Brightness Level. Movies (`movie.c`) do not get the brightness pass, which the
   PC's gamma ramp also covers.
-- Shadows only from the flashlight and only for characters: none from event lights or in cutscenes.
+- Shadows (`shadow.c`): the flashlight, an event's spot and the dark rooms' cutscenes cast them. Not ported:
+  the shadows James throws on himself (light kinds 1 to 3 and 8, 0x5acaf0, 0x5acf30) and the drop shadows
+  of cutscenes in lit rooms (0x5adbf0, 0x5add90).
+- The mansion's record spots (glb 0x10, 0x508a90) are not in the pack: `lighting.py` `chr_lights` skips them.
   Besides characters (16 a frame, sh2shd_add_char 0x5a5c70) the PC casts from up to four loaded maps'
   shadow models, the `.kg2` next to each map (0x512e40, sh2shd_add_map 0x5a4ed0, 0x5a8630), with
   per-map clip kinds and lengths (sh2shd_get_shadow_env_bg 0x5ac0a0: the 3F bars cast every
@@ -589,9 +594,8 @@ Ordered by weight. Each line names where the work starts.
 
 ### 4. Renderer features the port does not have
 
-`VISUALS.md` orders these by what they show against their GPU cost. Specular (set to 0 in
-`chr.c`), 3D trees,
-event lights such as the swinging hotel lamp outside cutscenes. EE_FIXES.md lists the EE options waiting
+`VISUALS.md` orders these by what they show against their GPU cost. Reflections on the
+map, 3D trees. EE_FIXES.md lists the EE options waiting
 on each. The lake (Effect2 class 42, 0x4d5210) and the cemetery lake (class 43, 0x4d3c20)
 surfaces are drawn (`water.c`), and so is the indoor water (classes 27 and 29 to 41: the hotel,
 labyrinth, apartments, Strange Area and the final boss room, textured via 0x4d0d70 / 0x4d1a40, with

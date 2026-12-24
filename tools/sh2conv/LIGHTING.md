@@ -458,8 +458,11 @@ there is nothing to add.
 rebuilds it and maps it onto the PICA: light 0 stays the map's flashlight (specular path), lights
 1..3 are the parallels, lights 4..7 the strongest points and spots (and the flashlight for other
 characters), as diffuse fragment lights with the falloff in the distance LUT and the spread in the
-spot LUT, material diffuse 0.7, ambient as above. Left out: per-primitive materials, James' own
-beam, reflections, scene lights (cutscenes have demo.c's), the light overrides of events. The
+spot LUT, material diffuse 0.7, ambient as above. The stages', events' and scenes' lights
+(0x47b040, 0x47ad10, 0x47adf0, 0x47ae60) replace the record's each frame, James takes 0.075 of his own beam
+(0x508060), and the primitives of material type 4 have their highlight under a spot (0x501190; `chr.c`
+`chr_light_gloss`, strength and scale in the S3C draw flags). Left out: per-primitive diffuse and
+ambient. The
 character shadows are in section 11.
 
 ## 11. Character shadows (shadow.c)

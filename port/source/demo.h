@@ -36,6 +36,15 @@ bool demo_camera(C3D_Mtx* view, float* fovy, float eye[3], float* focus);
 // Enhanced Edition "ReduceCutsceneFOV" (default on): keep the 4:3 horizontal framing on the 5:3 screen.
 void demo_set_reduce_fov(bool on);
 
+// The lights the running scene has on this frame; stagefog.c hands them on.
+enum { DEMO_POINT, DEMO_SPOT, DEMO_PARALLEL };
+typedef struct {
+	int kind, n;                         // which of its kind: points and spots from 0, parallels from 1
+	float pos[3], dir[3], col[3];        // dir: the way it travels, normalised
+	float start, end, cone;              // the falloff, a spot's half angle
+} DemoLight;
+int demo_lights(DemoLight* out, int max);
+
 // Draws every visible character of the scene. The skinning program, projection and light
 // environment must be bound; uModelView / uBones are the skin shader's uniform locations.
 void demo_draw(const C3D_Mtx* view, int uModelView, int uBones);
@@ -55,6 +64,8 @@ void demo_light_hook(void (*set_scale)(float scale));
 // True if the scene brings its own James (the player model is hidden while it plays).
 bool demo_has_james(void);
 bool demo_has_kind(int kind);
+// The running scene is this one (its pack key).
+bool demo_is(const char* key);
 // The scene's shown character of this kind, posed by the last demo_draw, with the world matrix
 // demo_draw gave it (the boat for the water mask, water.c). False when the scene has none on screen.
 bool demo_char_world(int kind, C3D_Mtx* model, const Character** chr);      // a character of the running scene is of this kind (stagemdl.c)

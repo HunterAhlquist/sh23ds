@@ -48,6 +48,7 @@ static void parse(RoomEnv* e, const float* v)
 // reach (0x47be64) goes from 6000 to 8500 so the dimmer beam still lights the far end of a room.
 static bool s_ps2_flashlight = true;
 void env_set_ps2_flashlight(bool on) { s_ps2_flashlight = on; }
+bool env_ps2_flashlight(void) { return s_ps2_flashlight; }
 
 static void ee_flashlight(RoomEnv* e)
 {
@@ -58,6 +59,8 @@ static void ee_flashlight(RoomEnv* e)
 	if (e->fl_end == 6000.0f)
 		e->fl_end = 8500.0f;
 }
+
+float env_flash_colour(const RoomEnv* e) { return e->fl_col[0] * 4.0f / (s_ps2_flashlight ? 1.2f / 4.0f : 1.0f); }
 
 bool env_load(const char* pack_dir, const char* map, const char* variant, RoomEnv* out)
 {
@@ -156,11 +159,19 @@ float env_flash_off_level(const RoomEnv* e, bool have_flashlight, bool flag625)
 	case 0xc0015: case 0xd0025:
 		return 0.3f;                        // 0x8a2bb4
 	case 0xd0029: case 0xd002d: case 0xd0031: case 0xd0039:
-		return 1.0f;                        // 0x8a2bac
+		return 8.0f;                        // 0x8a2bac, x 0x8a2c20 in 0x50a7d0
 	}
 	if (flag625)
 		return 0.3f;                        // 0x8a2bb0
 	return have_flashlight ? 0.3f : 1.0f;   // gFlashLightAcquired & 0x40000 (item 0x12)
+}
+
+// 0x50a7d0: the grey fill light's colour is 0.3 x the level (0x8a2bc0). In four of the burning hotel's
+// maps it is 0.3 x 0.01 whatever the level, and the level itself 8 times 0x50a010's (0x8a2c20).
+float env_flash_off_fill(int map_id, float level)
+{
+	bool burning = map_id == 0xd0029 || map_id == 0xd002d || map_id == 0xd0031 || map_id == 0xd0039;
+	return burning ? 0.003f : 0.3f * level;
 }
 
 // Enhanced Edition "RoomLightingFix" (Patches/LightingPatch.cpp, RunRoomLighting, zlib licence):

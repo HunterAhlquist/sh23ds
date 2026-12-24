@@ -1945,8 +1945,11 @@ static float lut_nl(float x, float unused)
 // aimed at (-9, -34, 1117), then through his world placement. False without his model.
 static bool flash_from_bone(float pos[3], float dir[3])
 {
+	// in a scene the PC takes its James (kind 0x103, else 0x102) and only without one the player
 	const Character* c = &s_james;
-	if (!s_have_james || c->n_bones <= 3)
+	C3D_Mtx at;
+	bool scene = demo_scene_shown() && (demo_char_world(0x103, &at, &c) || demo_char_world(0x102, &at, &c));
+	if ((!scene && !s_have_james) || c->n_bones <= 3)
 		return false;
 	// the bone's world matrix B = skin * bind, bind the inverse of inv_bind
 	const Mtx34* sk = &c->skin[3];
@@ -1982,8 +1985,12 @@ static bool flash_from_bone(float pos[3], float dir[3])
 		m0[i] = B[i][0] * P0[0] + B[i][1] * P0[1] + B[i][2] * P0[2] + B[i][3];
 		m1[i] = B[i][0] * P1[0] + B[i][1] * P1[1] + B[i][2] * P1[2] + B[i][3];
 	}
-	float cs = cosf(s_yaw), sn = sinf(s_yaw);
-	pos[0] = s_px + cs * m0[0] + sn * m0[2], pos[1] = s_py + m0[1], pos[2] = s_pz - sn * m0[0] + cs * m0[2];
+	float cs = scene ? -1.0f : cosf(s_yaw), sn = scene ? 0.0f : sinf(s_yaw);   // (scenes turn them all by pi)
+	if (scene) {
+		pos[0] = at.r[0].w - m0[0], pos[1] = at.r[1].w + m0[1], pos[2] = at.r[2].w - m0[2];
+	} else {
+		pos[0] = s_px + cs * m0[0] + sn * m0[2], pos[1] = s_py + m0[1], pos[2] = s_pz - sn * m0[0] + cs * m0[2];
+	}
 	float d[3] = { m1[0] - m0[0], m1[1] - m0[1], m1[2] - m0[2] };
 	float l = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
 	if (l < 1.0f)
@@ -2040,18 +2047,38 @@ static void env_clip(float* near, float* far)
 	*far = s_env.clip_far > *near + 100.0f ? s_env.clip_far : 100000.0f;
 }
 
-static void env_luts(void)
+// The spot light in the flashlight's slot: its colour, falloff and cone (the tables only when they change).
+static void flash_shape(const float col[3], float st, float en, float cone)
 {
-	float near, far;
-	env_clip(&near, &far);
+	static float was[3] = { -1.0f, -1.0f, -1.0f };
+	static bool was_pc;
+	C3D_LightSpecular0(&s_flash, col[0], col[1], col[2]);
+	if (was[0] != cone || was_pc != s_flash_pc)
+		LightLut_FromFunc(&s_spot_lut, s_flash_pc ? spot_cookie : spot_soft, cone, true);   // the half angle
+	if (was[1] != st || was[2] != en)
+		LightLutDA_Create(&s_flash_da, flash_atten, 0.0f, en, st, en);
+	was[0] = cone, was[1] = st, was[2] = en, was_pc = s_flash_pc;
+	C3D_LightSpotLut(&s_flash, &s_spot_lut);
+	C3D_LightDistAttn(&s_flash, &s_flash_da);
+}
+
+// James' own beam, or a room's spot (0x47b870 keeps 0x9456b0), from the record
+static void flash_record(void)
+{
 	// the beam's colour is the record's, as PS1 takes it; the brightness level's ramp is the same
 	// at the default level (0x47cb30), so no 1.2 on it
 	float c = s_env.fl_col[0] * (s_flash_pc ? 1.0f : bright_scale());
 	c = c > 1.0f ? 1.0f : c;                                     // the PC pixel shader clamps
+	const float col[3] = { c, c, c };
+	float st = s_env.fl_start > 0.0f ? s_env.fl_start : 1500.0f, en = s_env.fl_end > st ? s_env.fl_end : 6000.0f;
+	flash_shape(col, st, en, s_env.fl_cone > 0.1f ? s_env.fl_cone : 0.785f);
+}
+
+static void env_luts(void)
+{
+	float near, far;
+	env_clip(&near, &far);
 	C3D_LightColor(&s_flash, 0.0f, 0.0f, 0.0f);      // no diffuse term: see lighting_setup
-	C3D_LightSpecular0(&s_flash, c, c, c);
-	float cone = s_env.fl_cone > 0.1f ? s_env.fl_cone : 0.785f;
-	LightLut_FromFunc(&s_spot_lut, s_flash_pc ? spot_cookie : spot_soft, cone, true);   // record cone: the half angle
 	{
 		static C3D_LightLut d0;
 		bool nl = s_flash_pc;
@@ -2060,10 +2087,7 @@ static void env_luts(void)
 		// whose upper half then fell in the table's negative half and blacked out the floor under him)
 		C3D_LightEnvLut(&s_lenv, GPU_LUT_D0, nl ? GPU_LUTINPUT_LN : GPU_LUTINPUT_NH, nl, &d0);
 	}
-	C3D_LightSpotLut(&s_flash, &s_spot_lut);
-	float st = s_env.fl_start > 0.0f ? s_env.fl_start : 1500.0f, en = s_env.fl_end > st ? s_env.fl_end : 6000.0f;
-	LightLutDA_Create(&s_flash_da, flash_atten, 0.0f, en, st, en);
-	C3D_LightDistAttn(&s_flash, &s_flash_da);
+	flash_record();
 	fog_setup(&s_env, near, far);
 }
 
@@ -2084,7 +2108,9 @@ static void lighting_frame(const C3D_Mtx* view, bool player)
 	s_flash_james = flash;
 	float rp[3], rd[3];
 	bool room = player && s_env.dark && !flash && room_spot(rp, rd);
-	s_map_plain = s_plain_ok && !flash && !room && frame_opt(GPUOPT_MAP);
+	// 0x47b100: a spot light of an event or a scene in a dark room is the map's in place of either
+	const ChrSpot* spot = player && s_env.dark ? stagefog_spot() : NULL;
+	s_map_plain = s_plain_ok && !flash && !room && !spot && frame_opt(GPUOPT_MAP);
 	// 0x50a7d0: dark rooms set the level every frame, lit rooms keep the last one; a room's own
 	// spot counts as the flashlight switched on (level 0, no grey fill light). A stage that replaces
 	// light 1 (stage 47's swinging fire light) keeps it: the PC then leaves the level alone too.
@@ -2110,8 +2136,8 @@ static void lighting_frame(const C3D_Mtx* view, bool player)
 	// fill light along the camera's view in place of its light 1 (shader slot 0 in the dark set),
 	// 0.3 x level before the usual x0.25 (FUN_0047a7b0)
 	if (player && s_env.dark && !flash && !light1_set && s_flash_level > 0.0f) {
-		float k = 0.3f * s_flash_level * 0.25f;
-		s_slot_dir[0][0] = -view->r[2].x, s_slot_dir[0][1] = -view->r[2].y, s_slot_dir[0][2] = -view->r[2].z;
+		float k = env_flash_off_fill(s_env.map_id, s_flash_level) * 0.25f;
+		memcpy(s_slot_dir[0], stagefog_view(), sizeof s_slot_dir[0]);
 		s_slot_col[0][0] = s_slot_col[0][1] = s_slot_col[0][2] = k;
 	}
 	for (int i = 0; i < 3; i++) {
@@ -2119,7 +2145,7 @@ static void lighting_frame(const C3D_Mtx* view, bool player)
 		C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uLightCol + i, s_slot_col[i][0], s_slot_col[i][1], s_slot_col[i][2], 0.0f);
 	}
 	C3D_LightEnvAmbient(&s_lenv, 0.0f, 0.0f, 0.0f);
-	C3D_LightEnable(&s_flash, flash || room);
+	C3D_LightEnable(&s_flash, flash || room || spot);
 	s_chrflash.on = flash || room;
 	s_chrflash.room = room;
 	if (room) {
@@ -2141,7 +2167,7 @@ static void lighting_frame(const C3D_Mtx* view, bool player)
 		C3D_FVec wp = FVec4_New(s_px + fx * 80.0f, s_py - 780.0f, s_pz + fz * 80.0f, 1.0f);
 		C3D_FVec wd = FVec4_New(fx, 0.3f, fz, 0.0f);        // aimed at the floor ahead (Y down)
 		float bp[3], bd[3];
-		if (s_flash_pc && flash_from_bone(bp, bd))            // where his hand holds it (0x536190)
+		if ((s_flash_pc || demo_scene_shown()) && flash_from_bone(bp, bd))   // where his hand holds it (0x536190)
 			wp = FVec4_New(bp[0], bp[1], bp[2], 1.0f), wd = FVec4_New(bd[0], bd[1], bd[2], 0.0f);
 		s_chrflash.pos[0] = wp.x, s_chrflash.pos[1] = wp.y, s_chrflash.pos[2] = wp.z;
 		s_chrflash.dir[0] = wd.x, s_chrflash.dir[1] = wd.y, s_chrflash.dir[2] = wd.z;
@@ -2153,6 +2179,20 @@ static void lighting_frame(const C3D_Mtx* view, bool player)
 		C3D_LightPosition(&s_flash, &vp);
 		C3D_LightSpotDir(&s_flash, vd.x, vd.y, vd.z);
 	}
+	static bool shaped;                  // the flashlight's slot holds a spot's tables
+	if (spot) {
+		float c[3];
+		for (int i = 0; i < 3; i++)          // x 4 x 2^(8 - 12), as the lights' colours (0x47a7b0)
+			c[i] = spot->col[i] < 4.0f ? spot->col[i] * 0.25f : 1.0f;
+		flash_shape(c, spot->start, spot->end, spot->cone);
+		C3D_FVec vp = Mtx_MultiplyFVec4(view, FVec4_New(spot->pos[0], spot->pos[1], spot->pos[2], 1.0f));
+		C3D_FVec vd = Mtx_MultiplyFVec4(view, FVec4_New(spot->dir[0], spot->dir[1], spot->dir[2], 0.0f));
+		C3D_LightPosition(&s_flash, &vp);
+		C3D_LightSpotDir(&s_flash, vd.x, vd.y, vd.z);
+	} else if (shaped) {
+		flash_record();
+	}
+	shaped = spot != NULL;
 	// the lens flare's lamp (lensflare.c): the room's spot, else James' (not in scenes)
 	lensflare_light(!s_opt.lens_flare || demo_active() ? LF_NONE : room ? LF_ROOM : flash ? LF_JAMES : LF_NONE,
 	                s_chrflash.pos, s_chrflash.dir, 7.0f);
@@ -2758,7 +2798,7 @@ static void head_update(const circlePosition* cp, u32 gheld, float dt, bool on)
 
 // Character shadows this frame (shadow.c): in the dark rooms the PC casts stencil shadows from
 // James' flashlight, where the record has ShadowDarkNess set (0x47bb00); elsewhere the drop
-// shadows. None in cutscenes (their own shadow lights are not ported). The darkness is the Enhanced Edition's, faded in over about 33 frames when the
+// shadows. In cutscenes only the dark rooms' (shadow.c, "cutscenes"). The darkness is the Enhanced Edition's, faded in over about 33 frames when the
 // flashlight comes on, as EE's SetShadowFading does (3 of 100 a frame).
 static float s_clip_far;                 // (defined with the projection, below)
 
@@ -2766,7 +2806,9 @@ static void shadow_frame(bool paused)
 {
 	static float fade;
 	float k = 0.0f;
-	shadow_view(view_eye(), s_clip_far);
+	bool scene = demo_scene_shown();
+	shadow_view(scene ? s_fogf.eye : view_eye(), s_clip_far);
+	shadow_scene(scene ? demo_number() : 0, demo_timer(), scene && demo_is("piano_lau_e"));
 	if (!s_opt.shadows) {
 		shadow_begin(s_chrflash.pos, s_chrflash.dir, s_chrflash.cone, 0.0f);
 		return;
@@ -2789,20 +2831,22 @@ static void shadow_frame(bool paused)
 	// for a dark room with ShadowDarkNess). The Enhanced Edition never fades room 312's shadows and
 	// fades the others back in at 1 % every other frame after the flashlight goes off
 	// (IDirect3DDevice8.cpp SetShadowFading, zlib licence).
-	bool play = s_cam.mode == CAM_PLAYER && s_state == ST_GAME && !demo_active() && s_env.shadow != 0 &&
-	            quality()->stencil_shadows;
+	bool play = s_cam.mode == CAM_PLAYER && s_state == ST_GAME && (!demo_active() || (scene && s_env.dark)) &&
+	            s_env.shadow != 0 && quality()->stencil_shadows;
+	// 0x47e000: the spot light of an event or a scene is the shadows' in place of the flashlight
+	const ChrSpot* ev = play && s_env.dark ? stagefog_spot() : NULL;
 	// A room's own spot (room_spot) casts too: the PC's footage of room 205 before the flashlight is
 	// taken shows James and the mannequin throwing their shadows on the wall it lights, and the
 	// Enhanced Edition adds nothing there. (Read from 0x5a8370 alone, 0x5a5860 would clear them while
 	// 0x48c840 is 0; which test lets them through is not traced.)
-	bool room312 = s_env.map_id == 0xc005b, lamp = s_env.map_id == 0x9002a && !s_flash_james;
+	bool room312 = s_env.map_id == 0xc005b, lamp = s_env.map_id == 0x9002a && !s_flash_james && !ev;
 	bool spot = s_chrflash.room;
 	static bool lamp_was;
-	if (play && (s_flash_james || room312 || lamp || spot)) {
+	if (play && (s_flash_james || room312 || lamp || spot || ev)) {
 		int room = bgm_room_id(ev_glb_crd(), s_px, s_pz);
 		if (lamp && !lamp_was)
 			fade = 0.0f;
-		if (room312)
+		if (room312 || ev)
 			fade = 1.0f;
 		else if (!paused)
 			fade = fminf(1.0f, fade + (lamp ? 0.5f / 100.0f : 0.03f));
@@ -2814,6 +2858,8 @@ static void shadow_frame(bool paused)
 	if (play && room312) {
 		static const float down[3] = { 0.0731137f, 0.683614f, 0.726173f };   // 0x3d95bca0 0x3f2f0154 0x3f39e673
 		shadow_begin_parallel(down, k);
+	} else if (ev) {
+		shadow_begin(ev->pos, ev->dir, ev->cone, k);
 	} else if (play && spot) {
 		shadow_begin(s_chrflash.pos, s_chrflash.dir, s_chrflash.cone, k);
 	} else if (play && lamp) {
@@ -2831,7 +2877,7 @@ static void shadow_frame(bool paused)
 			rooms[n++] = s_rooms[s_nb_idx[i]];
 		shadow_maps_set(s_areas[s_area], rooms, n);
 		ShadowMapCtx c = { s_env.map_id, s_env.shadow, s_flash_james, { s_px, s_py, s_pz }, s_yaw, { 0 } };
-		memcpy(c.cam, view_eye(), sizeof c.cam);
+		memcpy(c.cam, scene ? s_fogf.eye : view_eye(), sizeof c.cam);
 		shadow_cast_maps(&c);
 	}
 }
@@ -2942,13 +2988,16 @@ static void draw_james(const C3D_Mtx* proj, const C3D_Mtx* view)
 	// light of sh2shd_get_jms_shadow_env (0x5acaf0), of which only kind 5 at a room's own spot is
 	// ported (room 205 before the flashlight is taken: his wall shadow). The self shadows the PC
 	// casts under his own flashlight (kinds 1 to 3, 0x5aa4b0) are not ported (port/STATUS.md).
-	shadow_cast_james(&s_james, jat, s_yaw, s_chrflash.room ? s_chrflash.pos : NULL);
+	// Under the Otherworld hotel's lamp the light is kind 5 as well (0x5ad1e0, glb 0xd map 0x19).
+	const ChrSpot* ev = demo_active() ? NULL : stagefog_spot();
+	const float* by = s_chrflash.room ? s_chrflash.pos : ev && s_env.dark ? ev->pos : NULL;
+	shadow_cast_james(&s_james, jat, s_yaw, by);
 	combat_set_parts(move_last()->state);
 	if (!in_his_head(s_px, s_py, s_pz)) {
 		chr_draw(&s_james, s_uBones);
 		combat_draw_weapon(s_uBones);
 	}
-	combat_weapon_shadow(jat, s_yaw, s_chrflash.room ? s_chrflash.pos : NULL);
+	combat_weapon_shadow(jat, s_yaw, by);
 	if (s_state == ST_GAME) {
 		enemy_draw(view, s_uSkinModelView, s_uBones, stereo_eye() ? 0.0f : s_anim_dt);
 		stagemdl_draw(view, s_uSkinModelView, s_uBones);   // the stage's own models (stagemdl.c)
@@ -6677,7 +6726,8 @@ int main(void)
 			u64 tb = svcGetSystemTick();
 			bgm_update(ev_stage(), ev_glb_crd(), feet, real_dt);       // real time: see below
 			perf_part("bgm", tb);
-			stage_fog(eye, feet);
+			float ahead[3] = { eye[0] - mv.r[2].x * 1000.0f, eye[1] - mv.r[2].y * 1000.0f, eye[2] - mv.r[2].z * 1000.0f };
+			stage_fog(eye, ahead);
 			float near, far;
 			env_clip(&near, &far);
 			Mtx_PerspTilt(&proj, fovy, C3D_AspectRatioTop, near, far, false);

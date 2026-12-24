@@ -1,4 +1,5 @@
 #include "chrlight.h"
+#include "shadow.h"
 #include "sdio.h"
 #include "demo.h"
 #include <math.h>
@@ -250,7 +251,7 @@ static struct {
 	                           // then parallel lights (0x47ae60, 0x47b040, 0x47b6c0 in DdsPlay)
 	float light_base[DEMO_MAX_LIGHTS][2][3];
 	float face_peak;           // largest cluster weight drawn last frame (debug HUD)
-	int lights_used;           // scene lights on in the last frame (debug HUD)
+	int lights_used;           // scene lights on this frame (debug HUD)
 	u32 flags;                 // DAT_01f7d3a4: 2 raw values follow (a cut), 4 motions start
 	int loaded;                // integer frame "next" holds (-1 before the first record)
 	int rec_frame;             // frame of the next unread record, 0xffff at the end
@@ -1415,47 +1416,58 @@ static void morph_char(DemoChar* dc, float motion_frame)
 
 // ---------------------------------------------------------------- scene lights
 
-// The PC adds the lights DdsPlay (0x4a0f30) sets to the room's own for every character: point lights
-// (0x47ae60), overrides of the record's parallel lights 1 and 2 (0x47b6c0) and a spot in the
-// flashlight's place (0x47b040). 0x508a90 puts them in the characters' light list with the colours as
-// the script gives them, and the list lights a scene's characters as it does any other: chrlight.c.
-// A light is on by the key before the frame, its values run from that key to the next.
-
-static void unit3(float* v)
+static void light_lerp(SceneLight* o, const SceneLight* a, const SceneLight* b, float t)
 {
-	float n = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
-	for (int k = 0; k < 3 && n > 1e-6f; k++)
-		v[k] /= n;
+	for (int k = 0; k < 3; k++) {
+		o->pos[k] = lerp(a->pos[k], b->pos[k], t);
+		o->at[k] = lerp(a->at[k], b->at[k], t);
+		o->col[k] = lerp(a->col[k], b->col[k], t);
+	}
+	for (int k = 0; k < 2; k++) {
+		o->decay[k] = lerp(a->decay[k], b->decay[k], t);
+		o->cone[k] = lerp(a->cone[k], b->cone[k], t);
+	}
+	o->on = b->on;
 }
 
-static void scene_lights(float t)
+// DdsPlay's lights (0x4a0560, 0x4a0f30), with the script's colours as they are: the first three point
+// lights for the characters (0x47ae60), the spot (0x47b040) and the parallels, which travel from their
+// position to the origin (0x47b6c0, numbers 1 and 2).
+int demo_lights(DemoLight* out, int max)
 {
+	int n = 0;
 	S.lights_used = 0;
-	for (int i = 0; i < S.n_lights && i < DEMO_MAX_LIGHTS; i++) {
-		const SceneLight *a = &S.last.light[i], *b = &S.next.light[i];
-		if (!a->on)
+	if (!S.active || !S.h)
+		return 0;
+	float t = blend();
+	for (int i = 0; i < S.n_lights && i < DEMO_MAX_LIGHTS && n < max; i++) {
+		SceneLight l;
+		light_lerp(&l, &S.last.light[i], &S.next.light[i], t);
+		if (!l.on)
 			continue;
-		float pos[3], col[3], dir[3], decay[2];
+		DemoLight* o = &out[n];
+		bool parallel = i >= S.n_point + S.n_spot;
+		o->kind = parallel ? DEMO_PARALLEL : i >= S.n_point ? DEMO_SPOT : DEMO_POINT;
+		o->n = parallel ? i - S.n_point - S.n_spot + 1 : i >= S.n_point ? i - S.n_point : i;
+		if ((o->kind == DEMO_POINT && o->n > 2) || (parallel && o->n > 2))
+			continue;
+		float d = 0.0f;
 		for (int k = 0; k < 3; k++) {
-			pos[k] = lerp(a->pos[k], b->pos[k], t);
-			col[k] = lerp(a->col[k], b->col[k], t);
-			dir[k] = lerp(a->at[k], b->at[k], t) - pos[k];
+			o->dir[k] = parallel ? -l.pos[k] : l.at[k] - l.pos[k];
+			d += o->dir[k] * o->dir[k];
+			o->pos[k] = l.pos[k], o->col[k] = l.col[k];
 		}
-		for (int k = 0; k < 2; k++)
-			decay[k] = lerp(a->decay[k], b->decay[k], t);
-		if (i < S.n_point) {
-			chrlight_scene_point(i, pos, col, decay[0], decay[1]);
-		} else if (i < S.n_point + S.n_spot) {
-			unit3(dir);
-			chrlight_scene_spot(pos, dir, col, decay[0], decay[1], lerp(a->cone[0], b->cone[0], t));
-		} else {                              // a parallel light's position is where it comes from
-			for (int k = 0; k < 3; k++)
-				dir[k] = -pos[k];
-			unit3(dir);
-			chrlight_scene_parallel(i - S.n_point - S.n_spot + 1, dir, col);
-		}
-		S.lights_used++;
+		if (d <= 0.0f && o->kind != DEMO_POINT)
+			continue;
+		d = d > 0.0f ? 1.0f / sqrtf(d) : 0.0f;
+		for (int k = 0; k < 3; k++)
+			o->dir[k] *= d;
+		o->pos[0] += S.h->add_x, o->pos[2] += S.h->add_z;
+		o->start = l.decay[0], o->end = l.decay[1], o->cone = l.cone[0];
+		n++;
 	}
+	S.lights_used = n;
+	return n;
 }
 
 // Where the PC judges a character's lights (0x50d900): its first bone's place. A scene stands every
@@ -1476,7 +1488,6 @@ void demo_draw(const C3D_Mtx* view, int uModelView, int uBones)
 	if (!S.active)
 		return;
 	float t = blend();
-	scene_lights(t);
 	for (int i = 0; i < S.n_chars; i++) {
 		DemoChar* dc = &S.chars[i];
 		if (!dc->model || !S.next.visible[i])
@@ -1512,11 +1523,14 @@ void demo_draw(const C3D_Mtx* view, int uModelView, int uBones)
 		// closet scene) shows him without it, EvProgApartBoss (0x596220) with it
 		if (kind == 0x208)
 			chr_set_parts(dc->model, 0, 0, strcmp(S.key, "sankaku") ? 3 : 0);
+		shadow_cast_demo(dc->model, &model, kind);
 		chr_draw(dc->model, uBones);
 		if (s_light_hook && k != 1.0f)
 			s_light_hook(1.0f);
 	}
 }
+
+bool demo_is(const char* key) { return S.active && !strcmp(S.key, key); }
 
 bool demo_has_kind(int kind)
 {

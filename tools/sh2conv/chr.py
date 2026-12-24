@@ -75,6 +75,15 @@ def textures_of_primitives(m):
     return out
 
 
+def gloss(pr, opaque):
+    """The highlight of a primitive of material type 4 (0x501190): its specular colour / 128 (at most 1,
+    the mean of the channels) in the low byte, its scale (+0x34) x 32 in the high one; 0 for none."""
+    if not opaque or pr.material_type != 4:
+        return 0
+    k = sum(min(max(c / 128.0, 0.0), 1.0) for c in pr.specular) / 3
+    return int(round(k * 255)) | min(255, max(0, int(round(pr.spec_scale * 32)))) << 8
+
+
 def convert_model(m, out_path, tex_slot_of_prim, tex_alpha, src=None):
     """Writes the S3C. src, when a list, receives the .mdl vertex index of every S3C vertex in order
     (palette splitting duplicates vertices; demos.py needs this for the face clusters)."""
@@ -108,7 +117,7 @@ def convert_model(m, out_path, tex_slot_of_prim, tex_alpha, src=None):
             tid = tex_slot_of_prim.get(k)
             ts = slot_of_id[tid] if tid is not None else 0xFFFFFFFF
             flags = (1 if tex_alpha.get(tid) else 0) | (2 if k >= n_opaque else 0) | \
-                (4 if pr.backface_culling else 0) | pr.pose_index << 8
+                (4 if pr.backface_culling else 0) | pr.pose_index << 8 | gloss(pr, k < n_opaque) << 16
             draws.append(struct.pack('<5I', ts, first, len(indices) - first, flags, len(palette)) +
                          bytes(palette) + b'\0' * (PALETTE_MAX - len(palette)))
     if len(verts) > 65536:

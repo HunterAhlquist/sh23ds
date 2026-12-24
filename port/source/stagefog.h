@@ -1,15 +1,16 @@
 #pragma once
 #include <3ds.h>
 #include "envlight.h"
+#include "chrlight.h"
 
 // The fog, clip and map light parts of the stages' PreDraw functions (PC Stage_Data gfw_func, PS2 _anon0
 // { SpecDraw, PreDraw, PostDraw, CharaDraw_Hook }, at +0x34 of each Stage_Data). The PC runs PreDraw
 // every frame before the draw; several stages use it to set the fog distances (0x47cc10 end, 0x47cc20
 // start, 0x47cc30 / 0x47cc40 the factors at end and start) and the clip planes (far 0x945558, near
 // 0x94554c) by the cutscene that is running, which is how a scene sees further than the room's record
-// allows (the hotel from the lake, demo 0x4d). They also set the map's lights 1 and 2 (0x47b6c0) and
-// its ambient terms (0x945650..0x945680); the characters' light (0x47ad10) is not ported, see
-// port/STATUS.md.
+// allows (the hotel from the lake, demo 0x4d). They also set the lights 1 and 2 of the map and of the
+// characters (0x47b6c0; with a negative number the characters' alone), the map's ambient terms
+// (0x945650..0x945680) and how many of the record's point lights the characters get (pointLNum).
 
 // After the room record is loaded: the values a stage falls back to when a scene ends.
 void stagefog_record(const RoomEnv* rec);
@@ -26,6 +27,12 @@ void stagefog_tick(float dt);
 // Bit n set: something replaced the map's light n this frame (0x47ade0). The PC then puts no grey
 // fill light in a dark room with the flashlight off, and leaves its level alone (0x50a7d0).
 int stagefog_lights(void);
+// The spot light an event or a scene has set this frame (0x47b040), NULL when none. In a dark room it
+// takes the flashlight's place on the map, whether that is on or not (0x47b100), with its own colour,
+// falloff and cone.
+const ChrSpot* stagefog_spot(void);
+// The direction the grey light of a dark room travels (0x8a2c00): the camera's view, a little behind.
+const float* stagefog_view(void);
 
 typedef struct {
 	int stage;              // the PC stage number
