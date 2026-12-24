@@ -4502,8 +4502,26 @@ static void oni_standoff(Enemy* e, const EnPlayer* p, float dt)
 static void oni_automatic(Enemy* e, const EnPlayer* p, float dt)
 {
 	bool blow = false;
-	if (e->mlv != ONI_SUICIDE && check_damage(e)) { oni_take_damage(e); blow = true; }
+	if (e->mlv != ONI_SUICIDE && check_damage(e)) {
+		int sub = e->mlv == ONI_CONFUSE ? e->slv : -1;
+		oni_take_damage(e);
+		blow = true;
+		if (sprayed(e) && e->mlv != ONI_FLINCH) {
+			// dazed by the weakest and the best can; no other reaches them (0x4a8d80)
+			if (e->type == 2 && spray_type() == 2) e->hp = 0.0f;     // 0x4bc420
+			e->attacking = sub == 4 && e->attacking;
+			if (sub != 4) go_raw(e, ONI_CONFUSE);
+		} else if (e->mlv == ONI_CONFUSE) {
+			go_raw(e, e->type == 2 ? ONI_CHASE : ONI_WANDER);
+		}
+	}
 	switch (e->mlv) {
+	case ONI_CONFUSE: {                  // 0x4be300
+		static const ConfusedBlow stab = { { 55, 55 }, { 3, 3 }, 17.0f, 23.99f, 30.0f, 15.0f, 1250.0f, ONI_REACH, 0.2f, 16108 };
+		if (confused(e, spray_type() != 0 ? &stab : NULL, p, oni_turn(), dt))
+			go_raw(e, e->type == 2 ? ONI_CHASE : ONI_WANDER);
+		break;
+	}
 	case ONI_WANDER:
 	case ONI_CHASE: {
 		if (e->slv == 0) { anim_set(e, 1); e->path_angle = e->yaw; e->slv = 1; }
@@ -4623,7 +4641,8 @@ static void oni_automatic(Enemy* e, const EnPlayer* p, float dt)
 			if (e->clock <= 0.0f) e->hp = 0.0f, out = s_diff == 2;
 		}
 		Enemy* o = oni_partner(e);
-		if (e->hp <= 0.0f && (!o || o->hp <= 0.0f) && e->mlv != ONI_FLINCH && (!out || blow)) {
+		if (e->hp <= 0.0f && (!o || o->hp <= 0.0f) && e->mlv != ONI_FLINCH && e->mlv != ONI_CONFUSE &&
+		    (!o || o->mlv != ONI_CONFUSE) && (!out || blow)) {
 			e->attacking = false;
 			go_raw(e, ONI_SUICIDE);
 			if (o && o->mlv != ONI_SUICIDE) { o->attacking = false; go_raw(o, ONI_SUICIDE); }
