@@ -317,8 +317,9 @@ enum {
 // 8-frame crossfade from the pose shown (as James' clips, move.c), or mode 2, a cut: while the
 // enemy is younger than 10 anime steps (+0xb), or with the +0x10 bit 0x8000 set, which the Lying
 // Figure's crawl (0x4c4620, enSCUCtrlCrawl) sets round anime 0x1c and the mannequin's drop
-// (0x4c1cd0, 0x4c20f0) from the drop to the landing. The other kinds' 0x8000 cases (the death
-// entries of 0x4b5190, 0x4b9460, 0x4c00a0) are not ported: those clips blend too.
+// (0x4c1cd0, 0x4c20f0) from the drop to the landing. anim_cut_to is the same round one clip: what
+// follows the lunge of a grab (Mary 0x4b5190, the Abstract Daddy 0x4b7160, the Flesh Lip 0x4b9460,
+// Pyramid Head 0x4c00a0). The Mandarin keeps it from one damage to the next (0x4ac890).
 #define EF_CUT 0x8000u
 static void anim_set(Enemy* e, int a)
 {
@@ -337,6 +338,13 @@ static void anim_set(Enemy* e, int a)
 	e->loops = 0;
 	e->loop_limit = 0;
 	e->anim_end = false;
+}
+static void anim_cut_to(Enemy* e, int a)
+{
+	u32 was = e->flags & EF_CUT;
+	e->flags |= EF_CUT;
+	anim_set(e, a);
+	e->flags = (e->flags & ~EF_CUT) | was;
 }
 
 // 0x4c42c0 (Mannequin 0x4c1400): the stand loop plays n / 2 times, n = 6 - 0.2 x level +- up to 2,
@@ -3439,10 +3447,10 @@ static void red_grab(Enemy* e, const EnPlayer* p, float dt)
 		e->attacking = false;
 		if (e->attack_hit && !p->maria && p->alive) {
 			combat_grab_james(meter[s_diff]);
-			anim_set(e, 7);
+			anim_cut_to(e, 7);
 			e->slv = 2;
 		} else {
-			anim_set(e, 9);
+			anim_cut_to(e, 9);
 			e->slv = 4;
 		}
 		return;
@@ -3992,10 +4000,10 @@ static void pap_attack(Enemy* e, const EnPlayer* p, float dt)
 		e->attacking = false;
 		e->vx = e->vz = 0.0f;
 		if (e->attack_hit && combat_held()) {
-			anim_set(e, e->ival ? 4 : 3);
+			anim_cut_to(e, e->ival ? 4 : 3);
 			e->slv = 2;
 		} else {
-			anim_set(e, e->ival ? 32 : 29);
+			anim_cut_to(e, e->ival ? 32 : 29);
 			e->slv = 4;
 		}
 		break;
@@ -5308,12 +5316,12 @@ static void bos_update(Enemy* e, const EnPlayer* p, float dt)
 			if (!e->anim_end) break;
 			e->attacking = false;
 			e->vx = e->vz = 0.0f;
-			if (e->attack_hit && combat_held()) { anim_set(e, 3); e->slv = 2; }
-			else { anim_set(e, 6); e->slv = 4; }
+			if (e->attack_hit && combat_held()) { anim_cut_to(e, 3); e->slv = 2; }
+			else { anim_cut_to(e, 6); e->slv = 4; }
 			break;
 		}
 		case 2:
-			if (e->anim_end) { anim_set(e, 4); e->slv = 3; }
+			if (e->anim_end) { anim_cut_to(e, 4); e->slv = 3; }
 			break;
 		case 3:
 			combat_hold_damage(0.2f, dt);
@@ -5484,6 +5492,7 @@ static void arm_update(Enemy* e, const EnPlayer* p, float dt)
 		if (e->slv == 0) {
 			reduce_hp(e);
 			e->attacking = false;
+			e->flags &= ~EF_CUT;
 			int id = e->last_atk;
 			bool b = !(e->anim == 1 || e->anim == 6 || e->anim == 8 || e->anim == 9) &&
 			         ((e->anim < 2 || e->anim > 5) || ((frame_in(e) > 8.0f) != (e->ival != 0)));
@@ -5497,7 +5506,7 @@ static void arm_update(Enemy* e, const EnPlayer* p, float dt)
 		if (e->slv == 1) {
 			if (check_damage(e)) reduce_hp(e);
 			if (!e->anim_end) break;
-			if (!is_dead(e)) { set_timer(e, 0); e->amb_n = 0; go_raw(e, ARM_WANDER); break; }
+			if (!is_dead(e)) { set_timer(e, 0); e->amb_n = 0; e->flags |= EF_CUT; go_raw(e, ARM_WANDER); break; }
 			anim_set(e, (e->ival4 == 6 || e->ival4 == 8 || e->ival4 == 9) ? 12 : 13);
 			mark_killed(e);
 			e->dead_flag = true;
@@ -6185,11 +6194,14 @@ static void ike_update(Enemy* e, const EnPlayer* p, float dt)
 				combat_grab_james(meter[s_diff]);
 			if (!e->anim_end) break;
 			e->attacking = false;
-			if (e->attack_hit && combat_held()) { anim_set(e, 4); set_timer(e, 120); e->slv = 2; }
-			else { anim_set(e, 5); e->slv = 3; }
+			if (e->attack_hit && combat_held()) { anim_cut_to(e, 3); e->slv = 2; }
+			else { anim_cut_to(e, 6); e->slv = 4; }
 			break;
 		}
-		case 2:
+		case 2:                                             // takes him up, then holds him
+			if (e->anim_end) { anim_cut_to(e, 4); set_timer(e, 120); e->slv = 3; }
+			break;
+		case 3:
 			combat_hold_damage(0.2f, dt);
 			if (reduce_timer(e, ticks) <= 0) {
 				play_at(e, 18504 + (int)(rnd() * 1.99f));   // 0x4848: the gasp
@@ -6201,9 +6213,9 @@ static void ike_update(Enemy* e, const EnPlayer* p, float dt)
 				go_raw(e, IKE_LIFT);
 				break;
 			}
-			if (!combat_held()) { anim_set(e, 5); e->slv = 3; }
+			if (!combat_held()) { anim_set(e, 5); e->slv = 4; }
 			break;
-		case 3:
+		case 4:
 			if (e->anim_end) go_raw(e, IKE_CHASE);
 			break;
 		}
