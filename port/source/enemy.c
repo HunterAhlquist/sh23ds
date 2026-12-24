@@ -843,6 +843,7 @@ static void open_corpse(Enemy* e)
 
 static void start_dying(Enemy* e)
 {
+	e->radio = false;                // 0x4a63d0 (see death_throes)
 	open_corpse(e);
 	go(e, SCU_DYING);
 }
@@ -1247,8 +1248,11 @@ static void scu_damage(Enemy* e, const EnPlayer* p, float dt)
 	go(e, SCU_DOWN);
 }
 
+// The Down states clear +0x148 bit 0 on the way into the throes or dying (0x4a63d0 in 0x4c6900,
+// 0x4c3250, 0x4bae80, 0x4b7750), so a body in its throes is silent on the radio.
 static void death_throes(Enemy* e)          // 0x4c4310
 {
+	e->radio = false;
 	set_timer(e, 200);
 	e->cnt = 0;
 	e->cnt_max = (u8)(4 + (int)(rnd() * (s_diff + 2)));
@@ -1861,11 +1865,14 @@ static void mkn_attack_hit(Enemy* e, const EnPlayer* p)
 	}
 }
 
+// 0x4c18f0. The radio counts it only from the moment it is hit or strikes (0x4a63c0), never while
+// it stands frozen.
 static void mkn_stay(Enemy* e, const EnPlayer* p, float dt)
 {
 	(void)dt;
 	if (check_damage(e)) {
 		size_upright(e, false);
+		e->radio = true;
 		go(e, SCU_DAMAGE);
 		return;
 	}
@@ -1883,6 +1890,7 @@ static void mkn_stay(Enemy* e, const EnPlayer* p, float dt)
 		int w = mkn_wake(e, p);
 		if (w == 2) {
 			comm_add(e->x, e->z, 1000.0f, 2, 2);
+			e->radio = true;
 			if (e->type == 0) e->type = 1;
 			go(e, SCU_ATTACK);
 			return;
@@ -1900,6 +1908,7 @@ static void mkn_stay(Enemy* e, const EnPlayer* p, float dt)
 		if (reduce_timer(e, (int)(dt * 60.0f + 0.5f)) > 0)
 			return;
 		comm_add(e->x, e->z, 1000.0f, 2, 2);
+		e->radio = true;
 		e->rate = 1.0f;
 		e->path_angle = e->yaw;
 		e->attacking = true;
@@ -1916,6 +1925,43 @@ static void mkn_stay(Enemy* e, const EnPlayer* p, float dt)
 		e->attacking = false;
 		if (e->type == 0) e->type = 1;
 		go(e, SCU_PRECAUTION);
+		return;
+	}
+}
+
+// 0x4c1bb0, state 1: lies in wait (status 9, type 6), still, out of James' aim, deaf to blows and
+// silent on the radio, until a program wakes it (0x4a8750 mode 2 sets type 7: EvProgGetLight, when
+// James takes the flashlight in Wood Side room 205). Then it gets up face up with a cry and comes on
+// the radio, and once up looks about (Precaution).
+static void mkn_event(Enemy* e, const EnPlayer* p, float dt)
+{
+	(void)p, (void)dt;
+	switch (e->slv) {
+	case 0:
+		anim_set(e, 27);                 // 5133, lies still face up (EnMKNAnime 0x8930dc)
+		e->flags |= 0x10000;             // 0x4a6440: blows are ignored
+		e->no_target = true;             // 0x4a6460
+		e->slv = 1;
+		return;
+	case 1:
+		if (e->type != 7)
+			return;
+		e->radio = true;                 // 0x4a63c0
+		anim_set(e, 23);                 // 5121, gets up face up (0x8930cc)
+		e->no_target = false;            // 0x4a6470
+		size_upright(e, false);          // 0x4a5f10 150, 800, 750, 750
+		play_at(e, 12505 + (int)(rnd() * 4.0f));   // 0x30d9 + rnd x 4
+		// 0x4a5860 picks 4 for the game modes 9..13 (DAT_01f7d550 +0x24); type 4 is not ported
+		// (mkn_init never sets it), so this is its plain 1
+		e->type = 1;
+		e->slv = 2;
+		return;
+	case 2:
+		if (!e->anim_end)
+			return;
+		reset_damage(e);                 // 0x4a5e40
+		e->flags &= ~0x10000u;           // 0x4a6450
+		go_raw(e, MKN_PRECAUTION);
 		return;
 	}
 }
@@ -2113,7 +2159,8 @@ static void mkn_update(Enemy* e, const EnPlayer* p, float dt)
 		return;
 	switch (e->mlv) {
 	case MKN_STAY: mkn_stay(e, p, dt); break;
-	case MKN_EVENT: case MKN_FALL: case MKN_FALL2: go_raw(e, MKN_STAY); break;   // event drops, not ported
+	case MKN_EVENT: mkn_event(e, p, dt); break;
+	case MKN_FALL: case MKN_FALL2: go_raw(e, MKN_STAY); break;   // the drops from above, not ported
 	case MKN_WANDER: mkn_wander(e, p, dt); break;
 	case MKN_PRECAUTION: mkn_precaution(e, p, dt); break;
 	case MKN_CHASE: mkn_chase(e, p, dt); break;
@@ -2168,9 +2215,10 @@ static void mkn_init(Enemy* e, int status)
 		set_size(e, 250.0f, 200.0f, true);
 		return;
 	case 9:
-		// lies in wait (event state 1 in the PC, it gets up when the story says so): wakes like a
-		// standing mannequin here
+		// lies in wait for its program (0x4c16ce: type 6, state 1 Event, mkn_event)
 		e->type = 6;
+		go_raw(e, MKN_EVENT);
+		anim_set(e, 27);
 		scale = 0.7f;
 		break;
 	case 10: case 11: scale = 1.0f; break;   // drops from the ceiling (not ported): stands instead
@@ -3310,7 +3358,7 @@ static void red_init(Enemy* e, int status)
 		e->clock = fight[s_diff];
 		break;
 	case 12: e->ctrl = 4; e->type = 0; anim_set(e, 10); break;   // behind the bars
-	case 15: e->ctrl = 4; e->type = 1; break;                    // the roof
+	case 15: e->ctrl = 4; e->type = 1; e->radio = false; break;  // the roof (0x4bf2d0 leaves +0x148 bit 0)
 	default: e->type = 0; break;
 	}
 }
@@ -3465,8 +3513,12 @@ static void pap_chase(Enemy* e, const EnPlayer* p, float dt)   // 0x4b6d10
 }
 
 // 0x4b6980 / 0x4b65e0: the labyrinth ones walk about until James comes into their narrow view.
+// Straight (0x4b6980) is where one comes on the radio (0x4a63c0): when it is hit, or when James is
+// close enough to lunge at. Nothing else of this kind sets the bit.
 static void pap_wander(Enemy* e, const EnPlayer* p, float dt)
 {
+	if (e->mlv == PAP_STRAIGHT && check_damage(e))
+		e->radio = true;
 	pap_damage_check(e);
 	if (e->mlv != PAP_WANDER && e->mlv != PAP_STRAIGHT) return;
 	if (e->slv == 0) {
@@ -3486,8 +3538,10 @@ static void pap_wander(Enemy* e, const EnPlayer* p, float dt)
 	e->yaw = e->path_angle;
 	e->rate = pap_walk_rate(e);
 	int s = pap_sense(e, p);
-	if (s == 2) go_raw(e, PAP_ATTACK);
-	else if (s == 1 || (e->mlv == PAP_WANDER && e->p_dist < 1000.0f)) go_raw(e, PAP_CHASE);
+	if (s == 2) {
+		if (e->mlv == PAP_STRAIGHT) e->radio = true;
+		go_raw(e, PAP_ATTACK);
+	} else if (s == 1 || (e->mlv == PAP_WANDER && e->p_dist < 1000.0f)) go_raw(e, PAP_CHASE);
 	pap_recover(e, dt);
 }
 
@@ -4938,6 +4992,11 @@ static void nest_update(Enemy* e, const EnPlayer* p, float dt)
 
 static void kind_init(Enemy* e, int status)
 {
+	// +0x148 bit 0, counted by the radio: set by the inits of the Lying Figure (0x4c46c0), creeper
+	// (0x4ae1f0), nurse (0x4ba1e0), Pyramid Head (0x4bf2d0), the other one (0x4bbe50) and the
+	// Mandarin (0x4ac770). The Mannequin (0x4c15c0) and the Abstract Daddy (0x4b6390) leave it for
+	// when they notice James; the nests' inits (0x4adc10, 0x4ade20) never set it
+	e->radio = !(e->kind == EN_KIND_MKN || e->kind == EN_KIND_PAP || e->kind == EN_KIND_NEST);
 	switch (e->kind) {
 	case EN_KIND_RED: red_init(e, status); break;
 	case EN_KIND_PAP: pap_init(e, status); break;
@@ -5837,7 +5896,7 @@ static void scu_init(Enemy* e, int status)
 		set_hp(e, 1.0f, 1.0f);
 		return;
 	case 16: e->type = 0x40; scale = 0.8f; break;       // 0x4c4944: dies the first time it is knocked down
-	case 17: e->type = 0x41; e->ctrl = 4; return;        // 0x4c4950
+	case 17: e->type = 0x41; e->ctrl = 4; e->radio = false; return;   // 0x4c4950, before 0x4a63c0
 	default: break;
 	}
 	set_hp(e, scale * vitality[s_diff], scale * endurance[s_diff]);
@@ -5922,6 +5981,22 @@ void enemy_exit(void)
 			anim_free(&s_mdl[m].anim);
 		}
 		s_mdl[m].loaded = s_mdl[m].tried = false;
+	}
+}
+
+// 0x4a8750 mode 2: every Mannequin (PC kind 2) lying in wait (type 6) gets up (type 7, mkn_event);
+// with arg 1 a type 4 one is sent there too, but the port never makes type 4 (mkn_init). Mode 4 is
+// the hospital chaser's route (EvProgChaseInHospital1st..), which oni_chase_event reads from flags
+// 244..247; modes 0, 1 and 3 have no caller.
+void enemy_event_switch(int mode, int arg)
+{
+	(void)arg;
+	if (mode != 2)
+		return;
+	for (int i = 0; i < ENEMY_MAX; i++) {
+		Enemy* e = &s_en[i];
+		if (e->used && e->kind == EN_KIND_MKN && e->type == 6)
+			e->type = 7;
 	}
 }
 
@@ -6472,8 +6547,8 @@ void enemy_hit_cylinder(const Enemy* e, float* x, float* z, float* r, float* top
 
 void enemy_damage(Enemy* e, int attack_id, float ap, float sp, float dir_x, float dir_z)
 {
-	if (!enemy_alive(e))
-		return;
+	if (!enemy_alive(e) || e->no_target)
+		return;          // a Mannequin lying in wait takes no blows (+0x148 bits 1 and 0x40, mkn_event)
 	if (attack_id >= 31 && attack_id <= 40 && !enemy_is_down(e))
 		return;          // stomps only count on a body on the floor (0x4a8d80)
 	if (attack_id == 8 || attack_id == 9) {

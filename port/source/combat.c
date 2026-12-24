@@ -1057,7 +1057,7 @@ bool combat_look_target(const CombatBody* b, const float (*pts)[3], int npts, fl
 	bool found = false;
 	for (int i = 0; i < enemy_count(); i++) {
 		Enemy* e = enemy_get(i);
-		if (!enemy_alive(e) || !in_sight(b, e))
+		if (!enemy_alive(e) || e->no_target || !in_sight(b, e))   // +0x148 bit 1 (0x54328b)
 			continue;
 		float d = hypotf(e->x - *b->x, e->z - *b->z);
 		if (d >= bd || !clear_line(b, e))
@@ -1114,7 +1114,7 @@ void combat_scan(const CombatBody* b)
 	float d[ENEMY_MAX];
 	for (int i = 0; i < enemy_count() && s_ncand < ENEMY_MAX; i++) {
 		Enemy* e = enemy_get(i);
-		if (!enemy_alive(e) || !in_sight(b, e))
+		if (!enemy_alive(e) || e->no_target || !in_sight(b, e))   // +0x148 bit 1 (0x5425a5, 0x5427a6)
 			continue;
 		float de = dist3(b, e);
 		int k = s_ncand++;

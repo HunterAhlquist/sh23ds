@@ -108,6 +108,11 @@ typedef struct {
 	bool attack_hit;         // already hit James during this attack
 	bool maria_hit;          // already hit Maria during this attack
 	bool dead_flag;
+	// EnLOCAL +0x148 bits 0 and 1. radio: James' radio counts it (0x4a6ce0 reads it; 0x4a63c0 sets
+	// it, 0x4a63d0 clears it). Most kinds set it in their init; a Mannequin (0x4c15c0) and an
+	// Abstract Daddy (0x4b6390) only once they notice James or are hit, so a still one is silent.
+	// no_target: James' aim and blows pass it by (0x542xxx test it; 0x4a6460 sets, 0x4a6470 clears)
+	bool radio, no_target;
 	// the crossfade into a new anim (enAnimeSet 0x4a9920): seconds the enemy has played (the PC's
 	// +0xb count, no blend in its first 10 frames), a new anim waiting for enemy_draw to start the
 	// blend, whether that one cuts in instead, and whether its blend history is set up
@@ -146,6 +151,9 @@ void enemy_event_create(int status, float x, float y, float z, float yaw, float 
 void enemy_event_remove(void);                                                // 0x53a350
 void enemy_event_prefetch(void);          // start reading its model before it is needed
 void enemy_event_tick(float dt);          // that figure, while a scene or the program holds the game
+// 0x4a8750: a stage program wakes the enemies that wait for it. Mode 2 is the Mannequins lying in
+// wait (status 9, EvProgGetLight); the others are not used by a program the port runs this way.
+void enemy_event_switch(int mode, int arg);
 
 // Draws with the skinning program bound (James' draw state: same light environment).
 // dt: the time the poses move on (0 for the second eye of a 3D frame, which draws the same poses)

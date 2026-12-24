@@ -397,7 +397,11 @@ Ordered by weight. Each line names where the work starts.
   - EvProgMaryBeforeBattle's swap between Mary and the boss during its scene (0x43eac0, 0x43fe30,
     0x440c80, 0x574860). The port only deletes Mary when the scene ends.
   - Tested in Azahar only for Angela at the graves (stage 4) and Mary on the bed (stage 49).
-- Enemies (`enemy.c`): Mannequin event drops and ceiling drops (status 10 / 11 stand instead), confused
+- Radio (`radio.c`, 0x4a6ce0): +0x148 bit 2, one on the floor (x0.8), is read as `enemy_is_down`, not
+  tracked bit by bit. By the PC's code the Abstract Daddy boss (status 6, which starts in Chase) never
+  sets bit 0, so it is silent on the radio; not checked against footage. The Mannequin type 4 of
+  0x4a5860 (game modes 9..13) is not made, so 0x4a8750 mode 2's arg 1 branch for it is left out.
+- Enemies (`enemy.c`): Mannequin ceiling drops (status 10 / 11 stand instead), confused
   enemies fighting each other, the Abstract Daddy's confuse state, the oni's Hyper Spray reaction,
   creepers climbing from a wall onto the ceiling or slopes, Eddie's deepest cover (0x4aa800; the freezer's
   carcasses are not in the collision), Mary's moths steering one by one and leaving by the exits

@@ -52,6 +52,7 @@ void radio_set_volume(int volume)
 
 void radio_set_mode(int mode) { s_mode = mode >= RADIO_ENEMIES && mode <= RADIO_FORCED ? mode : RADIO_ENEMIES; }
 int radio_mode(void) { return s_mode; }
+float radio_level(void) { return fmaxf(fmaxf(s_lvl[0], s_lvl[1]), fmaxf(s_lvl[2], s_lvl[3])); }
 
 void radio_set_point(const float pos[3]) { memcpy(s_point, pos, sizeof s_point); }
 
@@ -98,18 +99,22 @@ static const float TABLE[16][8] = {
 	{ 0 },
 };
 
-// 0x4a6ce0: how much an enemy counts for the radio (EnLOCAL +0x94). 0 leaves it out.
+// 0x4a6ce0: how much an enemy counts for the radio (EnLOCAL +0x94). 0 leaves it out. 0x4a88e0 runs
+// it for the kinds 1..11 only, so the creeper nests (13, 14) never count. Past the plain Pyramid
+// Head, an enemy counts only while its +0x148 bit 0 is set (Enemy.radio): a Mannequin standing or
+// lying still, an Abstract Daddy that hasn't noticed James, a body or one in its throes is silent.
+// The 0.8 is for one on the floor (bit 2, which the Down and Crawl states set; enemy_is_down here).
 static float radio_factor(const Enemy* e, int type)
 {
-	if (!e->used)
+	if (!e->used || type < 1 || type > 11)
 		return 0.0f;
-	if (type == 4)
-		return e->type == 0 ? 1.0f : 0.0f;                       // Pyramid Head, only the plain one (+4 == 0)
-	if (type == 5 || type == 7 || type == 9 || type == 11)
-		return 0.0f;                                             // the spear one, Flesh Lip, Eddie, Mary
+	if (type == 4 && e->type == 0)
+		return 1.0f;                                             // Pyramid Head, the plain one (+4 == 0)
+	if (type == 4 || type == 5 || type == 7 || type == 9 || type == 11 || !e->radio || !enemy_alive(e))
+		return 0.0f;                                             // the others, the spear one, Flesh Lip, Eddie, Mary
 	if (type == 3 && e->type != 6)
 		return 0.5f;
-	return enemy_alive(e) ? 1.0f : 0.8f;                         // a body (+0x148 bit 2) counts less
+	return enemy_is_down(e) ? 0.8f : 1.0f;
 }
 
 // What an enemy adds to the crowd that decides whether the last track sounds (0x48cbc0 switch).
