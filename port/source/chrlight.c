@@ -1,4 +1,5 @@
 #include "chrlight.h"
+#include "stagefog.h"
 #include "chr.h"
 #include "textcache.h"
 #include "profile.h"
@@ -71,6 +72,7 @@ static struct {
 	bool active, james_light;
 	C3D_Mtx view;
 	float amb[3], bright, level;
+	float amb_now[3];                // the last character's, after its stage's hook (stagefog_chara)
 	ChrFlash flash;
 	int used;
 	char status[96];
@@ -530,8 +532,14 @@ static int by_influence(const void* a, const void* b)
 }
 
 
+static const float* s_stands;            // chrlight_stands
+
+void chrlight_stands(const float* pos) { s_stands = pos; }
+
 void chrlight_at(const float pos[3], bool james)
 {
+	const float* stands = s_stands ? s_stands : pos;
+	s_stands = NULL;
 	if (!L.active)
 		return;
 	C3D_LightEnvBind(L.env);             // (a scene's own lights may have been bound meanwhile)
@@ -564,6 +572,9 @@ void chrlight_at(const float pos[3], bool james)
 			g++;
 		}
 	}
+	float amb[3] = { L.amb[0], L.amb[1], L.amb[2] };
+	stagefog_chara(O.map_id, stands, amb, pcol, g);
+	memcpy(L.amb_now, amb, sizeof L.amb_now);
 	// points and spots by influence (0x50c3d0 with the character radius 800, 0x50ce10)
 	Pick pick[NSLOT];
 	int n = 0;
@@ -603,7 +614,7 @@ void chrlight_at(const float pos[3], bool james)
 	if (masked && masked_top(masked) > 0.7f * top)   // it has no material colour
 		top = masked_top(masked) / 0.7f;
 	chr_light_range(top * L.bright * 0.7f > 2.0f ? 4 : 2);
-	chr_light_ambient(L.env, L.amb[0], L.amb[1], L.amb[2]);
+	chr_light_ambient(L.env, amb[0], amb[1], amb[2]);
 	for (int i = 0; i < g; i++)
 		set_parallel(&L.light[i], pdir[i], pcol[i]);
 	for (int i = 0; i < e; i++)          // packed after the parallels: lights g, g + 1, ...
@@ -621,7 +632,7 @@ void chrlight_at(const float pos[3], bool james)
 	else
 		chr_light_gloss(NULL, NULL, 0.0f);
 	snprintf(L.status, sizeof L.status, "chr lights %d par %d extra x%d amb %.2f %.2f %.2f", g, e, chr_light_range_now(),
-	         L.amb[0], L.amb[1], L.amb[2]);
+	         amb[0], amb[1], amb[2]);
 }
 
 // Port only, no PC counterpart (port/STATUS.md section 3): one more point light for the character
@@ -646,7 +657,7 @@ void chrlight_add_point(const float pos[3], const float col[3], float start, flo
 void chrlight_ambient_scale(float k)
 {
 	if (L.active)
-		chr_light_ambient(L.env, L.amb[0] * k, L.amb[1] * k, L.amb[2] * k);
+		chr_light_ambient(L.env, L.amb_now[0] * k, L.amb_now[1] * k, L.amb_now[2] * k);
 }
 
 void chrlight_end(void)

@@ -1626,6 +1626,7 @@ void demo_draw(const C3D_Mtx* view, int uModelView, int uBones)
 		float k = char_light(dc);
 		float root[3];
 		root_place(dc->model, p, root);
+		chrlight_stands(p);
 		chrlight_at(root, dc->rec->kind >= 0x100 && dc->rec->kind <= 0x103);
 		if (s_light_hook && k != 1.0f)
 			s_light_hook(k);

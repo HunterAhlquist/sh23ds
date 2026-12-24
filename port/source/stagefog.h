@@ -46,6 +46,14 @@ typedef struct {
 	float view[3];          // the camera's direction (0x47dd90); 0 0 0: taken from the camera to James
 } StageFogIn;
 
+// CharaDraw_Hook, which the PC calls for each character once its lights are gathered (0x50e6d0, 0x50e690):
+// map_id: the room's (glb << 16 | number); pos: where the character stands; amb: its ambient light;
+// col: the colours of its n parallel lights. Two stages have one:
+// 5 (0x59eea0): characters far down the tunnel darken in the scenes 6 and 7;
+// 11 (0x596b30): Blue Creek 208/209 (ap72), whose window light fades with the way from the window. Its
+// second half, the tunnel's rule for a scene 6, is left out: stage 11 has no such scene.
+void stagefog_chara(int map_id, const float pos[3], float amb[3], float (*col)[3], int n);
+
 // Once per frame before the projection is built. Writes the PC globals' counterparts in e and
 // returns true when a fog or clip value changed (the lights and ambient terms are read each frame).
 bool stagefog_frame(RoomEnv* e, const StageFogIn* in);

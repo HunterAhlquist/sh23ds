@@ -741,10 +741,33 @@ void stagefog_record(const RoomEnv* rec)
 	s_have_rec = true;
 }
 
+static int s_chara_stage, s_chara_demo;  // this frame's, for stagefog_chara
+
+void stagefog_chara(int map_id, const float pos[3], float amb[3], float (*col)[3], int n)
+{
+	float x = pos[0], z = pos[2];
+	if (s_chara_stage == 5 && (s_chara_demo == 6 || s_chara_demo == 7) && z >= 49000.0f) {
+		// 0x59eea0: 0.6 (0x8e9b3c) at 49000 to 0.01 (0x8e9b38) 4000 further on
+		float k = (z - 49000.0f) * (0.01f - 0.6f) * 0.00025f + 0.6f;
+		for (int i = 0; i < 3; i++)
+			amb[i] *= k > 0.0f ? k : 0.0f;   // (the PC goes on below 0, which its shader clamps)
+	}
+	if (s_chara_stage == 11 && map_id == 0x90048 && x >= 18000.0f)
+		for (int i = 0; i < n; i++)
+			if (col[i][0] == 2.0f) {         // the window's, the only one of that colour in the record
+				// 0x596b6c: 2 at 18000 to 0.1 at 22000, or at 20600 in the rooms beyond z -98500
+				float v = z <= -98500.0f ? 0.1f - (x - 22000.0f) * 0.000475f
+				                         : 0.1f - (x - 20600.0f) * 0.00073076924f;
+				col[i][0] = col[i][1] = col[i][2] = v;
+				break;
+			}
+}
+
 bool stagefog_frame(RoomEnv* e, const StageFogIn* in)
 {
 	Out o = { e, false };
 	int d = in->demo < 0 ? 0 : in->demo, stage = in->stage;
+	s_chara_stage = stage, s_chara_demo = d;
 	float timer = in->timer;
 	const float* cam = in->cam;
 	bool flag251 = ev_flag(251);

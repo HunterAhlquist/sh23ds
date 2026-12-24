@@ -55,7 +55,10 @@ void chrlight_at(const float pos[3], bool james);
 void chrlight_add_point(const float pos[3], const float col[3], float start, float end);
 // After the characters: their lights off, the game's environment bound again.
 void chrlight_end(void);
-// Scales the ambient of the next characters (demo.c's EnemyRevealLighting factor), 1 = normal.
+// Where the next chrlight_at's character stands, for its stage's hook (stagefog_chara), when that is not the
+// place its lights are picked at: a scene's character, whose motion carries it away from there.
+void chrlight_stands(const float* pos);
+// Scales the ambient of the character set up last (demo.c's EnemyRevealLighting factor), 1 = normal.
 void chrlight_ambient_scale(float k);
 const char* chrlight_status(void);
 // 0x507e00 for a model at pos in the room loaded now: the strongest point or spot light it would be

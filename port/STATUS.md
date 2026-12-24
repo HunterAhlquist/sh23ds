@@ -369,8 +369,9 @@ Ordered by weight. Each line names where the work starts.
   (`chrlight.c`); the record's point light of 0x6000d for stages 48 to 51 is not in the pack. Not ported:
   the reflection light of demo 0x15 (0x5945d0), whose direction is only known as the scene runs.
   The stage state 0x48c9d0 (Ghidra's "RadioNoise") is ported in `stagefog.c` for them. SpecDraw is
-  empty but for stage 51's clip (ported). CharaDraw_Hook, which darkens characters far down the
-  tunnel (stage 5 0x59eea0, scenes 6 and 7) and at the edge of stage 11 (0x596b30), is not run. The
+  empty but for stage 51's clip (ported). CharaDraw_Hook (`stagefog_chara`) darkens the characters in the
+  tunnel's scenes 6 and 7 (stage 5, 0x59eea0) and away from the window of Blue Creek 208/209 (stage 11,
+  0x596b30, whose copy of the tunnel's rule for a scene 6 it never plays is left out). The
   draw the PC adds before the scene of stages 48 to 51 (0x441530, a black square under the tower) is
   left out: Enhanced Edition removes it from the fight, and it does not show from the stairs.
 - The 2D filters (`screenfx.c`, `picture.c`; the stages' PostDraw functions and the dispatcher
