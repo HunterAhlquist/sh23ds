@@ -15,6 +15,7 @@
 #include "stagemdl.h"
 #include "npc.h"
 #include "sfx.h"
+#include "radio.h"
 #include "enemy.h"
 #include "game/view/sh2cam.h"
 #include "room.h"
@@ -280,6 +281,9 @@ static void stage_init(int stage)
 		break;
 	case 15:                             // 0x591da0
 		p_clear(15);
+		break;
+	case 46:                             // 0x575b00: the static EvProgVideoReplay forced ends here
+		radio_set_mode(RADIO_ENEMIES);
 		break;
 	// The last boss's stages hold the music they load (0x1f837d0) until EvProgMaryBeforeBattle lets
 	// it start with the scene (prog_hotel.c), so the boss theme opens on its intro there.

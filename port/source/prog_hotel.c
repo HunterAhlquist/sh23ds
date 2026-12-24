@@ -1,6 +1,7 @@
 #include "npc.h"
 #include "prog_int.h"
 #include "sfx.h"
+#include "radio.h"
 #include "i18n.h"
 #include "bgm.h"
 #include "stagemdl.h"
@@ -768,6 +769,7 @@ static int s42_video_replay(Prog* p)
 		p_set(527);                     // FLAGW_512 |= 0x8000
 		p_set(627);                     // FLAGW_608 |= 0x80000
 		p_place(59947.35f, 0.0f, 19132.5f, 3.1415927f);
+		radio_set_mode(RADIO_FORCED);   // DAT_01f7d584 = 3: static, radio off or not, until stage 46
 		p_lock(p, false);
 	PROG_END(p)
 }

@@ -10,6 +10,7 @@
 #include "demo.h"
 #include "playtest.h"
 #include "sfx.h"
+#include "radio.h"
 #include <math.h>
 #include <string.h>
 
@@ -389,6 +390,11 @@ void prog_stagesnd_scene(int stage, float dt)
 		s_scene_t = demo_timer();
 		if (was <= 295.0f && s_scene_t > 295.0f)
 			play_at(0x44c9, 1.0f, PLACE(59596.75f, -26.75f, 18650.0f));    // 0x8cc13c
+	} else if (stage == 42 && no == 0x52) {
+		// EvProgVideoReplay (0x577fa0): past frame 5950 (0x712f48) of the scene after the tape the
+		// radio's static is forced (DAT_01f7d584 = 3)
+		if (demo_timer() > 5950.0f)
+			radio_set_mode(RADIO_FORCED);
 	} else if (stage == 39 && no == 0x4f && (s_scene_t += dt) > 1.0f) {
 		s_scene_t -= 1.0f;
 		play_at(0x44c5, 0.8f, PLACE(-60360.0f, -595.5f, -18637.0f));
