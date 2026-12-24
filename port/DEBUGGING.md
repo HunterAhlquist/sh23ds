@@ -101,7 +101,10 @@ to `stall.txt` in the pack folder: how long, the frame, the last second's timing
 the loop's last 32 steps (the frame's parts, each door step, frame begin and end) with their time
 before the last one. The last step names where the main thread stopped: `frame begin: waits for the
 GPU` is a GPU hang, a door step is the room load. No `stall.txt` after a freeze means the whole
-process stopped (`svcBreak` or a fault, which Luma may dump to `/luma/dumps/arm11`). The HOME Menu
+process stopped (`svcBreak` or a fault, which Luma may dump to `/luma/dumps/arm11`). A development
+build (`tools/console/build.sh`) writes those, and a loop that stands for 30 seconds, to `crash.txt` with
+the registers and callers and then restarts the console; `tools/console/console.py crash` prints it with
+function names (`TESTING.md`, "Hands-free console tests"). The HOME Menu
 pauses the loop too, so a stop while it was open is not a freeze. perf.txt's `boot` line gives the
 linear and malloc heaps the console handed out: 91 MB and 32 MB in the New 3DS's 124 MB mode, about
 47 MB and 15 MB in the 64 MB mode (a `.3dsx` from the Homebrew Launcher), where the PC-size textures

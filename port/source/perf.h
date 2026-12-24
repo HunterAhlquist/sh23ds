@@ -1,5 +1,6 @@
 #pragma once
 #include <3ds.h>
+#include <stddef.h>
 
 // Frame timing and memory logging for tuning on real hardware (port/PERFORMANCE.md).
 // debug.txt "perflog 1" appends a line per second to <pack>/perf.txt, "memlog 1" a line per room
@@ -38,3 +39,4 @@ const char* mem_log(const char* what);
 // string literal; it costs a store.
 void perf_crumb(const char* step);
 void perf_watchdog_start(void);
+void perf_crumbs_text(char* out, size_t size);   // the last steps as text, for crash.txt (devlink.h)

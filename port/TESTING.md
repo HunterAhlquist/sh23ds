@@ -144,6 +144,54 @@ without the flashlight (57 in lit rooms, 52 in dark rooms shown by a room light)
 model (`pt pickup <i> shot`, `pt view <x y z>`, the models' rooms from the converter's room lookup)
 into `.lr3ds/playtest/audit/`.
 
+## Hands-free console tests
+
+`tools/console/console.py` puts builds and pack files on a New 3DS, runs playtest scripts there and gets
+the logs back without anyone touching the console. The parts, all 3DS-only:
+
+- **The boot agent** (`tools/console/agent/`) takes the place of `/boot.3dsx`, which Luma3DS starts
+  whenever a `.3dsx` ends. It keeps the link open on TCP port 17492. START opens the Homebrew
+  Launcher, kept as `/boot_launcher.3dsx`; SELECT+X held for 3 seconds puts it back for good, as
+  `console.py uninstall` does.
+- **The development build** (`port/build.sh DEVLINK=1`, `port/sh23ds-dev.3dsx`) has the same link in
+  the game (`port/source/devlink.c`). Releases are built without it.
+- **Recovery**: a crash in the game's own code, `svcBreak` or a main loop that stands for 30 seconds
+  writes `crash.txt` (registers, the callers on the stack, the loop's last steps) and restarts the
+  console. With Luma's autoboot it comes back in the agent. A crash in the system's own code still ends
+  on Luma's screen, which waits for a button.
+
+Set up once:
+
+1. `tools/console/build.sh`
+2. Press Y in the Homebrew Launcher, then `N3DS_IP=<address> tools/console/console.py install`. It
+   makes the key both sides share (`.lr3ds/console/devlink.key`, on the card in
+   `/3ds/sh23ds/devlink.key`); without it the console refuses every command.
+3. In Luma's configuration (hold SELECT while the console starts) set the homebrew autoboot to 3DS
+   (`autoboot_mode = 3ds` in `/luma/config.ini`), so that a restart ends in the agent.
+4. Leave the console on its charger with the Wi-Fi on.
+
+Then, from any checkout:
+
+| Command | What it does |
+| --- | --- |
+| `console.py test c01_prologue c02_town` | the build and each script, logs in `.lr3ds/console/<time>-<name>/`, exit code 1 when one fails |
+| `console.py test scene.txt --seconds 40` | the same with any `debug.txt` (a `spawn` and some `dumpframe` lines), stopped after 40 s |
+| `console.py run` | the build with the console's own `debug.txt`, for playing by hand |
+| `console.py sync --dry-run`, `sync` | the pack files that differ from the test SD card's pack (`--pack` for another); `test --sync` and `run --sync` do it first |
+| `console.py info`, `log`, `crash` | what runs, its log, the last crash with function names |
+| `console.py fault break` | makes the running game fail on purpose, to check the recovery (`crash`, `thread`, `break`, `freeze`) |
+
+`sync` compares sizes and checksums. The first one reads the whole pack on the console (minutes); later
+ones only list it, as long as the card's `files.txt` is the one the last sync saw. After changing single
+pack files on the card by hand, add `--recheck`. More than 300 MB needs `--big`; the Wi-Fi moves about
+0.6 MB/s, so copy a whole new pack to the SD card instead. `--delete` removes files the pack no longer
+has; `--dry-run` names them.
+
+A test moves the player's saves, options, controls and `debug.txt` aside on the card and puts them back
+afterwards, with a copy in `.lr3ds/console/player/`. When it is cut off, the next `run`, `test` or
+`sync`, or `console.py restore`, puts them back. The link checks the key but does not encrypt, so use it
+on a network you trust.
+
 ## On a console
 
 Every build and checkpoint is tested on a New 3DS (from 2026-10-19). `tools/console/deploy.sh`

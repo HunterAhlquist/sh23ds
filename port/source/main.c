@@ -75,6 +75,7 @@ extern u32 camray_stat[4];   // camray.c: the rays' work, for debug.txt "tpcam"
 #include "radio.h"
 #include "i18n.h"
 #include "playtest.h"
+#include "devlink.h"
 #include "prog.h"
 #include "room.h"
 #include "skin_shbin.h"
@@ -5642,6 +5643,8 @@ int main(void)
 	s_is_new3ds = profile_console_new();
 
 	gfxInitDefault();
+	devlink_set_report(perf_crumbs_text);
+	devlink_start("game");           // development builds only: the console test link (devlink.h)
 	if (!nodata_check(PACK_DIR)) {   // no game data: what is wrong and how to make it (nodata.c)
 		gfxExit();
 		return 0;

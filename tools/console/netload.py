@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Sends a .3dsx to the Homebrew Launcher's netloader and starts it, without Docker.
 
-  tools/console/netload.py <console address> [file]      (default: port/sh23ds.3dsx)
+  tools/console/netload.py <console address> [file [argument ...]]      (default: port/sh23ds.3dsx)
 
 The same exchange as devkitPro's 3dslink (TCP port 17491), which tools/console/deploy.sh runs in the
 build image: the file's name (length, then the bytes), its size, a status word back from the
@@ -31,12 +31,8 @@ def recv_i32(s):
     return struct.unpack('<i', b)[0]
 
 
-def main():
-    if len(sys.argv) < 2:
-        raise SystemExit(__doc__.strip().split('\n\n')[1])
-    root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
-    host = sys.argv[1]
-    path = sys.argv[2] if len(sys.argv) > 2 else os.path.join(root, 'port', 'sh23ds.3dsx')
+def send_file(host, path, args=()):
+    """Sends the file and starts it with these arguments after its own path (console.py uses it too)."""
     name = os.path.basename(path).encode()
     with open(path, 'rb') as f:
         data = f.read()
@@ -63,9 +59,18 @@ def main():
             send(comp.compress(data[i:i + CHUNK]))
         send(comp.flush())
         r = recv_i32(s)
-        argv = b'3dslink:/' + name + b'\0'
+        argv = b''.join(a + b'\0' for a in [b'3dslink:/' + name] + [a.encode() for a in args])
         s.sendall(struct.pack('<i', len(argv)) + argv)
     print('sent %s, %d bytes (%d compressed), console said %d' % (name.decode(), len(data), sent, r))
 
 
-main()
+def main():
+    if len(sys.argv) < 2:
+        raise SystemExit(__doc__.strip().split('\n\n')[1])
+    root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+    send_file(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else os.path.join(root, 'port', 'sh23ds.3dsx'),
+              sys.argv[3:])
+
+
+if __name__ == '__main__':
+    main()

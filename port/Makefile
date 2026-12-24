@@ -31,14 +31,21 @@ include $(DEVKITARM)/3ds_rules
 #     - icon.png
 #     - <libctru folder>/default_icon.png
 #---------------------------------------------------------------------------------
+# DEVLINK=1 makes the development build, sh23ds-dev.3dsx, in a build folder of its own: the console
+# test link (source/devlink.h) is in it, and in nothing else.
+ifeq ($(DEVLINK),1)
+TARGET		:=	sh23ds-dev
+BUILD		:=	build-dev
+else
 TARGET		:=	sh23ds
+BUILD		:=	build
+endif
 # The HOME Menu, the Homebrew Launcher and FBI show these; package.sh reads them from here for the
 # CIA, so both builds say the same thing.
 APP_TITLE	:=	Silent Hill 2
 APP_DESCRIPTION	:=	The PC Director's Cut, ported to the 3DS
 APP_AUTHOR	:=	sh23ds by ankushKun
 ICON		:=	meta/icon.png
-BUILD		:=	build
 SOURCES		:=	source source/game/view
 DATA		:=	data
 INCLUDES	:=	include source
@@ -58,10 +65,15 @@ CFLAGS	:=	-g -Wall -O2 -mword-relocations \
 
 CFLAGS	+=	$(INCLUDE) -D__3DS__
 
+ifeq ($(DEVLINK),1)
+CFLAGS	+=	-DSH23DS_DEVLINK
+DEVLINK_LDFLAGS	:=	-Wl,--wrap=aptMainLoop,--wrap=svcBreak
+endif
+
 CXXFLAGS	:= $(CFLAGS) -fno-rtti -fno-exceptions -std=gnu++11
 
 ASFLAGS	:=	-g $(ARCH)
-LDFLAGS	=	-specs=3dsx.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
+LDFLAGS	=	-specs=3dsx.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map) $(DEVLINK_LDFLAGS)
 
 LIBS	:= -lcitro3d -lctru -lm
 

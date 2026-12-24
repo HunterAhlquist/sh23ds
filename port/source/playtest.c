@@ -5,6 +5,7 @@
 // change, message and program start is logged with the game time, so a failing beat shows what the
 // game did instead.
 #include "playtest.h"
+#include "devlink.h"
 #include "enemy.h"
 #include "combat.h"
 #include "events.h"
@@ -488,13 +489,15 @@ void playtest_log(const char* fmt, ...)
 		if (!s_log)
 			return;
 	}
-	fprintf(s_log, "%7.1f ", s_t);
+	char line[512];
+	int n = snprintf(line, sizeof line, "%7.1f ", s_t);
 	va_list ap;
 	va_start(ap, fmt);
-	vfprintf(s_log, fmt, ap);
+	vsnprintf(line + n, sizeof line - (size_t)n, fmt, ap);
 	va_end(ap);
-	fputc('\n', s_log);
+	fprintf(s_log, "%s\n", line);
 	fflush(s_log);
+	devlink_log(line);                   // console.py follows the run from here
 }
 
 bool playtest_line(const char* line)

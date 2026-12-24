@@ -29,6 +29,7 @@ texture_census.json
 # Converted game data (derived from the user's copy, never commit)
 pack/
 port/build/
+port/build-dev/
 *.t3x
 *.s3m
 .lr3ds/
@@ -62,6 +63,8 @@ port/*.cia
 port/*.elf
 port/*.smdh
 tools/lr3ds/lr3ds
+tools/console/agent/build/
+tools/console/agent/devagent.*
 
 # Local tooling, logs and merge leftovers
 .claude/

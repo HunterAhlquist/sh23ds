@@ -305,6 +305,21 @@ void perf_crumb(const char* step)
 	C.n++;
 }
 
+void perf_crumbs_text(char* out, size_t size)
+{
+	u32 n = C.n, first = n > CRUMBS ? n - CRUMBS : 0;
+	size_t at = 0;
+	out[0] = 0;
+	for (u32 k = first; k < n && at + 1 < size; k++) {
+		u32 i = k % CRUMBS;
+		int w = snprintf(out + at, size - at, "  %6ld  frame %lu  %s\n", -(long)(C.ms[(n - 1) % CRUMBS] - C.ms[i]),
+		                 (unsigned long)C.frame[i], C.step[i]);
+		if (w < 0)
+			break;
+		at += (size_t)w;
+	}
+}
+
 static void watchdog(void* arg)
 {
 	(void)arg;
@@ -326,12 +341,9 @@ static void watchdog(void* arg)
 			continue;
 		fprintf(f, "main loop stopped %lu ms at frame %lu (%s; %s); its last steps, ms before the last:\n",
 		        (unsigned long)(now_ms() - since), (unsigned long)P.total, P.status, P.mem);
-		u32 first = n > CRUMBS ? n - CRUMBS : 0;
-		for (u32 k = first; k < n; k++) {
-			u32 i = k % CRUMBS;
-			fprintf(f, "  %6ld  frame %lu  %s\n", -(long)(C.ms[(n - 1) % CRUMBS] - C.ms[i]), (unsigned long)C.frame[i],
-			        C.step[i]);
-		}
+		static char steps[CRUMBS * 96];
+		perf_crumbs_text(steps, sizeof steps);
+		fputs(steps, f);
 		fclose(f);
 	}
 }

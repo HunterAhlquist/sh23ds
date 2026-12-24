@@ -1,5 +1,6 @@
 #!/bin/sh
-# Puts a build on a 3DS over Wi-Fi and gets its logs back (port/TESTING.md, "On a console").
+# Puts a build on a 3DS over Wi-Fi and gets its logs back (port/TESTING.md, "On a console"). With the
+# boot agent installed, console.py does this without anyone at the console.
 #
 #   tools/console/deploy.sh link             send port/sh23ds.3dsx to the Homebrew Launcher's
 #                                            netloader (press Y in the launcher first) and run it:
@@ -49,7 +50,7 @@ ls)
 	curl -sS --list-only "ftp://$IP:$PORT$PACK/"
 	;;
 *)
-	sed -n '2,15p' "$0"
+	sed -n '2,16p' "$0"
 	exit 2
 	;;
 esac

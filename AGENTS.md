@@ -46,6 +46,7 @@ or approximated".
 | `sh2-3ds-port-kit/data/dc/project/` | **The Ghidra project as text**: every function, name, tag, label and comment | yes |
 | `tools/ghidra/` | Rebuild, export and decompile the Ghidra project; fetch the references; harvest port names | yes |
 | `tools/` (top level) | PS2 debug-info tools (`ps2dwarf.py`, `dwarf2h.py`, `map_ps2_names.py`, `align_names.py`), audio matchers, test runner, packers | yes |
+| `tools/console/` | Console tests over Wi-Fi: the boot agent, `console.py`, the older `deploy.sh` | yes |
 | `tests/playtest/`, `tests/ui/` | Playthrough suite and interface captures | yes |
 | `.mcp.json` | Registers the REA MCP server for Claude Code in this folder | yes |
 | `Silent Hill 2/` | Your retail Director's Cut install, the reference | never |
@@ -60,7 +61,7 @@ or approximated".
 | [README.md](README.md) | Install, build, debug file, project layout |
 | [port/STATUS.md](port/STATUS.md) | What works and the gaps in order of weight. **Read first when picking up work** |
 | [port/ROADMAP.md](port/ROADMAP.md) | Phase 2 workstreams |
-| [port/TESTING.md](port/TESTING.md) | Smoke run, warp autotest, playthrough suite, console checklist |
+| [port/TESTING.md](port/TESTING.md) | Smoke run, warp autotest, playthrough suite, hands-free console tests, console checklist |
 | [port/DEBUGGING.md](port/DEBUGGING.md) | The `debug.txt` start options, Azahar, headless lr3ds runs |
 | [tools/packer/README.md](tools/packer/README.md) | Packer options: Docker flags, running without Docker, Enhanced Edition packs |
 | [port/meta/banner/README.md](port/meta/banner/README.md) | The HOME Menu icon, 3D banner and jingle, the rules that keep the banner from freezing the HOME Menu, console checks |
