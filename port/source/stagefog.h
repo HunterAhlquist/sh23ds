@@ -7,9 +7,9 @@
 // every frame before the draw; several stages use it to set the fog distances (0x47cc10 end, 0x47cc20
 // start, 0x47cc30 / 0x47cc40 the factors at end and start) and the clip planes (far 0x945558, near
 // 0x94554c) by the cutscene that is running, which is how a scene sees further than the room's record
-// allows (the hotel from the lake, demo 0x4d). They also set the map's lights 1 and 2 (0x47b6c0) and
-// its ambient terms (0x945650..0x945680); the characters' light (0x47ad10) is not ported, see
-// port/STATUS.md.
+// allows (the hotel from the lake, demo 0x4d). They also set the lights 1 and 2 of the map and of the
+// characters (0x47b6c0; with a negative number the characters' alone), the map's ambient terms
+// (0x945650..0x945680) and how many of the record's point lights the characters get (pointLNum).
 
 // After the room record is loaded: the values a stage falls back to when a scene ends.
 void stagefog_record(const RoomEnv* rec);

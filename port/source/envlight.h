@@ -39,6 +39,9 @@ void env_set_ps2_flashlight(bool on);
 // game flag 625).
 float env_flash_off_level(const RoomEnv* e, bool have_flashlight, bool flag625);
 
+// The grey light a dark room has along the camera's view meanwhile (0x50a7d0), before the map's x 0.25.
+float env_flash_off_fill(int map_id, float level);
+
 // Enhanced Edition "RoomLightingFix": fixed levels for a few lit rooms where the PC keeps whatever
 // the last dark room left. Returns false when the room keeps the level it has.
 bool env_ee_room_level(int pc_room_id, bool born_from_a_wish, const RoomEnv* e, float* level);

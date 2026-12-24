@@ -13,10 +13,11 @@
 // constants 0x4fe4a0 (c47..c58 parallels, c63..c72 points, c73..c88 spots), material 0x501190
 // (c43 diffuse, c44 ambient), ambient 0x50d950, shader 0x8a2ed8.
 //
+// The stages', the events' and the dark rooms' own lights come in once a frame through chrlight_frame
+// and the calls after it (stagefog.c), and replace the record's in frame_list.
+//
 // What the port leaves out: per-primitive material colours (90% of the PC's character materials
-// are diffuse 0.7 / ambient 0.3, which the port uses for all), James lighting himself with his own
-// flashlight (0x508060), the reflection light and the shadow lights, event and scene lights
-// (cutscenes have demo.c's own), and the light overrides (0x47adf0).
+// are diffuse 0.7 / ambient 0.3, which the port uses for all) and the shadow lights.
 
 #define NSLOT 12
 #define CL_LIGHTS 7                  // fragment lights 0..6 of the characters' own environment
@@ -38,16 +39,29 @@ typedef struct {
 	bool luts;
 } Slot;
 
+// What is set for one frame (0x47abb0 clears it), over the room record's lights.
+static struct {
+	bool dark, lamp;                 // a dark room; James has a flashlight that can work (0x508060)
+	float beam;                      // the flashlight's colour (0x9456b0)
+	int map_id;
+	float view[3];                   // the direction it travels (0x8a2c00)
+	struct { bool on; float dir[3], col[3]; } par[3];   // 1 and 2: 0x47b6c0, read by 0x47adf0
+	int points;                      // the record's pointLNum as a stage wrote it, -1: as loaded
+} O = { .points = -1 };
+
 static struct {
 	C3D_LightEnv* env;               // own: the characters' light environment
 	C3D_LightEnv* game;              // the game's (the map's flashlight), bound again afterwards
 	C3D_LightEnv own;
 	C3D_Light light[CL_LIGHTS];
 	Slot s[NSLOT];
+	int pt_at, pt_n;                 // the record's point lights in s
+	Slot par[3];                     // the parallels put over s[2] and s[3] (0x47adf0) and in s[1]
+	Slot* list[NSLOT];               // this frame's list (frame_list)
 	Slot fl;                         // the flashlight as a character spot (dark rooms)
 	bool active, james_light;
 	C3D_Mtx view;
-	float amb[3], bright;
+	float amb[3], bright, level;
 	ChrFlash flash;
 	int used;
 	char status[96];
@@ -123,6 +137,10 @@ void chrlight_init(C3D_LightEnv* env)
 void chrlight_load(const char* pack_dir, const char* map, const char* variant)
 {
 	memset(L.s, 0, sizeof L.s);
+	L.pt_at = L.pt_n = 0;
+	O.points = -1;
+	for (int i = 0; i < NSLOT; i++)
+		L.list[i] = &L.s[i];
 	char path[160];
 	snprintf(path, sizeof path, "%s/chrlight.txt", pack_dir);
 	const char* text = text_cached(path);   // read once: this runs on every tile change
@@ -186,6 +204,7 @@ void chrlight_load(const char* pack_dir, const char* map, const char* variant)
 		falloff(s, sv[2], sv[3]);
 		s->s_a = 1.0f, s->s_b = sv[0] * -0.8f;
 	}
+	L.pt_at = at, L.pt_n = np;
 	for (int i = 0; i < np + nfp && q + 9 <= v + n; i++, q += 9) {
 		bool fake = i >= np;
 		int idx = fake ? fake_at++ : at++;           // fake points overwrite from index 2 (0x508f8d)
@@ -219,6 +238,57 @@ void chrlight_load(const char* pack_dir, const char* map, const char* variant)
 		slot_luts(&L.s[i]);
 }
 
+void chrlight_frame(const RoomEnv* e, const float view[3], bool lamp)
+{
+	int points = O.points;               // a stage's count stays in the record until it writes another
+	memset(&O, 0, sizeof O);
+	O.points = points;
+	O.dark = e->dark;
+	O.lamp = lamp;
+	O.beam = e->fl_col[0];
+	O.map_id = e->map_id;
+	memcpy(O.view, view, sizeof O.view);
+}
+
+void chrlight_set_parallel(int n, const float dir[3], const float col[3])
+{
+	if (n < 1 || n > 2)
+		return;
+	O.par[n].on = true;
+	memcpy(O.par[n].dir, dir, sizeof O.par[n].dir);
+	memcpy(O.par[n].col, col, sizeof O.par[n].col);
+}
+
+void chrlight_set_points(int n) { O.points = n; }
+
+static Slot* parallel(Slot* s, const float* dir, const float* col, float k)
+{
+	s->kind = K_PARALLEL;
+	s->fake = F_NONE;
+	for (int i = 0; i < 3; i++)
+		s->dir[i] = dir[i], s->col[i] = col[i] * k;
+	return s;
+}
+
+// The list 0x508a90 fills for a frame, in its order: the record's lights with the replaced ones over
+// them. A fake light takes index 2 or 3 after 0x47adf0 has, so it wins there.
+static void frame_list(void)
+{
+	static const float one[3] = { 1.0f, 1.0f, 1.0f };
+	for (int i = 0; i < NSLOT; i++) {
+		L.list[i] = &L.s[i];
+		if (O.points >= 0 && i >= L.pt_at + O.points && i < L.pt_at + L.pt_n && L.s[i].kind == K_POINT)
+			L.list[i] = NULL;
+	}
+	for (int n = 1; n < 3; n++)
+		if (O.par[n].on && !L.s[n + 1].fake)
+			L.list[n + 1] = parallel(&L.par[n], O.par[n].dir, O.par[n].col, 1.0f);
+	// 0x50a7d0: a dark room with the flashlight off and light 1 its own gets a grey light along the
+	// camera's view, 0.3 x the level, through the same 0x47b6c0
+	if (O.dark && !L.flash.on && !O.par[1].on && L.level > 0.0f && !L.s[2].fake)
+		L.list[2] = parallel(&L.par[1], O.view, one, env_flash_off_fill(O.map_id, L.level));
+}
+
 void chrlight_begin(const C3D_Mtx* view, const float ambient[3], float level, float bright, const ChrFlash* fl)
 {
 	L.active = true;
@@ -229,6 +299,8 @@ void chrlight_begin(const C3D_Mtx* view, const float ambient[3], float level, fl
 	for (int i = 0; i < 3; i++)        // 0x50d950 x material ambient 0.3 (0x501190)
 		L.amb[i] = (2.1f * ambient[i] + 0.3f * lv) * 0.3f * bright;
 	L.flash = *fl;
+	L.level = level;
+	frame_list();
 	if (fl->on) {
 		Slot* s = &L.fl;
 		memcpy(s->pos, fl->pos, sizeof s->pos);
@@ -330,9 +402,17 @@ void chrlight_at(const float pos[3], bool james)
 	// parallels (UpdateParallels, at most three here): record lights 1..3 and the fakes
 	float pdir[CL_PAR][3], pcol[CL_PAR][3];
 	int g = 0;
+	// 0x508060: in a dark room his own beam comes back at James as a parallel light, 0.075 of its
+	// colour against its direction (index 1, which no dark room's record fills)
+	if (james && O.dark && L.flash.on && !L.flash.room) {
+		for (int i = 0; i < 3; i++)
+			pdir[0][i] = -L.flash.dir[i], pcol[0][i] = O.beam * 0.075f;     // 0x6c0754
+		norm(pdir[0]);
+		g = 1;
+	}
 	for (int i = 1; i < NSLOT && g < CL_PAR; i++) {
-		Slot* s = &L.s[i];
-		if (s->kind != K_PARALLEL)
+		Slot* s = L.list[i];
+		if (!s || s->kind != K_PARALLEL || intensity(s->col) == 0.0f)
 			continue;
 		if (s->fake) {
 			if (fake_light(s, pos, pdir[g], pcol[g]))
@@ -347,8 +427,8 @@ void chrlight_at(const float pos[3], bool james)
 	Pick pick[NSLOT];
 	int n = 0;
 	for (int i = 0; i < NSLOT; i++) {
-		Slot* s = &L.s[i];
-		if (s->kind != K_POINT && s->kind != K_SPOT)
+		Slot* s = L.list[i];
+		if (!s || (s->kind != K_POINT && s->kind != K_SPOT))
 			continue;
 		float d[3] = { pos[0] - s->pos[0], pos[1] - s->pos[1], pos[2] - s->pos[2] };
 		float dist = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
@@ -431,8 +511,8 @@ bool chrlight_lit(const float pos[3])
 	// which 0x50bda0 sorts by and 0x507f00 keeps); 0x507e00 wants it over 0x8a2b60 (0.1)
 	float best = 0.0f;
 	for (int i = 0; i < NSLOT; i++) {
-		const Slot* s = &L.s[i];
-		if (s->kind != K_POINT && s->kind != K_SPOT)
+		const Slot* s = L.list[i];
+		if (!s || (s->kind != K_POINT && s->kind != K_SPOT))
 			continue;
 		float d[3] = { pos[0] - s->pos[0], pos[1] - s->pos[1], pos[2] - s->pos[2] };
 		float dist = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);

@@ -1,6 +1,7 @@
 #pragma once
 #include <3ds.h>
 #include <citro3d.h>
+#include "envlight.h"
 
 // Character lighting as on the PC: the light list FUN_00508a90 builds from the room's DrawEnvData
 // record (PS2 Chacter_Draw/light_n.c: parallels, spots, points, fake points and fake spots), the
@@ -22,6 +23,16 @@ typedef struct {
 void chrlight_init(C3D_LightEnv* env);
 // The record lights of a room ("ap38", variant as for lighting.txt).
 void chrlight_load(const char* pack_dir, const char* map, const char* variant);
+// The start of a frame's lights (0x47abb0 clears the last one's): the room's record as it is lit now,
+// the direction of the camera's view that the grey light of dark rooms follows (0x8a2c00), and
+// whether James has a flashlight that can work (item 0x12, flag 625 clear). stagefog.c calls it, then
+// the ones below for what the stage, an event or a scene sets.
+void chrlight_frame(const RoomEnv* e, const float view[3], bool lamp);
+// 0x47b6c0(dir, col, n) with n 1 or 2, or -1 or -2 for the characters alone: 0x47adf0 puts the light
+// over the record's parallel n (index n + 1), its colour as it is.
+void chrlight_set_parallel(int n, const float dir[3], const float col[3]);
+// A stage writes the record's count of point lights (pointLNum, +0x07).
+void chrlight_set_points(int n);
 // Before drawing characters: view matrix, the record Ambient (rgb), the flashlight level
 // (0x8a2ba8), the brightness factor and the flashlight.
 void chrlight_begin(const C3D_Mtx* view, const float ambient[3], float level, float bright, const ChrFlash* fl);

@@ -163,6 +163,14 @@ float env_flash_off_level(const RoomEnv* e, bool have_flashlight, bool flag625)
 	return have_flashlight ? 0.3f : 1.0f;   // gFlashLightAcquired & 0x40000 (item 0x12)
 }
 
+// 0x50a7d0: the grey fill light's colour is 0.3 x the level (0x8a2bc0). In four of the burning hotel's
+// maps it is 0.3 x 0.01 whatever the level, and the level itself 8 times 0x50a010's (0x8a2c20).
+float env_flash_off_fill(int map_id, float level)
+{
+	bool burning = map_id == 0xd0029 || map_id == 0xd002d || map_id == 0xd0031 || map_id == 0xd0039;
+	return burning ? 0.003f : 0.3f * level;
+}
+
 // Enhanced Edition "RoomLightingFix" (Patches/LightingPatch.cpp, RunRoomLighting, zlib licence):
 // the town, the apartment courtyard and the lake shore always use level 0, and the motorhome
 // (lit, clear colour 70 grey) 1.0; in Born From a Wish town west and the mansion entrance use

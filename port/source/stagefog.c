@@ -1,13 +1,13 @@
-// The fog, clip and map light parts of the stages' PreDraw functions (see stagefog.h). Each function
-// below is the PC's, branch by branch, with the characters' light (0x47ad10, and 0x47b6c0 with a
-// negative number, which 0x47b3c0 keeps from the map: stages 34, 35 and 36) left out. The PC's demo
-// number is 0 when no scene runs (FUN_0049fe20), its timer gCutsceneTimer.
+// The fog, clip and light parts of the stages' PreDraw functions (see stagefog.h). Each function
+// below is the PC's, branch by branch. The PC's demo number is 0 when no scene runs (FUN_0049fe20),
+// its timer gCutsceneTimer.
 #include "stagefog.h"
 #include "fog.h"
 #include "events.h"
 #include "bgm.h"
 #include "prog.h"
 #include "demo.h"
+#include "chrlight.h"
 #include <math.h>
 #include <string.h>
 
@@ -55,7 +55,7 @@ static void fog_colours(Out* o, u32 fog_rgb, u32 particles)
 // 0x47b6c0(dir, col, n): the map's light n (1 or 2) for this frame, dir the way it travels. A dark room
 // has the flashlight in light 0's place and lights 1 and 2 in the first two slots (0x47a8d0). With n 0
 // the PC stores a light that 0x47b3c0 never takes up (the count 0x945920 stays 0), so those calls are
-// left out.
+// left out. The characters take the same light over their own parallel n, at its full colour (0x47adf0).
 static void light(Out* o, const float dir[3], const float col[3], int n)
 {
 	int i = o->e->dark ? n - 1 : n;
@@ -64,6 +64,7 @@ static void light(Out* o, const float dir[3], const float col[3], int n)
 		o->e->lcol[i][k] = col[k] * 0.25f;     // 0x47a7b0: x 4 x 2^(8 - 12), as the records' colours
 	}
 	s_lights |= 1 << n;
+	chrlight_set_parallel(n, dir, col);
 }
 
 // The ambient terms, record values: 0x945650, 0x945670, 0x945680, 0x945660.
@@ -79,6 +80,32 @@ static void unit(float v[3])
 	if (l > 0.0f)
 		v[0] /= l, v[1] /= l, v[2] /= l;
 }
+
+// A direction that turns after the camera's view, a step a frame of the PC's 30 (0x50a7d0, and copies of
+// it in the stages): 0.1 over 2 + the cosine between the two (0x69e7c8, 0x63158c), a thirtieth of a
+// radian when they are close. The labyrinth's copies add 1 to y each time as well, which holds theirs
+// within three degrees of straight down.
+static int s_steps;              // of the PC's frames since the last one here
+static float s_step_t;
+static void follow(float v[3], const float now[3], float down)
+{
+	for (int n = 0; n < s_steps; n++) {
+		float c[3] = { now[1] * v[2] - now[2] * v[1], now[2] * v[0] - now[0] * v[2], now[0] * v[1] - now[1] * v[0] };
+		float cosine = v[0] * now[0] + v[1] * now[1] + v[2] * now[2], f = 0.1f / (cosine + 2.0f);
+		float sine = sqrtf(c[0] * c[0] + c[1] * c[1] + c[2] * c[2]);
+		if (down == 0.0f && cosine > 0.0f && sine < f) {
+			memcpy(v, now, 3 * sizeof(float));   // there (the PC's keeps stepping to and fro)
+			continue;
+		}
+		unit(c);
+		float to[3] = { v[1] * c[2] - v[2] * c[1], v[2] * c[0] - v[0] * c[2], v[0] * c[1] - v[1] * c[0] };
+		for (int i = 0; i < 3; i++)
+			v[i] += to[i] * f;
+		v[1] += down;
+		unit(v);
+	}
+}
+static float s_view[3] = { 1.0f, 0.0f, 0.0f };   // 0x8a2c00: the grey light of dark rooms has it
 
 // The town's light by day: the one before Maria joins, and the one 300 seconds on.
 static const float DAY_DIR[3] = { 0.2509f, 0.239f, 0.939f }, DAY_COL[3] = { 0.45f, 0.45f, 0.4f };     // 0x8e11ec, 0x8e11fc
@@ -423,23 +450,50 @@ static void stage14(Out* o, int demo, float timer, const StageFogIn* in)
 
 // ---------------------------------------------------------------- stage 12
 
-// 0x596890 (not a function in Ghidra): in map 0x9000a the near plane at 50 (0x596ab4); its other
-// branches are lights only.
-// 0x596890. In ap88, the stairwell where Pyramid Head comes down, light 1 is a grey one that turns
-// after the camera's direction, a tenth of the way each frame.
-static void stage12(Out* o, int demo, const StageFogIn* in)
+// 0x596890 (not a function in Ghidra): in map 0x9000a the near plane at 50 (0x596ab4). In ap88, the
+// stairwell where Pyramid Head comes down, light 1 is a grey one that turns after the camera's
+// direction.
+static void stage12(Out* o, int demo, const float now[3])
 {
 	static const float col[3] = { 0.3f, 0.3f, 0.3f };       // 0x8e1de8
+	static float v[3] = { 0.0f, 0.0f, 1.0f };               // 0x8e1e38
 	if (o->e->map_id == 0x9000a)
 		clip_near(o, 50.0f);
 	if (o->e->map_id != 0x90058 || demo == 0x13)
 		return;
-	float v[3] = { in->view[0], in->view[1], in->view[2] };
-	if (v[0] == 0.0f && v[1] == 0.0f && v[2] == 0.0f)
-		for (int i = 0; i < 3; i++)
-			v[i] = in->james[i] - in->cam[i];
-	unit(v);
+	follow(v, now, 0.0f);
 	light(o, v, col, 1);
+}
+
+// ---------------------------------------------------------------- stage 7, the apartments' second floor
+
+// 0x59c090: the last point light of two records comes and goes. The red one behind the bars
+// (0x90032) is lit in stage state 4, Pyramid Head standing there, and map 0x9002a's only one from flag
+// 69 on.
+static void stage7(Out* o, const StageFogIn* in)
+{
+	if (o->e->map_id == 0x90032)
+		chrlight_set_points(stage_state(in) == 4 ? 5 : 4);
+	else if (o->e->map_id == 0x9002a)
+		chrlight_set_points(ev_flag(69) ? 1 : 0);
+}
+
+// ---------------------------------------------------------------- the labyrinth's lit corners
+
+// 0x5837c0 (map 0xb0059), 0x580930 (0xb0089) and 0x581990 (0xb005d, 0xb00ad, 0xb00b1 and 0xb00b5,
+// outside scenes): a grey light from above on the characters alone, 0x47b6c0's number -2, while nothing
+// has replaced light 1. Stages 34 to 36; the maps tell them apart.
+static void labyrinth(Out* o, int demo, const float now[3])
+{
+	static const float col[3] = { 0.6f, 0.6f, 0.6f };       // 0x8d3e88, 0x8d1b30, 0x8d3260
+	static float v[3] = { 1.0f, 0.0f, 0.0f };               // 0x8d3ec8, 0x8d1b70, 0x8d32a0
+	int m = o->e->map_id;
+	bool any = m == 0xb0059 || m == 0xb0089, play = m == 0xb005d || m == 0xb00ad || m == 0xb00b1 || m == 0xb00b5;
+	if (!any && !(play && demo == 0))
+		return;
+	follow(v, now, 1.0f);
+	if (!(s_lights & 2))                                    // 0x47ade0(1)
+		chrlight_set_parallel(2, v, col);
 }
 
 // ---------------------------------------------------------------- stage 16, the town's east side
@@ -547,10 +601,12 @@ static void stage51(Out* o, int demo, float timer)
 
 // ---------------------------------------------------------------- the hotel's last rooms and the end
 
-// 0x5771a0, map 0xd0025: the ambient terms either side of x -23000 (0x70fff0), 0x8cb25c and 0x8cb29c.
-// The PC writes the room's record as well.
-static void stage44(Out* o, const float cam[3])
+// 0x5771a0. Map 0xd0025: the ambient terms either side of x -23000 (0x70fff0), 0x8cb25c and 0x8cb29c;
+// the PC writes the room's record as well. Map 0xd0019: its point light only in scenes, but for 0x54.
+static void stage44(Out* o, int demo, const float cam[3])
 {
+	if (o->e->map_id == 0xd0019)
+		chrlight_set_points(demo == 0 || demo == 0x54 ? 0 : 1);
 	if (o->e->map_id != 0xd0025)
 		return;
 	if (cam[0] > -23000.0f) {
@@ -597,13 +653,15 @@ static void stage47(Out* o)
 
 // 0x440820, 0x441810, 0x43f9d0 and 0x5751a0 (stages 48 to 51, the same numbers in each): while flag 510
 // is clear, the stairs seen from above y -16000 (0x6388a0) and from below have ambient terms of their
-// own, and below light 1 is out (its colour is never written: 0x935594) and light 2 shines down.
+// own, and below light 1 is out (its colour is never written: 0x935594) and light 2 shines down. The
+// record's point light, at the foot of the stairs, is on only while they are seen from above.
 static void last_stairs(Out* o, const float cam[3])
 {
 	static const float none[3] = { 0.0f, 0.0f, 0.0f }, side[3] = { 1.0f, 0.0f, 0.0f };             // 0x7b3388
 	static const float down[3] = { 0.0178f, 0.9999f, 0.023f }, col[3] = { 1.7f, 1.7f, 1.7f };      // 0x7b3398
 	if (ev_flag(510))
 		return;
+	chrlight_set_points(cam[1] <= -16000.0f ? 1 : 0);
 	if (cam[1] <= -16000.0f) {
 		ambient(o, 0.55f, 0.8f, 22.4f, 0.3571f);
 		return;
@@ -629,6 +687,9 @@ void stagefog_tick(float dt)
 	s_swing_t += dt;
 	if (s_swing_t > 0.5f)
 		s_swing_t = 0.5f;
+	s_step_t += dt;
+	if (s_step_t > 0.5f)
+		s_step_t = 0.5f;
 }
 
 int stagefog_lights(void) { return s_lights; }
@@ -673,6 +734,19 @@ bool stagefog_frame(RoomEnv* e, const StageFogIn* in)
 		memcpy(e->ldir, s_rec.ldir, sizeof e->ldir);
 		memcpy(e->lcol, s_rec.lcol, sizeof e->lcol);
 	}
+	float now[3] = { in->view[0], in->view[1], in->view[2] };
+	if (now[0] == 0.0f && now[1] == 0.0f && now[2] == 0.0f)
+		for (int i = 0; i < 3; i++)
+			now[i] = in->james[i] - cam[i];
+	unit(now);
+	static float s_scene_at;             // scenes have no stagefog_tick, their timer counts the frames
+	if (d > 0 && timer > s_scene_at && timer - s_scene_at < 15.0f)
+		s_step_t += (timer - s_scene_at) * (1.0f / 30.0f);
+	s_scene_at = timer;
+	s_steps = (int)(s_step_t * 30.0f);
+	s_step_t -= s_steps * (1.0f / 30.0f);
+	follow(s_view, now, 0.0f);
+	chrlight_frame(e, s_view, ev_have_item(0x12) && !ev_flag(625));
 	for (int n = 1; n < 3; n++)
 		if (s_event_light[n].on) {
 			s_event_light[n].on = false;
@@ -687,13 +761,15 @@ bool stagefog_frame(RoomEnv* e, const StageFogIn* in)
 	case 3: stage3(&o, d); break;
 	case 4: stage4(&o, d, in); break;
 	case 5: stage5(&o, d, timer, cam, flag251, in); break;
-	case 12: stage12(&o, d, in); break;
+	case 7: stage7(&o, in); break;
+	case 12: stage12(&o, d, now); break;
 	case 16: stage16(&o, in); break;
 	case 14: stage14(&o, d, timer, in); break;
 	case 27: stage27(&o, d); break;
+	case 34: case 35: case 36: labyrinth(&o, d, now); break;
 	case 37: stage37(&o, d); break;
 	case 38: stage38(&o, d, timer); break;
-	case 44: stage44(&o, cam); break;
+	case 44: stage44(&o, d, cam); break;
 	case 45: stage45(&o, d); break;
 	case 47: stage47(&o); break;
 	case 48: case 49: case 50: last_stairs(&o, cam); break;
