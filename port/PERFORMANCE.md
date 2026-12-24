@@ -210,7 +210,8 @@ for the cutscene voices.
 With `perflog 1`, a room load writes the parts of its frame (`ld_stage` the stage's events,
 `ld_list` the area's room list and bounds, `ld_col` collision and footstep table, `ld_room` the
 map and its textures, `ld_tiles` the touching tiles, `ld_enemy` enemy models, `ld_cam` the camera
-roads, `ld_env` lighting). Measured with `memtest 1` over the same ten rooms, the update time of the load frame in ms (Azahar):
+roads, `ld_env` lighting, `ld_free` the old room given back, `ld_ray` the behind camera's grid of the room's
+triangles). Measured with `memtest 1` over the same ten rooms, the update time of the load frame in ms (Azahar):
 
 | Room | Before | After the index files | Through a door | With stage and enemy prefetch |
 | --- | --- | --- | --- | --- |
@@ -295,6 +296,11 @@ fetches the full textures in pieces of 64 KB, about 30 ms each, and every reques
 them. `sdturn.c` lets the reader stand aside while the main thread reads and for 12 ms after, except behind a black
 screen, where the reader's files are the ones that matter. On a New 3DS XL (`sdturns 0` / on): the coin table's picture
 870 to 1,210 / 280 to 350 ms, `knife_agl` after a skipped movie 2.5 / 1.5 s, 15 doors 37.0 / 37.3 s of black in all.
+
+With the camera behind James a door also makes `camray.c`'s grid of the room's triangles in the black, 114 to 150 ms in
+Azahar, which fits the 50 to 115 ms a console's load frames had in no part. It looks at each vertex twice now, in the
+order they lie in memory, where it took every triangle's three vertices from wherever they were, three times: 17 to
+21 ms in the same rooms, and the same grid byte for byte behind all 570 doors and warps.
 
 The models of the pickups lying near a door's arrival are read during the fade as the stage's other models are
 (`stagemdl_prefetch_pickups`), each 200 to 290 ms in the load before, and a character a program places while James walks

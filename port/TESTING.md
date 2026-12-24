@@ -76,7 +76,14 @@ something that moves by itself. Pictures that differ much are saved as `frame_<n
 
 2026-12-24, New 3DS XL, 11 rooms, 44 views: ten frames in a row identical; against the plain picture the fog and
 the soft filter are off by up to 16, and at most 6 pixels by more than 16 (edges of the map's triangles
-that share a depth, drawn in another order). Emulator: the map's shortcuts exact in every room.
+that share a depth, drawn in another order).
+
+2026-12-24, Azahar, every door and warp: 234 rooms, 1,768 views. The map's culling and near-to-far split, the
+buffer switches, the early kick and the vertices in VRAM: no pixel differs. The see-through parts' order and
+the skipped characters: 12 pixels at most, by up to 8 of 255 (30 views). The fog's fade and cut sprites: up to
+10. The soft filter in one draw for five is the only one that goes over 16: in 125 views, on 391 pixels at
+most, by up to 46. Five of those views were looked at (cc53, cc76, ap92, ps189, ru73): the finest detail, such
+as leaves, chain-link and an exit sign's letters, comes out slightly softer or harder, which takes a zoom to see.
 
 Last full pass: 2026-10-27 on the New 3DS model, all 570 load with textures and camera roads; two have
 no floor, as on the PC: the lake (499) and the Dog ending's room (493, qp05: the PC has no collision for
