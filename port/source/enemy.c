@@ -1902,9 +1902,8 @@ static void sounds(Enemy* e, float f0, float dt)
 
 // 0x4c3c20: while the spit (anime 3) is past its frame 10 and short of 20, a puff of acid each tick
 // (0x4a4580, mist_poison) from 700 up the body along its facing, 2500 long in stages 1..4 and 17
-// (0x494d80) and 1250 elsewhere, tipped by half of James' height above it. Grey 0x80, or 0x18 in the
-// dark with the flashlight off (0x4a4580 makes it 0x30 there while 0x507e00 finds the light on the
-// enemy it follows, not ported).
+// (0x494d80) and 1250 elsewhere, tipped by half of James' height above it. The grey 0x4a4580 gives it
+// for the light does not reach the screen (mist.c).
 static void acid(Enemy* e, const EnPlayer* p, float dt)
 {
 	float f = e->frame - SCU_ANIM[A_ATTACK].start;
@@ -1916,9 +1915,8 @@ static void acid(Enemy* e, const EnPlayer* p, float dt)
 	float len = (st >= 1 && st <= 4) || st == 17 ? 2500.0f : 1250.0f;
 	float pos[3] = { e->x, e->y - 700.0f, e->z };
 	float vec[3] = { sinf(e->yaw) * len, (p->y - e->y) * 0.5f, cosf(e->yaw) * len };
-	u8 grey = light_index(p) == 3 ? 0x18 : 0x80;
 	for (e->acid_acc += dt * 60.0f; e->acid_acc >= 1.0f; e->acid_acc -= 1.0f)
-		mist_poison(pos, vec, grey);
+		mist_poison(pos, vec);
 }
 
 static void scu_update(Enemy* e, const EnPlayer* p, float dt)

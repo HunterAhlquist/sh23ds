@@ -18,8 +18,8 @@ int mist_rank_tier(int rank);           // the tier a clear's rank gives (0x539d
 // spawns a puff every 60 Hz tick, so a longer frame spawns more.
 void mist_spray(const float pos[3], const float vel[3], float dt);
 
-// One puff of a Lying Figure's acid (0x4a4580) from pos along vec, in the colour grey.
-void mist_poison(const float pos[3], const float vec[3], u8 grey);
+// One puff of a Lying Figure's acid (0x4a4580) from pos along vec.
+void mist_poison(const float pos[3], const float vec[3]);
 
 void mist_update(float dt);
 void mist_draw(const C3D_Mtx* proj, const C3D_Mtx* view);
