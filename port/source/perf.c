@@ -32,7 +32,7 @@ static struct {
 	int loglen;
 	PerfWindow win;
 	float last_work;
-	int pace_fps, pace_over, pace_fit, pace_cap;
+	int pace_fps, pace_over, pace_fit, pace_cap, pace_need, pace_run;
 	double win_upd, win_cpu, win_gpu;
 	// low-water marks between two mem.txt lines (memlog): the area change lines alone miss the
 	// peaks of streaming, cutscenes and movies
@@ -208,17 +208,30 @@ int perf_pace(int cap)
 	if (!P.pace_fps)
 		P.pace_fps = 60;
 	if (!want) {
-		// over budget in 4 of the last frames or so: 30; back to 60 after 2 s that would all fit
+		// over budget in 4 of the last frames or so: 30. Back to 60 after 2 s of frames that would fit;
+		// one that would not (a hitch: a sound, a model) takes 8 of them back, not all. Where 60 lasts
+		// less than 10 s the next try waits twice as long, up to 16 s, so it does not go back and forth.
 		if (P.last_work > 15.5f)
 			P.pace_over += 2;
 		else if (P.pace_over > 0)
 			P.pace_over--;
-		P.pace_fit = P.last_work < 11.0f ? P.pace_fit + 1 : 0;
+		if (P.last_work < 14.5f)
+			P.pace_fit++;
+		else
+			P.pace_fit = P.pace_fit > 8 ? P.pace_fit - 8 : 0;
+		if (P.pace_need < 60)
+			P.pace_need = 60;
+		if (P.pace_fps == 60 && ++P.pace_run >= 600)
+			P.pace_need = 60;
 		want = P.pace_fps;
-		if (P.pace_fps == 60 && P.pace_over >= 8)
+		if (P.pace_fps == 60 && P.pace_over >= 8) {
 			want = 30;
-		else if (P.pace_fps == 30 && P.pace_fit >= 120)
+			if (P.pace_run < 600)
+				P.pace_need = P.pace_need >= 240 ? 480 : P.pace_need * 2;
+		} else if (P.pace_fps == 30 && P.pace_fit >= P.pace_need) {
 			want = 60;
+			P.pace_run = 0;
+		}
 	}
 	if (want != P.pace_fps || cap_changed) {
 		P.pace_fps = want;

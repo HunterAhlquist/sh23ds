@@ -408,8 +408,11 @@ start-up and a mode change only copies one; the walk from cb03 then has no slow 
 5. **Frame pacing.** `perf_pace` runs after every frame. With a fixed cap (30 or 60) it sets
    `C3D_FrameRate` once; with `frame_cap` 0 it runs at 60 while the frames' work fits and drops to
    an even 30 when frames keep missing (four in a row with more than 15.5 ms of work, or more of them
-   spread out),
-   going back to 60 after two seconds in which every frame would fit with room to spare (11 ms).
+   spread out), going back to 60 after two seconds of frames that would fit (14.5 ms; one that would not
+   takes eight of them back). Where 60 lasted less than 10 seconds the next try waits twice as long, up
+   to 16 seconds. Until 2026-12-24 going back took 120 frames in a row under 11 ms, which a fight, with
+   a hitch every second or two, never had: the Pyramid Head's room in the apartments ran at 30 with 10
+   to 13 ms of work, and so did 45 of the 80 seconds of that test on a New 3DS XL.
    That avoids the judder of frames alternating between one and two vertical blanks. The New 3DS
    profile's Auto frame rate uses it; the Old 3DS profile's 30 fps cap and an explicit 60 are fixed.
 6. **The touch screen's map off the main loop.** The first frame after loading a save took 2.2 to 3.1
