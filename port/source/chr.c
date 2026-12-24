@@ -215,6 +215,84 @@ static bool s_light_masked;            // chr_light_masked
 void chr_light_masked(bool on) { s_light_masked = on; }
 int chr_light_range_now(void) { return s_light_range; }
 
+// The highlight of material type 4 (0x501190, pixel shaders 0x8a41e0 to 0x8a4500): a 64 x 64 picture of
+// (1 - r^2)^4 (0x507930) laid over the normals about the half vector H of the view and the reflection
+// light (0x50c540), scaled by the primitive's +0x34, times the texture's alpha (the gloss mask) and the
+// primitive's specular colour / 128 (ps_1_1 holds at most 1), added to the lit texture. Its texture
+// coordinate is 0.5 + scale x (N . U, N . V) with U and V square to H, clamped, so the picture is
+// (1 - 4 scale^2 (1 - (N . H)^2))^4: a function of N . H, which the PICA's Fresnel table gives in the
+// alpha of the secondary colour, by the last enabled light and with no texture unit. Differences: the
+// table has 256 steps, coarse for the scales over 4 (a highlight 6 degrees wide, its middle comes out at
+// 0.6), and the colours, nearly all grey, are the mean of their channels.
+#define GLOSS_LUTS 12
+static struct { C3D_LightEnv* env; C3D_Light* l; float k; } s_gloss;
+
+void chr_light_gloss(C3D_LightEnv* env, C3D_Light* l, float k)
+{
+	s_gloss.env = env, s_gloss.l = l, s_gloss.k = k;
+}
+
+static float gloss_at(float c, float scale)
+{
+	float f = 1.0f - 4.0f * scale * scale * (1.0f - c * c);
+	return f <= 0.0f ? 0.0f : f * f * f * f;
+}
+
+static float gloss_func(float c, float scale)
+{
+	if (c < 1.0f)
+		return gloss_at(c, scale);
+	// the last step's upper end: the line nearest to the curve in it (least squares)
+	float at = gloss_at(255.0f / 256.0f, scale), sum = 0.0f;
+	for (int i = 0; i < 32; i++) {
+		float u = (i + 0.5f) / 32.0f;
+		sum += (1.0f - u) * (gloss_at(1.0f - u / 256.0f, scale) - at * u);
+	}
+	return light_clamp(sum * 3.0f / 32.0f, 1.0f);
+}
+
+static C3D_LightLut* gloss_lut(u32 scale)
+{
+	static C3D_LightLut lut[GLOSS_LUTS];
+	static u8 of[GLOSS_LUTS];
+	static int n;
+	for (int i = 0; i < n; i++)
+		if (of[i] == scale)
+			return &lut[i];
+	int i = n < GLOSS_LUTS ? n++ : GLOSS_LUTS - 1;
+	of[i] = (u8)scale;
+	LightLut_FromFunc(&lut[i], gloss_func, scale * (1.0f / 32.0f), false);
+	return &lut[i];
+}
+
+// For the next draw: gloss is its flags' upper half, 0 for none. Stage 1 has put the texture on the
+// light and keeps its alpha times the highlight here, stage 2 adds that times the strength.
+static void gloss_set(u32 gloss)
+{
+	C3D_TexEnv* e1 = C3D_GetTexEnv(1);
+	C3D_TexEnv* e2 = C3D_GetTexEnv(2);
+	C3D_TexEnvInit(e2);
+	C3D_LightEnable(s_gloss.l, gloss != 0);
+	if (!gloss) {
+		C3D_LightEnvFresnel(s_gloss.env, GPU_NO_FRESNEL);
+		C3D_LightEnvLut(s_gloss.env, GPU_LUT_FR, GPU_LUTINPUT_NH, false, NULL);
+		C3D_TexEnvSrc(e1, C3D_Alpha, GPU_PREVIOUS, 0, 0);
+		C3D_TexEnvFunc(e1, C3D_Alpha, GPU_REPLACE);
+		return;
+	}
+	C3D_LightEnvFresnel(s_gloss.env, GPU_SEC_ALPHA_FRESNEL);
+	C3D_LightEnvLut(s_gloss.env, GPU_LUT_FR, GPU_LUTINPUT_NH, false, gloss_lut(gloss >> 8));
+	C3D_TexEnvSrc(e1, C3D_Alpha, GPU_TEXTURE0, GPU_FRAGMENT_SECONDARY_COLOR, 0);
+	C3D_TexEnvFunc(e1, C3D_Alpha, GPU_MODULATE);
+	u32 k = (u32)light_clamp((gloss & 0xff) * s_gloss.k, 255.0f);
+	C3D_TexEnvSrc(e2, C3D_RGB, GPU_PREVIOUS, GPU_CONSTANT, GPU_PREVIOUS);
+	C3D_TexEnvOpRgb(e2, GPU_TEVOP_RGB_SRC_ALPHA, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR);
+	C3D_TexEnvFunc(e2, C3D_RGB, GPU_MULTIPLY_ADD);
+	C3D_TexEnvSrc(e2, C3D_Alpha, GPU_TEXTURE0, 0, 0);
+	C3D_TexEnvFunc(e2, C3D_Alpha, GPU_REPLACE);
+	C3D_TexEnvColor(e2, k | k << 8 | k << 16 | 0xff000000u);
+}
+
 void chr_light_color(C3D_Light* l, float r, float g, float b, float mat_diffuse)
 {
 	float max = mat_diffuse > 0.0f ? 1.0f / mat_diffuse : 1.0f;   // the register holds material x light
@@ -806,6 +884,7 @@ void chr_draw(Character* c, int uBones)
 	// (each palette slot is three uniform vectors, and citro3d re-sends whatever is written).
 	const ChrDraw* prev = NULL;
 	int env_mode = -1, tex_slot = -1, alpha = 1;
+	u32 gloss_now = 0;
 	// The transparent parts (flags bit 1: hair, eyelashes, Angela's bangs) come after the opaque ones,
 	// as 0x504be0 queues them after 0x501be0: blended by their texture's alpha, alpha test above 0,
 	// depth tested and written (0x503450), far to near across the model (sort_view above).
@@ -874,7 +953,12 @@ void chr_draw(Character* c, int uBones)
 				C3D_TexEnvFunc(e1, C3D_Alpha, GPU_REPLACE);
 			}
 			env_mode = (int)textured;
+			if (gloss_now)                   // stage 1 is as without a highlight again
+				gloss_set(gloss_now = 0);
 		}
+		u32 gloss = s_gloss.env && textured && d->flags >> 16 & 0xff ? d->flags >> 16 : 0;
+		if (gloss != gloss_now)
+			gloss_set(gloss_now = gloss);
 		// No alpha test: the PC draws its character and item models opaque. Their DXT5 alpha holds
 		// gloss and specular masks (the Lying Figure's sheath is 65 % under 0x60, James' hands 5 %),
 		// so the test the port used to make from "the texture has alpha" (flags bit 0) cut holes in
@@ -889,6 +973,8 @@ void chr_draw(Character* c, int uBones)
 		gpucost_px(GC_CHR, 0.0f, d->index_count);
 	}
 	C3D_CullFace(GPU_CULL_NONE);
+	if (gloss_now)
+		gloss_set(0);
 	if (blended) {
 		C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
 		C3D_AlphaTest(false, GPU_ALWAYS, 0);

@@ -41,6 +41,9 @@ void chrlight_set_points(int n);
 void chrlight_set_spot(const ChrSpot* s);
 // 0x47ae60: a scene's point light i, 0 to 2, read by 0x47af00.
 void chrlight_set_point(int i, const float pos[3], const float col[3], float start, float end);
+// 0x47ad10: the direction of the reflection light, which the characters' highlights follow. Without it
+// they follow the camera's view, as 0x50a7d0 sets outside the scenes.
+void chrlight_set_reflection(const float dir[3]);
 // Before drawing characters: view matrix, the record Ambient (rgb), the flashlight level
 // (0x8a2ba8), the brightness factor and the flashlight.
 void chrlight_begin(const C3D_Mtx* view, const float ambient[3], float level, float bright, const ChrFlash* fl);

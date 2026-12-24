@@ -20,7 +20,7 @@
 // are diffuse 0.7 / ambient 0.3, which the port uses for all) and the shadow lights.
 
 #define NSLOT 12
-#define CL_LIGHTS 7                  // fragment lights 0..6 of the characters' own environment
+#define CL_LIGHTS 8                  // fragment lights 0..7 of the characters' own environment
 #define CL_PAR 3                     // at most three parallels
 #define CL_EXTRA 4                   // then points and spots, the flashlight in the last
 
@@ -50,6 +50,7 @@ static struct {
 	struct { bool on; float dir[3], col[3]; } par[3];   // 1 and 2: 0x47b6c0, read by 0x47adf0
 	int points;                      // the record's pointLNum as a stage wrote it, -1: as loaded
 	bool spot, point[3];             // L.ev (0x47b040) and L.pt (0x47ae60) are set
+	float refl[3];                   // the reflection light (0x50d3f0, list index 4)
 } O = { .points = -1 };
 
 static struct {
@@ -269,6 +270,7 @@ void chrlight_frame(const RoomEnv* e, const float view[3], bool lamp)
 	O.beam = env_flash_colour(e);
 	O.map_id = e->map_id;
 	memcpy(O.view, view, sizeof O.view);
+	memcpy(O.refl, view, sizeof O.refl);
 }
 
 void chrlight_set_parallel(int n, const float dir[3], const float col[3])
@@ -341,6 +343,8 @@ static void frame_list(void)
 	if (O.dark && !L.flash.on && !O.par[1].on && L.level > 0.0f && L.list[2] == &L.s[2] && !L.s[2].fake)
 		L.list[2] = parallel(&L.par[1], O.view, one, env_flash_off_fill(O.map_id, L.level));
 }
+
+void chrlight_set_reflection(const float dir[3]) { memcpy(O.refl, dir, sizeof O.refl); }
 
 void chrlight_begin(const C3D_Mtx* view, const float ambient[3], float level, float bright, const ChrFlash* fl)
 {
@@ -496,6 +500,25 @@ static bool fake_light(const Slot* s, const float* c, float* dir, float* col)
 	return true;
 }
 
+// The light of the highlights (chr_light_gloss), after the character's others: the Fresnel table goes by
+// the last one. It costs a light more and two cycles a light on the parts that have a highlight, so
+// the low quality level does without.
+static void set_gloss(void)
+{
+	const float* dir = O.refl;           // 0x50c360: no direction (many records' light 2) is the view's
+	if (dir[0] == 0.0f && dir[1] == 0.0f && dir[2] == 0.0f)
+		dir = O.view;
+	bool none = dir[0] == 0.0f && dir[1] == 0.0f && dir[2] == 0.0f;   // it would turn the part black
+	if (none || L.used >= CL_LIGHTS || profile_chr_point_lights() < CL_EXTRA) {
+		chr_light_gloss(NULL, NULL, 0.0f);
+		return;
+	}
+	C3D_Light* g = &L.light[L.used];
+	set_parallel(g, dir, (const float[3]){ 0.0f, 0.0f, 0.0f });
+	C3D_LightEnable(g, false);
+	chr_light_gloss(L.env, g, L.bright);
+}
+
 typedef struct { Slot* s; float influence; } Pick;
 
 static int by_influence(const void* a, const void* b)
@@ -553,6 +576,7 @@ void chrlight_at(const float pos[3], bool james)
 	}
 	qsort(pick, n, sizeof pick[0], by_influence);
 	bool fl = L.flash.on && !O.spot && (!james || L.flash.room);   // a room's spot lights James (0x508060)
+	bool gloss = spot || fl;             // only the shaders of a spot draw the highlights (0x501190)
 	Slot* masked = spot ? &L.ev : fl && L.fl_masked ? &L.flm : NULL;
 	fl = fl && !masked;
 	if (masked && !in_spot(masked, pos))
@@ -588,6 +612,10 @@ void chrlight_at(const float pos[3], bool james)
 	for (int i = g + e; i < CL_LIGHTS; i++)
 		C3D_LightEnable(&L.light[i], false);
 	L.used = g + e;
+	if (gloss)
+		set_gloss();
+	else
+		chr_light_gloss(NULL, NULL, 0.0f);
 	snprintf(L.status, sizeof L.status, "chr lights %d par %d extra x%d amb %.2f %.2f %.2f", g, e, chr_light_range_now(),
 	         L.amb[0], L.amb[1], L.amb[2]);
 }
@@ -608,6 +636,7 @@ void chrlight_add_point(const float pos[3], const float col[3], float start, flo
 	memcpy(rim.pos, pos, sizeof rim.pos);
 	memcpy(rim.col, col, sizeof rim.col);
 	set_extra(&L.light[L.used++], &rim, 1.0f);
+	chr_light_gloss(NULL, NULL, 0.0f);   // its light would no longer be the last
 }
 
 void chrlight_ambient_scale(float k)
@@ -625,6 +654,7 @@ void chrlight_end(void)
 	C3D_LightEnvAmbient(L.env, 0.0f, 0.0f, 0.0f);
 	C3D_LightEnvBind(L.game);
 	chr_light_masked(false);
+	chr_light_gloss(NULL, NULL, 0.0f);
 	chr_light_range(2);                  // the scenes' own lights and the item viewer use the default
 	L.active = false;
 }

@@ -671,6 +671,26 @@ static void stage47(Out* o)
 	}
 }
 
+// The reflection light in scenes, which the characters' highlights follow: along the record's light 2
+// (0x508a90), or where a stage sets it (0x47ad10): 0x581990 in scenes 0x43 and 0x44, and 0x440820,
+// 0x441810, 0x43f9d0 and 0x5751a0 in Mary's scenes 0x58, 0x5b, 0x5e and 0x60. Not ported: scene 0x15's
+// (0x5945d0), whose direction is only known at run time.
+static void reflection(const RoomEnv* e, int demo, float t)
+{
+	static const float d43[3] = { -0.356458f, 0.958584f, 0.819963f }, d44[3] = { 0.886496f, 0.356616f, -0.3465f };   // 0x8d32c0, 0x8d32d0
+	static const float mary[3] = { 1.0f, 0.0f, 0.0f };      // 0x7b4080, 0x7b4cb0, 0x7b3368, 0x8c9834
+	const float* dir = e->ldir[2];
+	if (demo == 0x43)
+		dir = d43;
+	else if (demo == 0x44 && t < 193.0f)
+		dir = d44;
+	else if ((demo == 0x58 || demo == 0x5b || demo == 0x5e || demo == 0x60) &&
+	         ((t >= 30.0f && t <= 430.0f) || (t >= 432.0f && t <= 1084.0f) || (t >= 1133.0f && t <= 1645.0f) ||
+	          (t >= 1707.0f && t <= 2048.0f)))
+		dir = mary;
+	chrlight_set_reflection(dir);
+}
+
 // 0x440820, 0x441810, 0x43f9d0 and 0x5751a0 (stages 48 to 51, the same numbers in each): while flag 510
 // is clear, the stairs seen from above y -16000 (0x6388a0) and from below have ambient terms of their
 // own, and below light 1 is out (its colour is never written: 0x935594) and light 2 shines down. The
@@ -768,6 +788,8 @@ bool stagefog_frame(RoomEnv* e, const StageFogIn* in)
 	s_step_t -= s_steps * (1.0f / 30.0f);
 	follow(s_view, now, 0.0f);
 	chrlight_frame(e, s_view, ev_have_item(0x12) && !ev_flag(625));
+	if (d > 0)
+		reflection(e, d, timer);
 	// DdsPlay (0x4a0560) sets the scene's before the stage's PreDraw: that one's win
 	DemoLight dl[8];
 	for (int i = 0, n = d > 0 ? demo_lights(dl, 8) : 0; i < n; i++) {
