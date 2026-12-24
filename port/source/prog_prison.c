@@ -1,6 +1,7 @@
 #include "npc.h"
 #include "prog_int.h"
 #include "i18n.h"
+#include "stagemdl.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -160,6 +161,7 @@ static int s30_use_dry_cell(Prog* p)
 {
 	PROG_BEGIN(p)
 		p_lock(p, true);
+		prog_keep_sound(0x4278, 0.0f);  // unheard until the cell is used (0x587780, prog_stagesnd.c)
 	PROG_STEP(p, 0x10, p_item_use(p, 0x37, 7, 0))
 		p_enemy_list();
 		p_clear(272);                   // FLAGW_256 &= ~0x10000
@@ -593,6 +595,7 @@ static int s36_hang_rope(Prog* p)
 				if (hangman_crime(j) == 5)
 					p_set(343 + j);
 			}
+			stagemdl_lift(0x41c, j, p_flag(349 + j) ? 155.5f : 0.0f);   // 0x71bde8: that rope hangs lower
 		}
 	case 0xd:
 		for (int j = 349; j <= 354; j++)
@@ -636,6 +639,7 @@ static int s36_use_false_charge_key(Prog* p)
 		prog_overlay_manacles(0.0f);
 		p_picture_hide();
 	PROG_STEP(p, 0x16, p_demo(p, DEMO_KAITEN))
+		stagemdl_lift(0x43a, 0, -1000.0f);   // 0x48fd40 puts the rack back, 1000 up
 		p_lock(p, false);
 	PROG_END(p)
 }

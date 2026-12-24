@@ -23,3 +23,6 @@ void stagemdl_turn(int kind, float rx, float ry, float rz);
 // Stage code moving one bone of a placed model (the labyrinth lift's gates, 0x5831aa): the offset is
 // added to the bone's own place, until set again.
 void stagemdl_bone_move(int kind, int bone, float dx, float dy, float dz);
+// Stage code moving one placed model up or down (the gallows' ropes, 0x5803c0): dy is added to the
+// place of the nth model of that kind in the stage's list, until set again.
+void stagemdl_lift(int kind, int nth, float dy);

@@ -1,6 +1,7 @@
 #include "stagefog.h"
 #include "npc.h"
 #include "prog_int.h"
+#include "sfx.h"
 #include "radio.h"
 #include <stddef.h>
 
@@ -246,7 +247,8 @@ static int s04_get_chainsaw(Prog* p)
 {
 	if (!p_item_get(p, 0x10, 4))
 		return 0;
-	p_se(0x426b);
+	prog_keep_stop(0x4268);
+	sfx_play_at(0x426b, 1.0f, (const float[3]){ -61271.492f, -508.48743f, -577.02716f });   // 0x8ea28c
 	return 1;
 }
 
@@ -651,7 +653,8 @@ static int s14_get_steel_pipe(Prog* p)
 {
 	if (!p_item_get(p, 0xe, 0x47))
 		return 0;
-	p_se(0x426a);
+	prog_keep_stop(0x4269);
+	sfx_play_at(0x426a, 1.0f, (const float[3]){ -70640.0f, -250.0f, 61850.0f });   // 0x8e09f8
 	return 1;
 }
 

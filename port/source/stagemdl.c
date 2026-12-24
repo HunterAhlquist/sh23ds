@@ -43,7 +43,7 @@ typedef struct {
 
 typedef struct {
 	u16 kind, flag_off, flag_on;
-	u8 model;
+	u8 model, nth;           // nth: which of the list's models of this kind (the PC's id)
 	s16 pickup;              // the stage's pickup index, -1 for a placed model
 	float pos[3], rot[3];
 } Place;
@@ -74,6 +74,25 @@ void stagemdl_bone_move(int kind, int bone, float dx, float dy, float dz)
 		k++;
 	s_bone[k].kind = kind, s_bone[k].bone = bone;
 	s_bone[k].d[0] = dx, s_bone[k].d[1] = dy, s_bone[k].d[2] = dz;
+}
+
+// Places the stage code moves up or down (0x5803c0)
+static struct { int kind, nth; float dy; } s_lift[8];
+
+void stagemdl_lift(int kind, int nth, float dy)
+{
+	int k = 0;
+	while (k < 7 && s_lift[k].kind && !(s_lift[k].kind == kind && s_lift[k].nth == nth))
+		k++;
+	s_lift[k].kind = kind, s_lift[k].nth = nth, s_lift[k].dy = dy;
+}
+
+static float lift_of(const Place* p)
+{
+	for (int k = 0; k < 8 && p->pickup < 0; k++)
+		if (s_lift[k].kind == p->kind && s_lift[k].nth == p->nth)
+			return s_lift[k].dy;
+	return 0.0f;
 }
 
 static void free_models(void)
@@ -183,6 +202,9 @@ void stagemdl_update(int stage)
 		memcpy(p.pos, l->pos, sizeof p.pos);
 		memcpy(p.rot, l->rot, sizeof p.rot);
 		p.kind = l->kind, p.flag_off = l->flag_off, p.flag_on = l->flag_on, p.model = (u8)m, p.pickup = -1;
+		p.nth = 0;
+		for (int k = 0; k < s_nplaces; k++)
+			p.nth += s_places[k].kind == p.kind;
 		s_places[s_nplaces++] = p;
 	}
 	if (stage != ev_stage())
@@ -391,8 +413,9 @@ static bool shown(const Place* p, float x, float z, float* d2)
 	bool tune = s_play >= 0.0f && p->kind >= 0x718 && p->kind <= 0x71a;
 	if ((p->flag_off && ev_flag(p->flag_off) && !tune) || (p->flag_on && !ev_flag(p->flag_on)))
 		return false;
-	if (demo_has_kind(p->kind))
-		return false;                // the cutscene moves its own copy
+	// the cutscene moves its own copy; EvProgHangRope (0x57f950) hides the pulled rope only
+	if (demo_has_kind(p->kind) && (p->kind != 0x41c || ev_flag(349 + p->nth)))
+		return false;
 	float dx = p->pos[0] - x, dz = p->pos[2] - z;
 	*d2 = dx * dx + dz * dz;
 	return true;
@@ -464,7 +487,7 @@ void stagemdl_draw(const C3D_Mtx* view, int uModelView, int uBones)
 			continue;
 		C3D_Mtx model, mv;
 		Mtx_Identity(&model);
-		Mtx_Translate(&model, p->pos[0], p->pos[1], p->pos[2], true);
+		Mtx_Translate(&model, p->pos[0], p->pos[1] + lift_of(p), p->pos[2], true);
 		float r[3] = { p->rot[0], p->rot[1], p->rot[2] };
 		for (int k = 0; k < 4; k++)
 			if (s_turn[k].kind == p->kind)

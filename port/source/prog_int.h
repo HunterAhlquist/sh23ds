@@ -31,11 +31,22 @@ extern const ProgStage prog_prison_stages[];    // stages 28..37 (prog_prison.c)
 extern const ProgStage prog_hotel_stages[];     // stages 38..52 (prog_hotel.c)
 extern const ProgStage prog_wish_stages[];      // stages 53..58 (prog_wish.c)
 void prog_hotel_tick(int stage);
-void prog_keep_sound(int id, float level);      // SeCallPosDistanceF with flag 8: a sound the stage code keeps (prog_stagefn.c)
+// SeCallPosDistanceF (0x516ae0) with flag 8: a sound the stage code keeps while James is in the room
+// (prog_stagefn.c). at NULL: in the middle; full (flag 4): at its level whatever the distance.
+void prog_keep_play(int id, float level, const float* at, bool full);
+void prog_keep_sound(int id, float level);      // the same in the middle
+float prog_keep_time(int id);                   // 0x515510: seconds so far, -1 when not kept
+void prog_keep_rewind(int id);                  // 0x515510 with 1
+void prog_keep_level(int id, float level);      // 0x5169a0: under 0 stops it
+void prog_keep_stop(int id);                    // 0x515b60
 void prog_siren22_start(void);                  // the hospital's siren, begun unheard (0x58b750)
 void prog_stagefn_reload(void);                 // a save was loaded: the stage and room functions again
 void prog_stagefn_tick(int stage, float dt);      // prog_stagefn.c: the stages' room and per-frame code
-void prog_stagefn_scene_tick(int stage, float dt);   // its map part switches alone, during a scene
+void prog_stagefn_scene_tick(int stage, float dt);   // its map part switches and sounds, during a scene
+// prog_stagesnd.c: the rooms' own sounds (Stage_Data +0x3c and what +0x20 plays now and then)
+void prog_stagesnd_enter(int stage, int room);
+void prog_stagesnd_tick(int stage, int room, const float* me, float yaw, float dt);
+void prog_stagesnd_scene(int stage, float dt);  // the sounds some programs play over their scenes
 // prog_overlay.c: the sprites the PC draws over puzzle stills
 void prog_overlay_init(const ProgHost* host);
 void prog_overlay_picture(const char* pic);     // a still went up (NULL: down)
