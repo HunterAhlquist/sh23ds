@@ -7,7 +7,6 @@
 #include "bgm.h"
 #include "prog.h"
 #include "demo.h"
-#include "chrlight.h"
 #include <math.h>
 #include <string.h>
 
@@ -106,6 +105,17 @@ static void follow(float v[3], const float now[3], float down)
 	}
 }
 static float s_view[3] = { 1.0f, 0.0f, 0.0f };   // 0x8a2c00: the grey light of dark rooms has it
+const float* stagefog_view(void) { return s_view; }
+
+static ChrSpot s_spot;           // 0x9459e0..0x945a1c
+static bool s_spot_on;           // 0x945938
+const ChrSpot* stagefog_spot(void) { return s_spot_on ? &s_spot : NULL; }
+static void spot(const ChrSpot* s)       // 0x47b040
+{
+	s_spot = *s;
+	s_spot_on = true;
+	chrlight_set_spot(s);
+}
 
 // The town's light by day: the one before Maria joins, and the one 300 seconds on.
 static const float DAY_DIR[3] = { 0.2509f, 0.239f, 0.939f }, DAY_COL[3] = { 0.45f, 0.45f, 0.4f };     // 0x8e11ec, 0x8e11fc
@@ -602,11 +612,21 @@ static void stage51(Out* o, int demo, float timer)
 // ---------------------------------------------------------------- the hotel's last rooms and the end
 
 // 0x5771a0. Map 0xd0025: the ambient terms either side of x -23000 (0x70fff0), 0x8cb25c and 0x8cb29c;
-// the PC writes the room's record as well. Map 0xd0019: its point light only in scenes, but for 0x54.
+// the PC writes the room's record as well. Map 0xd0019: its point light only in scenes, but for 0x54;
+// outside them 0x576fa0 hangs a lamp over the carpet. It steps the lamp's direction and colour on
+// springs (0x8cb1ec, 0x8cb22c), but what it hands 0x47b040 are their rest values (0x8cb1dc, 0x8cb21c),
+// so the light stands still. The PC has it at y -4000 with the falloff from 3000 to 6000; Enhanced
+// Edition's RoomLightingFix (Patches/LightingPatch.cpp, zlib licence) puts it at -3000 and starts the
+// falloff at -1000, as on the PS2.
 static void stage44(Out* o, int demo, const float cam[3])
 {
 	if (o->e->map_id == 0xd0019)
 		chrlight_set_points(demo == 0 || demo == 0x54 ? 0 : 1);
+	if (o->e->map_id == 0xd0019 && demo == 0) {
+		static const ChrSpot lamp = { { -20000.0f, -3000.0f, 20850.0f }, { 0.0f, 1.0f, 0.0f }, { 2.6f, 2.6f, 2.45f },
+		                              -1000.0f, 6000.0f, 1.047197f };           // 0x8cb1bc..0x8cb1d4
+		spot(&lamp);
+	}
 	if (o->e->map_id != 0xd0025)
 		return;
 	if (cam[0] > -23000.0f) {
@@ -730,6 +750,7 @@ bool stagefog_frame(RoomEnv* e, const StageFogIn* in)
 	s_last_demo = d;
 	// 0x47abb0: the replaced lights last a frame, then the record's are back
 	s_lights = 0;
+	s_spot_on = false;
 	if (s_have_rec) {
 		memcpy(e->ldir, s_rec.ldir, sizeof e->ldir);
 		memcpy(e->lcol, s_rec.lcol, sizeof e->lcol);

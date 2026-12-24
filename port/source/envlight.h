@@ -33,6 +33,9 @@ bool env_load(const char* pack_dir, const char* map, const char* variant, RoomEn
 void env_constants(const RoomEnv* e, float level, RoomEnvConst* out);
 // Enhanced Edition PS2 flashlight brightness for the rooms loaded after this (on by default).
 void env_set_ps2_flashlight(bool on);
+bool env_ps2_flashlight(void);
+// The record's flashlight colour as the characters take it (0x9456b0), which that option leaves alone.
+float env_flash_colour(const RoomEnv* e);
 
 // FUN_0050a010: the level a dark room uses while the flashlight is off. Some maps have their own,
 // otherwise 1.0 before the flashlight is found and 0.3 after (also after the room 312 videotape,

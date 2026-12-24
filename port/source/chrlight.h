@@ -23,6 +23,10 @@ typedef struct {
 void chrlight_init(C3D_LightEnv* env);
 // The record lights of a room ("ap38", variant as for lighting.txt).
 void chrlight_load(const char* pack_dir, const char* map, const char* variant);
+// A spot light an event or a scene sets (0x47b040): its cone is the half angle in radians, its colour
+// the PC's (the map takes a quarter of it).
+typedef struct { float pos[3], dir[3], col[3], start, end, cone; } ChrSpot;
+
 // The start of a frame's lights (0x47abb0 clears the last one's): the room's record as it is lit now,
 // the direction of the camera's view that the grey light of dark rooms follows (0x8a2c00), and
 // whether James has a flashlight that can work (item 0x12, flag 625 clear). stagefog.c calls it, then
@@ -33,6 +37,10 @@ void chrlight_frame(const RoomEnv* e, const float view[3], bool lamp);
 void chrlight_set_parallel(int n, const float dir[3], const float col[3]);
 // A stage writes the record's count of point lights (pointLNum, +0x07).
 void chrlight_set_points(int n);
+// 0x47b040, read by 0x47e100: at index 0 of the list, in the flashlight's place.
+void chrlight_set_spot(const ChrSpot* s);
+// 0x47ae60: a scene's point light i, 0 to 2, read by 0x47af00.
+void chrlight_set_point(int i, const float pos[3], const float col[3], float start, float end);
 // Before drawing characters: view matrix, the record Ambient (rgb), the flashlight level
 // (0x8a2ba8), the brightness factor and the flashlight.
 void chrlight_begin(const C3D_Mtx* view, const float ambient[3], float level, float bright, const ChrFlash* fl);

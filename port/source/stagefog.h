@@ -1,6 +1,7 @@
 #pragma once
 #include <3ds.h>
 #include "envlight.h"
+#include "chrlight.h"
 
 // The fog, clip and map light parts of the stages' PreDraw functions (PC Stage_Data gfw_func, PS2 _anon0
 // { SpecDraw, PreDraw, PostDraw, CharaDraw_Hook }, at +0x34 of each Stage_Data). The PC runs PreDraw
@@ -26,6 +27,12 @@ void stagefog_tick(float dt);
 // Bit n set: something replaced the map's light n this frame (0x47ade0). The PC then puts no grey
 // fill light in a dark room with the flashlight off, and leaves its level alone (0x50a7d0).
 int stagefog_lights(void);
+// The spot light an event or a scene has set this frame (0x47b040), NULL when none. In a dark room it
+// takes the flashlight's place on the map, whether that is on or not (0x47b100), with its own colour,
+// falloff and cone.
+const ChrSpot* stagefog_spot(void);
+// The direction the grey light of a dark room travels (0x8a2c00): the camera's view, a little behind.
+const float* stagefog_view(void);
 
 typedef struct {
 	int stage;              // the PC stage number

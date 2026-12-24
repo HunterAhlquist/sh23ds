@@ -136,4 +136,7 @@ void chr_light_ambient(C3D_LightEnv* env, float r, float g, float b);
 // colours above and the ambient at a quarter and chr_draw multiplies by four; 2 is the default.
 // chrlight.c picks it per character and sets 2 again in chrlight_end.
 void chr_light_range(int k);
+// The lights' specular output is a spot light's, which the PC's character pixel shaders (0x8a41e0 to
+// 0x8a4438) multiply by the texture's alpha (the gloss mask) before adding it to the rest.
+void chr_light_masked(bool on);
 int chr_light_range_now(void);

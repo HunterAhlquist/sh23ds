@@ -48,6 +48,7 @@ static void parse(RoomEnv* e, const float* v)
 // reach (0x47be64) goes from 6000 to 8500 so the dimmer beam still lights the far end of a room.
 static bool s_ps2_flashlight = true;
 void env_set_ps2_flashlight(bool on) { s_ps2_flashlight = on; }
+bool env_ps2_flashlight(void) { return s_ps2_flashlight; }
 
 static void ee_flashlight(RoomEnv* e)
 {
@@ -58,6 +59,8 @@ static void ee_flashlight(RoomEnv* e)
 	if (e->fl_end == 6000.0f)
 		e->fl_end = 8500.0f;
 }
+
+float env_flash_colour(const RoomEnv* e) { return e->fl_col[0] * 4.0f / (s_ps2_flashlight ? 1.2f / 4.0f : 1.0f); }
 
 bool env_load(const char* pack_dir, const char* map, const char* variant, RoomEnv* out)
 {

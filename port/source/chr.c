@@ -211,6 +211,8 @@ static ChrDraw* sort_view(Character* c, int uBones)
 static float light_clamp(float v, float max) { return v < 0.0f ? 0.0f : v > max ? max : v; }
 
 void chr_light_range(int k) { s_light_range = k == 4 ? 4 : 2; }
+static bool s_light_masked;            // chr_light_masked
+void chr_light_masked(bool on) { s_light_masked = on; }
 int chr_light_range_now(void) { return s_light_range; }
 
 void chr_light_color(C3D_Light* l, float r, float g, float b, float mat_diffuse)
@@ -856,6 +858,12 @@ void chr_draw(Character* c, int uBones)
 			C3D_TexEnvSrc(env, C3D_RGB, GPU_FRAGMENT_PRIMARY_COLOR, 0, 0);
 			C3D_TexEnvSrc(env, C3D_Alpha, textured ? GPU_TEXTURE0 : GPU_PRIMARY_COLOR, 0, 0);
 			C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
+			if (s_light_masked) {
+				C3D_TexEnvSrc(env, C3D_RGB, GPU_FRAGMENT_SECONDARY_COLOR, textured ? GPU_TEXTURE0 : GPU_PRIMARY_COLOR,
+				              GPU_FRAGMENT_PRIMARY_COLOR);
+				C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_ALPHA, GPU_TEVOP_RGB_SRC_COLOR);
+				C3D_TexEnvFunc(env, C3D_RGB, GPU_MULTIPLY_ADD);
+			}
 			C3D_TexEnvScale(env, C3D_RGB, s_light_range == 4 ? GPU_TEVSCALE_4 : GPU_TEVSCALE_2);
 			C3D_TexEnv* e1 = C3D_GetTexEnv(1);
 			C3D_TexEnvInit(e1);
