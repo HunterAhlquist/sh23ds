@@ -1340,6 +1340,7 @@ bool demo_update(u32 down, float dt)
 			return true;
 	}
 	if (S.active && scene_update(dt)) {
+		chr_tex_hold(true);              // for the next scene, or for a moment (main.c s_tex_linger)
 		scene_end();
 		if (!seq_advance() && !Q.waiting && !Q.voice_on)
 			return true;

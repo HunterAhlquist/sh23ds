@@ -4483,8 +4483,13 @@ static bool host_demo(int id)
 }
 
 // The scene ended: free it, hand the end back to the program and fade the game back in.
+// Its models' textures stay a second and a half longer (3DS-only): who was in it may stand in the room
+// next, as Maria does after mar_saikai, whose 1.4 MB were read twice within 18 frames.
+static float s_tex_linger;
+
 static void demo_finish(void)
 {
+	s_tex_linger = 1.5f;                 // (demo_update has turned the hold on)
 	demo_end();
 	demo_ahead_drop();
 	s_demo_over = s_demo_req != 0;
@@ -6750,7 +6755,8 @@ int main(void)
 		// black screen lasts as long as before; the whole files follow once it shows (room.h)
 		bool door = s_warp_pending || s_arrival;
 		stream_set_draft(door);
-		chr_tex_hold(door);
+		s_tex_linger = s_tex_linger > real_dt ? s_tex_linger - real_dt : 0.0f;
+		chr_tex_hold(door || s_tex_linger > 0.0f);
 		if (s_state == ST_GAME && !door && !demo_reading()) {
 			room_tex_refine(PACK_DIR);
 			chr_refine();

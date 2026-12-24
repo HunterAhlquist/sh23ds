@@ -69,7 +69,7 @@ void chr_refine(void);
 void chr_reap(void);
 // Models that use the same texture file share one copy (more than half of what the cutscenes read is
 // James' own set). While hold is on, a texture nobody uses any more stays, for the model loaded next to
-// find: over a door and from one scene to the next. Returns what it was.
+// find: over a door, from one scene to the next and for a moment after the last. Returns what it was.
 bool chr_tex_hold(bool on);
 // Whether a texture file is loaded, so that the reader thread (stream.c) leaves it out.
 bool chr_tex_have(const char* path);
