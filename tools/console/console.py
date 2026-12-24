@@ -10,6 +10,8 @@
         --seconds N                  for a file without "pt" lines: let it run this long, then stop it
         --timeout N                  give up on a script after N seconds (900)
         --no-perf                    without the frame time log ("perflog 1")
+        --draw                       draw every frame at the game's speed (leaves out "pt fast"), to measure it:
+                                     tools/console/perfsum.py sums up the logs
   console.py sync [--dry-run]        send the pack files that differ (--pack DIR; the test SD card by default)
         --delete                     also delete files the pack no longer has
         --big                        allow more than 300 MB
@@ -499,6 +501,8 @@ def run_test(link, name, args):
     scripted = any(l.startswith('pt ') or re.match(r'autotest .* (perf|views)$', l) for l in lines)
     if not scripted and not args.seconds:
         raise SystemExit('%s has no "pt" lines, so it never ends by itself: add --seconds N' % name)
+    if args.draw:
+        lines = [l for l in lines if not l.startswith('pt fast')]
     if not args.no_perf and not any(l.startswith('perflog') for l in lines):
         lines.insert(0, 'perflog 1')
     if not any(l.startswith('logos') for l in lines):
@@ -644,6 +648,7 @@ def main():
             p.add_argument('--seconds', type=int, default=0)
             p.add_argument('--timeout', type=int, default=900)
             p.add_argument('--no-perf', action='store_true')
+            p.add_argument('--draw', action='store_true')
             p.add_argument('--verbose', action='store_true')
         if name == 'sync':
             for flag in ('--dry-run', '--delete', '--big', '--recheck'):

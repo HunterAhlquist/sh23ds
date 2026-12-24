@@ -205,8 +205,8 @@ the logs back without anyone touching the console. The parts, all 3DS-only:
 - **Recovery**: a crash in the game's own code, `svcBreak` or a main loop that stands for 30 seconds
   writes `crash.txt` (registers, the callers on the stack, the loop's last steps) and restarts the
   console. With Luma's autoboot it comes back in the agent (the kernel resets the hardware: after a
-  restart through APT, Luma leaves the autoboot out and the console ends at the HOME Menu). A crash in the system's own code still ends
-  on Luma's screen, which waits for a button.
+  restart through APT, Luma leaves the autoboot out and the console ends at the HOME Menu). A crash in
+  the system's own code still ends on Luma's screen, which waits for a button.
 
 Set up once:
 
@@ -224,6 +224,7 @@ Then, from any checkout:
 | --- | --- |
 | `console.py test c01_prologue c02_town` | the build and each script, logs in `.lr3ds/console/<time>-<name>/`, exit code 1 when one fails |
 | `console.py test scene.txt --seconds 40` | the same with any `debug.txt` (a `spawn` and some `dumpframe` lines), stopped after 40 s |
+| `console.py test --draw w02 w06` | the walk scripts with every frame drawn at the game's speed, to measure them; `tools/console/perfsum.py <log folder ...>` sums up the frame times by room and names the slow frames |
 | `console.py run` | the build with the console's own `debug.txt`, for playing by hand |
 | `console.py sync --dry-run`, `sync` | the pack files that differ from the test SD card's pack (`--pack` for another); `test --sync` and `run --sync` do it first |
 | `console.py info`, `log`, `crash` | what runs, its log, the last crash with function names |
