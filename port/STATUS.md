@@ -516,7 +516,8 @@ Ordered by weight. Each line names where the work starts.
   between two variants whenever the variant changes (the PC's condition on DAT_01fbacb0 is not
   traced).
 - The gunshot (`roomfx.c` `roomfx_gunshot`, ef_common.cpp effect types 4 and 5 from 0x4efd70): its flash
-  (0x509f40) lights the map (0x47a540) but not the characters (0x5083f0, 0x508690, 0x508060). The axis of
+  (0x509f40) lights the map (0x47a540), and in dark rooms James (0x508060) and the beam on the others
+  (0x5083f0, 0x508690; `chrlight.c`), whose light is held to 4 x the texture. The axis of
   its flame and smoke is the line from the gun's bone 0 to its muzzle, where 0x545c80 turns
   a per-grip point 500 out along the weapon's bone; the spokes' turn about it (0x4f2fd0's matrix) is
   assumed.

@@ -17,6 +17,8 @@ typedef struct {
 	bool room;                   // the spot is the room's (main.c room_spot): it lights James too
 	float pos[3], dir[3];        // world space (Y down)
 	float start, end, cone;      // the record's flashlight decay and half angle
+	float gun;                   // a gunshot's flash (0x509f60 less 0.075), in a dark room; dir then holds
+	                             // where the flashlight would point, on or off
 } ChrFlash;
 
 // Sets up the characters' light environment; env is the game's, bound again by chrlight_end.

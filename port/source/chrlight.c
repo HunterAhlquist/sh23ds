@@ -366,10 +366,15 @@ void chrlight_begin(const C3D_Mtx* view, const float ambient[3], float level, fl
 		Slot* s = &L.fl;
 		memcpy(s->pos, fl->pos, sizeof s->pos);
 		memcpy(s->dir, fl->dir, sizeof s->dir);
-		L.fl_masked = env_ps2_flashlight() && !fl->room;
+		// a gunshot's flash adds 7 x its value to the beam (0x5083f0, 0x508690), which is then no longer
+		// the grey 7 that has a shader of its own (0x4fe4a0)
+		bool gun = fl->gun > 0.001f;
+		L.fl_masked = (env_ps2_flashlight() || gun) && !fl->room;
 		if (L.fl_masked) {
-			// EE leaves 0x4fee4e's colour, 1.75 x (1 - 0.8 x cos 45), for the shader that multiplies by 8
-			s->col[0] = s->col[1] = s->col[2] = 6.08f;
+			// EE leaves 0x4fee4e's colour, 1.75 x (1 - 0.8 x cos 45), for the shader that multiplies by 8,
+			// and has 0.7 for the 0.125 that any other colour is scaled by
+			s->col[0] = s->col[1] = s->col[2] =
+				gun ? 7.0f * (1.0f + fl->gun) * (env_ps2_flashlight() ? 5.6f : 1.0f) : 6.08f;
 			masked_slot(&L.flm, fl->cone);
 			memcpy(L.flm.pos, s->pos, sizeof s->pos), memcpy(L.flm.dir, s->dir, sizeof s->dir);
 			memcpy(L.flm.col, s->col, sizeof s->col);
@@ -551,10 +556,12 @@ void chrlight_at(const float pos[3], bool james)
 	// (in a lit room he sets none, and keeps what the one drawn before him had)
 	bool spot = O.spot && (!james || (O.dark ? !O.lamp : L.spot_set));
 	L.spot_set |= spot && !james;
-	if (james && O.dark && O.lamp && (O.spot || L.flash.on) && !L.flash.room) {
+	// A gunshot's flash is 7 x its value more, and comes without the flashlight too.
+	bool gun = O.dark && L.flash.gun > 0.001f;
+	if (james && O.dark && ((O.lamp && (O.spot || L.flash.on)) || gun) && !L.flash.room) {
 		for (int i = 0; i < 3; i++) {
 			pdir[0][i] = -(O.spot ? L.ev.dir[i] : L.flash.dir[i]);
-			pcol[0][i] = (O.spot ? L.ev.col[i] : O.beam) * 0.075f;
+			pcol[0][i] = (O.spot ? L.ev.col[i] : O.beam) * 0.075f + (gun ? 7.0f * L.flash.gun : 0.0f);
 		}
 		norm(pdir[0]);
 		g = 1;

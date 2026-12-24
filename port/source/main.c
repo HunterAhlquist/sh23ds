@@ -2180,6 +2180,12 @@ static void lighting_frame(const C3D_Mtx* view, bool player)
 	C3D_LightEnable(&s_flash, flash || room || spot);
 	s_chrflash.on = flash || room;
 	s_chrflash.room = room;
+	s_chrflash.gun = player && s_env.dark ? roomfx_gun_flash() : 0.0f;
+	if (s_chrflash.gun > 0.0f && !flash && !room) {   // the flash lights James from where the lamp points (0x533960)
+		float at[3];
+		if (s_james.n_bones == 36 || !flash_from_bone(at, s_chrflash.dir))
+			s_chrflash.dir[0] = sinf(s_yaw), s_chrflash.dir[1] = 0.0f, s_chrflash.dir[2] = cosf(s_yaw);   // and Maria's way
+	}
 	if (room) {
 		// the room's spot in place of James' beam (0x47b100), with the flashlight's colour and decay
 		// (0x47b870 keeps 0x9456b0): only where the beam starts and points changes
