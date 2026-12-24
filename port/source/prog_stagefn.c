@@ -16,6 +16,7 @@
 #include "npc.h"
 #include "sfx.h"
 #include "radio.h"
+#include "stagefog.h"
 #include "enemy.h"
 #include "game/view/sh2cam.h"
 #include "room.h"
@@ -861,6 +862,7 @@ void prog_stagefn_tick(int stage, float dt)
 	stagewalls_tick(stage, room, pos);  // the walls the PC adds with clAddDynamicWall (stagewalls.c)
 	if (dt <= 0.0f)
 		return;
+	stagefog_tick(dt);
 	frame_sounds(stage, room, pos);
 	stageparts_tick(stage, room, dt);   // the map part switches (stageparts.c)
 	for (int i = 0; i < 4; i++)

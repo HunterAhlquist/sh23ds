@@ -2,13 +2,14 @@
 #include <3ds.h>
 #include "envlight.h"
 
-// The fog and clip parts of the stages' PreDraw functions (PC Stage_Data gfw_func, PS2 _anon0
+// The fog, clip and map light parts of the stages' PreDraw functions (PC Stage_Data gfw_func, PS2 _anon0
 // { SpecDraw, PreDraw, PostDraw, CharaDraw_Hook }, at +0x34 of each Stage_Data). The PC runs PreDraw
 // every frame before the draw; several stages use it to set the fog distances (0x47cc10 end, 0x47cc20
 // start, 0x47cc30 / 0x47cc40 the factors at end and start) and the clip planes (far 0x945558, near
 // 0x94554c) by the cutscene that is running, which is how a scene sees further than the room's record
-// allows (the hotel from the lake, demo 0x4d). The light overrides those functions also make
-// (0x47b6c0) are not ported; see port/STATUS.md.
+// allows (the hotel from the lake, demo 0x4d). They also set the map's lights 1 and 2 (0x47b6c0) and
+// its ambient terms (0x945650..0x945680); the characters' light (0x47ad10) is not ported, see
+// port/STATUS.md.
 
 // After the room record is loaded: the values a stage falls back to when a scene ends.
 void stagefog_record(const RoomEnv* rec);
@@ -18,6 +19,13 @@ void stagefog_record(const RoomEnv* rec);
 // stage's PreDraw as the event runs ahead of the draw on the PC. The only event program that sets
 // the fog (a scan of every call to 0x47cc10..0x47cc40 and 0x5a0480).
 void stagefog_event_forest(float dist, float add);
+// An event program's call of 0x47b6c0(dir, col, n) this frame, n 1 or 2: applied as the one above.
+void stagefog_event_light(int n, const float dir[3], const float col[3]);
+// The time a frame of play took: the swinging lights of stage 47 step at the PC's 30 fps.
+void stagefog_tick(float dt);
+// Bit n set: something replaced the map's light n this frame (0x47ade0). The PC then puts no grey
+// fill light in a dark room with the flashlight off, and leaves its level alone (0x50a7d0).
+int stagefog_lights(void);
 
 typedef struct {
 	int stage;              // the PC stage number
@@ -28,8 +36,9 @@ typedef struct {
 	float james_depth;      // James' depth in front of the camera (his position through the view matrix)
 	bool dark;              // a dark room (0x47b1f0: gFlashlightAvailable != 1)
 	int glb;                // Stage_Data.glb_crd
+	float view[3];          // the camera's direction (0x47dd90); 0 0 0: taken from the camera to James
 } StageFogIn;
 
 // Once per frame before the projection is built. Writes the PC globals' counterparts in e and
-// returns true when a fog or clip value changed.
+// returns true when a fog or clip value changed (the lights and ambient terms are read each frame).
 bool stagefog_frame(RoomEnv* e, const StageFogIn* in);

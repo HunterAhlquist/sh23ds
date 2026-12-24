@@ -1,4 +1,5 @@
 #include "prog_int.h"
+#include "stagefog.h"
 #include "i18n.h"
 #include "sfx.h"
 #include <stdio.h>
@@ -761,6 +762,14 @@ static int s12_apart_boss_siren(Prog* p)
 	return 1;
 }
 
+// The four seconds with the event's light on the stairwell (0x47b6c0(&0x8e2020, &0x8e2030, 2))
+static bool boss_end_light(Prog* p)
+{
+	static const float dir[3] = { 0.3f, 0.9055f, 0.3f }, col[3] = { 2.2f, 2.2f, 2.4f };
+	stagefog_event_light(2, dir, col);
+	return p_wait(p, 4.0f);                  // _DAT_006318a4
+}
+
 // 0x5964e0 EvProgApartBossEnd: the siren, Pyramid Head leaves; four seconds of camera.
 static int s12_apart_boss_end(Prog* p)
 {
@@ -769,7 +778,7 @@ static int s12_apart_boss_end(Prog* p)
 		p_se(0x4a4f);
 		prog_keep_sound(0x3e95, 0.0f);  // kept: 0x596660 fades it in and out and then sets 526
 		p_set(147);                     // FLAGW_128 |= 0x80000
-	PROG_STEP(p, 0x16, p_wait(p, 4.0f))      // _DAT_006318a4
+	PROG_STEP(p, 0x16, boss_end_light(p))
 		p_set(148);
 		p_lock(p, false);
 	PROG_END(p)
