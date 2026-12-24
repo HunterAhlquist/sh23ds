@@ -1111,6 +1111,7 @@ static void step(const PtState* st)
 	}
 	if (!strcmp(op, "prog")) { prog_debug_line(arg); next(); return; }   // e.g. "pt prog clock 545"
 	if (!strcmp(op, "shot")) { if (H->shot) H->shot(); next(); return; }
+	if (!strcmp(op, "compare")) { if (H->compare) H->compare(atoi(arg)); next(); return; }   // in a fight, a scene
 	if (!strcmp(op, "newgame") || !strcmp(op, "wish")) {
 		if (H->new_game) H->new_game(!strcmp(op, "wish"));
 		next();

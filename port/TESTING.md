@@ -74,6 +74,14 @@ picture, by more than 16 of 255, and the largest difference. `again` is against 
 something that moves by itself. Pictures that differ much are saved as `frame_<n>_all.bmp` and
 `frame_<n>_plain.bmp`. `steady` draws the shipped way ten times in a row instead, to catch flicker.
 
+A new game has no flashlight, so the rooms above are the unlit ones: `autotest warps 0 570 compare lit` gives James the
+light. The same day with it, 234 rooms, 1,768 views: as above, but the see-through parts' order 27 pixels at most, the soft filter
+by up to 59 of 255 on 1,541 pixels (bw09: looked at, the same to the eye at five times the size), and the walls left out of the shadow volumes
+12 pixels at most. For fights and scenes, `pt compare 100` in a playtest script runs the same test on the frame it stands at and
+on every hundredth after it, in `pt fast` too. Views where `again` or `plain2` is not 0 hold something that goes on
+with every drawing (a flash, the motion blur) and say nothing. Thirteen fights and walks, 783 steady views: the shadow walls
+10 pixels at most, the map, the buffer switches, the early start and the vertices in VRAM none.
+
 2026-12-24, New 3DS XL, 11 rooms, 44 views: ten frames in a row identical; against the plain picture the fog and
 the soft filter are off by up to 16, and at most 6 pixels by more than 16 (edges of the map's triangles
 that share a depth, drawn in another order).

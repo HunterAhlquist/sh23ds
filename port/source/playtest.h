@@ -31,6 +31,7 @@ typedef struct {
 	bool (*load)(void);                                                     // Continue from save.dat
 	void (*new_game)(int wish);
 	void (*shot)(void);                                                     // dumpframe of this frame
+	void (*compare)(int every);     // the picture test on this frame, then every so many more (0: not again)
 	void (*quit)(void);
 	int (*inv_index)(int item);   // the item's row in the item list (-1 if James does not have it)
 	const Collision* (*collision)(void);   // the loaded collision James walks on, NULL if none

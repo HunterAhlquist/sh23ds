@@ -61,6 +61,7 @@ enum {
 	GPUOPT_RIM = 8,                  // the fog sprites without the rim whose alpha comes to nothing
 	GPUOPT_ACCESS = 16,              // frame_access below
 	GPUOPT_ORDER = 64,               // the map's triangles ordered by place as a room loads (room.c)
+	GPUOPT_WALLS = 128,              // the shadow volumes without the walls that cancel in pairs (shadow.c)
 };
 bool frame_opt(int bit);
 void frame_opt_set(int bits);

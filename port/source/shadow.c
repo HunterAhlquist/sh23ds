@@ -1,4 +1,5 @@
 #include "shadow.h"
+#include "framegpu.h"
 #include "sdio.h"
 #include <math.h>
 #include <stdio.h>
@@ -13,6 +14,7 @@
 #include "quality.h"
 #include "stereo.h"
 #include "gpucost.h"
+#include "perf.h"
 
 #define PACK_DIR "sdmc:/3ds/sh23ds"
 
@@ -217,7 +219,8 @@ static float far_room(V3 from)
 	return room > 200.0f ? room : 200.0f;
 }
 
-static V3 pull_from(V3* p, V3 L)
+// len: S.len or far_room(L), the shorter (a light that is not parallel)
+static V3 pull_from(V3* p, V3 L, float len)
 {
 	if (S.parallel) {
 		V3 D = v3(S.dir[0], S.dir[1], S.dir[2]), q = add(*p, scl(D, fminf(S.len, far_room(*p))));
@@ -228,7 +231,6 @@ static V3 pull_from(V3* p, V3 L)
 	float l = sqrtf(dot(d, d));
 	if (l <= 1.0f)
 		return *p;
-	float len = fminf(S.len, far_room(L));
 	V3 q = add(L, scl(d, (len > l + 1.0f ? len : l + 1.0f) / l));
 	if (S.eps > 0.0f)
 		*p = add(*p, scl(d, S.eps / l));
@@ -238,12 +240,91 @@ static V3 pull_from(V3* p, V3 L)
 static V3 s16v(const s16* s) { return v3(s[0], s[1], s[2]); }
 static void maps_release(void);
 
+// ---- the side walls (3DS-only in how they are gathered: the PC draws them all)
+//
+// Each lit run of a strip and each lit face of a map object is a closed volume of its own (0x4449f0), so an edge
+// that two of them share gets a wall from each, on the same spot and facing opposite ways. The stencil counts one up
+// and the other down: nothing comes of the two but their pixels, and the walls are nine tenths of what
+// the volumes fill. So an object's walls wait here until it is done, such pairs drop out, and the
+// rest are drawn. A pair that is missed (the list was full in between) only costs its pixels.
+#define WALLS 1024
+#define WALL_HASH 2048
+
+typedef struct {
+	V3 pi, pj, qi, qj, out;              // the edge, its pulled copy, and away from the volume
+	u16 slot;                            // its place in s_whash
+	s8 way;                              // which way it faces, seen along the edge; 0: too thin to say, or gone
+	bool gone;
+} Wall;
+
+static Wall s_wall[WALLS];
+static u16 s_whash[WALL_HASH];           // the wall + 1, by its edge
+static int s_nwall;
+
+// Whether need more vertices fit beside the walls that wait; S.full if not
+static bool room_for(int need)
+{
+	if (S.nv + 6 * s_nwall + need <= S.vmax)
+		return true;
+	S.full = true;
+	return false;
+}
+
+static void walls_flush(void)
+{
+	for (int i = 0; i < s_nwall; i++) {
+		const Wall* w = &s_wall[i];
+		s_whash[w->slot] = 0;
+		if (w->gone)
+			continue;
+		emit(w->pi, w->pj, w->qj, w->out);
+		emit(w->pi, w->qj, w->qi, w->out);
+	}
+	s_nwall = 0;
+}
+
+static u32 edge_hash(const V3* a, const V3* b)
+{
+	const u32 *x = (const u32*)a, *y = (const u32*)b;
+	u32 h = x[0] * 0x9e3779b1u ^ x[1] * 0x85ebca77u ^ x[2] * 0xc2b2ae3du;
+	h = (h << 13 | h >> 19) ^ y[0] * 0x27d4eb2fu ^ y[1] * 0x165667b1u ^ y[2] * 0xd3a2646cu;
+	return h ^ h >> 15;
+}
+
+// The side wall of one edge (corners i, j) of a volume; out points away from it
+static void wall(const V3* p, const V3* q, int i, int j, V3 out)
+{
+	if (!frame_opt(GPUOPT_WALLS)) {
+		emit(p[i], p[j], q[j], out);
+		emit(p[i], q[j], q[i], out);
+		return;
+	}
+	if (s_nwall == WALLS)
+		walls_flush();
+	// the same corners come from the same numbers, so they are the same bit for bit
+	const bool turn = memcmp(&p[i], &p[j], sizeof(V3)) > 0;
+	const V3 *a = turn ? &p[j] : &p[i], *b = turn ? &p[i] : &p[j], *qa = turn ? &q[j] : &q[i];
+	const float f = dot(cross(sub(*b, *a), sub(*qa, *a)), out);
+	const s8 way = f > 0.0f ? 1 : f < 0.0f ? -1 : 0;
+	u32 at = edge_hash(a, b) % WALL_HASH;
+	for (; s_whash[at]; at = (at + 1) % WALL_HASH) {
+		Wall* w = &s_wall[s_whash[at] - 1];
+		if (w->gone || !way || w->way != -way)
+			continue;
+		if ((!memcmp(&w->pi, a, sizeof(V3)) && !memcmp(&w->pj, b, sizeof(V3))) ||
+		    (!memcmp(&w->pj, a, sizeof(V3)) && !memcmp(&w->pi, b, sizeof(V3)))) {
+			w->gone = true;
+			return;
+		}
+	}
+	s_wall[s_nwall] = (Wall){ p[i], p[j], q[i], q[j], out, (u16)at, way, false };
+	s_whash[at] = (u16)++s_nwall;
+}
+
 // The side wall of one silhouette edge (vertices i, j) of a lit triangle whose third corner is k.
 static void side(const V3* p, const V3* q, int i, int j, int k)
 {
-	V3 out = sub(scl(add(p[i], p[j]), 0.5f), p[k]);
-	emit(p[i], p[j], q[j], out);
-	emit(p[i], q[j], q[i], out);
+	wall(p, q, i, j, sub(scl(add(p[i], p[j]), 0.5f), p[k]));
 }
 
 // One TRIANGLE_STRIP_ADV geometry (prim 5 or 6): two vertices, then per triangle its face normal and
@@ -260,20 +341,25 @@ static void strip(const Mtx34* w, const s16* g, int nv, V3 L, V3 Lw)
 	v[0] = s16v(g);
 	v[1] = s16v(g + 4);
 	const s16* t16 = g + 8;
-	bool any = false;
+	int nlit = 0, runs = 0;
 	for (int t = 0; t < nv - 2; t++, t16 += 8) {
 		V3 n = s16v(t16);
 		v[t + 2] = s16v(t16 + 4);
 		lit[t] = (dot(sub(v[t], L), n) < 0.0f) != S.back;
-		any |= lit[t];
+		nlit += lit[t], runs += lit[t] && (!t || !lit[t - 1]);
 	}
-	if (!any)
+	// both caps, a wall for each triangle and two for each run: whole or not at all (a volume short of its
+	// faces darkens whole walls)
+	if (!nlit || !room_for(12 * nlit + 12 * runs))
 		return;
-	for (int i = 0; i < nv; i++) {
-		p[i] = xf(w, v[i]);
-		q[i] = pull_from(&p[i], Lw);
-	}
 	int nt = nv - 2;
+	const float len = S.parallel ? 0.0f : fminf(S.len, far_room(Lw));
+	for (int i = 0; i < nv; i++) {
+		if (!((i < nt && lit[i]) || (i >= 1 && i - 1 < nt && lit[i - 1]) || (i >= 2 && lit[i - 2])))
+			continue;                                      // no lit triangle has it
+		p[i] = xf(w, v[i]);
+		q[i] = pull_from(&p[i], Lw, len);
+	}
 	for (int t = 0; t < nt; t++) {
 		if (!lit[t])
 			continue;
@@ -464,21 +550,18 @@ static void cast(const Character* c, const Mtx34* model, V3 Lw, bool cull, bool 
 			for (int j = 0; in && j < ngeo && g + 16 <= size; j++) {
 				const s16* h = (const s16*)(d + g);
 				int nv = h[0], prim = h[1], qw = h[3];
-				if ((prim == 5 || prim == 6 || prim == 8 || prim == 9) && g + 16u * (u32)qw <= size) {
-					int keep = S.nv;
-					S.full = false;
+				if ((prim == 5 || prim == 6 || prim == 8 || prim == 9) && g + 16u * (u32)qw <= size)
 					strip(&w, h + 8, nv, L, Lw);
-					if (S.full)
-						S.nv = keep;     // a volume short of its faces darkens whole walls: none
-				}
 				g += 16u * (u32)(qw > 0 ? qw : 1);
 			}
+			walls_flush();
 		}
 		o = next;
 	}
 	if (S.nv > before && count)
 		S.casters++;
 	S.cast_ticks += svcGetSystemTick() - t0;
+	perf_part("shd_cast", t0);           // part of r_chr
 }
 
 static void cast_at(const Character* c, const Mtx34* model, const float pos[3], float cosc)
@@ -1108,9 +1191,12 @@ static void kg2_mtx(Mtx34* w, const float* M)
 // each edge (0x4449f0's planes and billboards emit the walls, 0x442ae0 a quad each)
 static void poly_volume(V3* p, int n, V3 Lw)
 {
+	if (!room_for(6 * (n - 2) + 6 * n))
+		return;
 	V3 q[16], ctr = v3(0, 0, 0);
+	const float len = S.parallel ? 0.0f : fminf(S.len, far_room(Lw));
 	for (int i = 0; i < n; i++) {
-		q[i] = pull_from(&p[i], Lw);
+		q[i] = pull_from(&p[i], Lw, len);
 		ctr = add(ctr, p[i]);
 	}
 	ctr = scl(ctr, 1.0f / n);
@@ -1121,9 +1207,7 @@ static void poly_volume(V3* p, int n, V3 Lw)
 	}
 	for (int i = 0; i < n; i++) {
 		int k = (i + 1) % n;
-		V3 out = sub(scl(add(p[i], p[k]), 0.5f), ctr);
-		emit(p[i], p[k], q[k], out);
-		emit(p[i], q[k], q[i], out);
+		wall(p, q, i, k, sub(scl(add(p[i], p[k]), 0.5f), ctr));
 	}
 }
 
@@ -1276,14 +1360,14 @@ static void map_cast(const MapShd* ms, int glb, const ShadowMapCtx* c)
 				if (dot(cl, m.D) < 0.0f || sqrtf(dot(cl, cl)) > m.range + r || !in_cone(&m, gc, r))
 					continue;
 			}
-			int keep = S.nv;
 			S.full = false;
 			map_geom(&w, h, L, m.L, &m, s704, dxz);
-			if (S.full) {
-				S.nv = keep;             // whole volumes only, and none past the budget
+			if (S.full) {                // whole volumes only, and none past the budget
+				walls_flush();
 				return;
 			}
 		}
+		walls_flush();
 	}
 }
 
@@ -1324,6 +1408,7 @@ void shadow_cast_maps(const ShadowMapCtx* c)
 	s_noff = off_from;               // the rules' switches last this frame only
 	S.map_tris = (S.nv - nv0) / 3;
 	S.cast_ticks += svcGetSystemTick() - t0;
+	perf_part("shd_maps", t0);
 }
 
 void shadow_mark_begin(void)

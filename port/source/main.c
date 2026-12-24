@@ -5561,6 +5561,7 @@ static int s_at_first, s_at_count = 100000, s_at_i, s_at_n, s_at_frame = -1;
 static bool s_at_perf;
 static int s_at_views = 1, s_at_view;
 static bool s_at_compare;            // "... compare": the four views drawn with and without the shortcuts (compare_frames)
+static bool s_at_lit;                // "... lit": James has the flashlight, which a new game does not
 static bool s_at_compare_now;        // this frame's scene is to be compared once it is drawn
 static bool s_at_compare_done;
 static bool s_at_steady;             // "... steady": the same, but the shortcuts together ten times in a row
@@ -5656,6 +5657,8 @@ static void autotest_begin(void)
 			fclose(f);
 	}
 	new_game();
+	if (s_at_lit)
+		ev_give_item(18, 1);
 }
 
 static void autotest_frame(u32* down, u32* held)
@@ -5785,6 +5788,9 @@ static void pt_warp(int stage, const char* map, const float pos[3], float yaw)
 static void pt_use_item(int item) { s_use_item = item; }
 static void pt_new_game(int wish) { if (wish) new_game_wish(); else new_game(); }
 static void pt_shot(void) { s_pt_shot = true; }
+static bool s_pt_compare;                // "pt compare": the picture test on this frame, into autotest.txt
+static int s_pt_compare_every;
+static void pt_compare(int every) { s_pt_compare = true, s_pt_compare_every = every; }
 static void pt_quit(void) { s_pt_quit = true; }
 static const Collision* pt_collision(void) { return s_have_col ? &s_col : NULL; }
 static int pt_inv_index(int item)
@@ -5797,7 +5803,7 @@ static int pt_inv_index(int item)
 }
 
 static const PtHost s_pt_host = {
-	host_player_set, pt_floor, pt_warp, pt_use_item, save_game, continue_game, pt_new_game, pt_shot, pt_quit,
+	host_player_set, pt_floor, pt_warp, pt_use_item, save_game, continue_game, pt_new_game, pt_shot, pt_compare, pt_quit,
 	pt_inv_index, pt_collision, james_can_see,
 };
 
@@ -5865,7 +5871,7 @@ static u32 draw_top(const PictureTarget* t, const C3D_Mtx* proj, const C3D_Mtx* 
 		draw_texture_test(ortho);
 		calls = 1;
 		picture_frame(t);
-	} else if (playtest_fast() && !s_pt_shot) {
+	} else if (playtest_fast() && !s_pt_shot && !s_pt_compare) {
 		calls = 0;               // playtest "fast 1": nothing drawn, the emulator's GPU idles
 	} else {
 		use_world_program();
@@ -6005,6 +6011,7 @@ static void compare_frames(const C3D_Mtx* proj, const C3D_Mtx* mv, const C3D_Mtx
 		{ "rim", GPUOPT_RIM, false, false, false }, { "access", GPUOPT_ACCESS, false, false, false },
 		{ "kick", 0, false, false, true }, { "vtx", 0, false, false, false, true },
 		{ "order", 0, true, false, false }, { "cull", 0, true, true, false },
+		{ "walls", GPUOPT_WALLS, false, false, false },
 		{ "plain2", 0, false, false, false },   // what the ways before leave behind
 	};
 	// "... steady": as the game draws, ten times in a row, and the plain way after it and after itself
@@ -6176,8 +6183,9 @@ int main(void)
 			}
 			if (!strcmp(key, "autotest")) {
 				char what[16] = "";
-				char mode[16] = "";
-				sscanf(line, "%*s %15s %d %d %15s", what, &s_at_first, &s_at_count, mode);
+				char mode[16] = "", lit[8] = "";
+				sscanf(line, "%*s %15s %d %d %15s %7s", what, &s_at_first, &s_at_count, mode, lit);
+				s_at_lit = !strcmp(lit, "lit");
 				s_autotest = !strcmp(what, "warps");
 				s_at_steady = !strcmp(mode, "steady");
 				s_at_compare = !strcmp(mode, "compare") || s_at_steady;
@@ -6872,7 +6880,7 @@ int main(void)
 		s_clip_far = cam_far, s_clip_near = cam_near;
 		if (s_cam.mode == CAM_PLAYER)     // where the sounds are heard from (0x515ab0 takes the view matrix)
 			sfx_view((float[3]){ mv.r[0].x, mv.r[0].y, mv.r[0].z }, (float[3]){ -mv.r[2].x, -mv.r[2].y, -mv.r[2].z });
-		int eyes = stereo_frame(s_opt.stereo, s_render_mode != 3 && !(playtest_fast() && !s_pt_shot));
+		int eyes = stereo_frame(s_opt.stereo, s_render_mode != 3 && !(playtest_fast() && !s_pt_shot && !s_pt_compare));
 		perf_mark_render();
 		u64 tw = svcGetSystemTick();
 		perf_crumb("frame begin: waits for the GPU");
@@ -6941,6 +6949,21 @@ int main(void)
 			s_at_compare_now = false, s_at_compare_done = true;
 			if (s_at_log)
 				compare_frames(&proj, &mv, &ortho, clear);
+		}
+		static int since;
+		if (s_pt_compare_every && !s_pt_compare && ++since >= s_pt_compare_every)
+			s_pt_compare = true;         // the next frame is drawn whole, then compared
+		else if (s_pt_compare) {
+			static int nth;
+			since = 0;
+			if (!s_at_log)
+				s_at_log = fopen(PACK_DIR "/autotest.txt", "w");
+			if (s_at_log) {
+				s_at_i = nth++;
+				fprintf(s_at_log, "  view %s %d", s_nrooms ? s_rooms[s_room] : "-", nth % 10);
+				compare_frames(&proj, &mv, &ortho, clear);
+			}
+			s_pt_compare = false;        // after it: draw_top draws nothing in "pt fast" without it
 		}
 		if (s_pt_shot) {
 			s_pt_shot = false;

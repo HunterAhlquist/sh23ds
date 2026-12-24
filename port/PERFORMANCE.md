@@ -33,7 +33,7 @@ Switches in `debug.txt` on the SD card (`sdmc:/3ds/sh23ds/debug.txt`):
 | `autotest warps F N views` | the same with four views a room, James turned a quarter round for each: every `perf` line also has the GPU's average and longest drawing time and the supersampling's step. `console.py test <file with this line>` runs it on a console and stops when it is done |
 | `fogsprites N`, `shadows 0/1`, `framecap 0/30/60`, `tiledist N`, `fogfill N` | override one `quality.h` knob (see Frame rate) for a test; `fogfill` in tenths of a screen, 0 for no limit |
 | `framekick 0` | hands the GPU the whole frame at its end, as before the early starts (`source/framegpu.c`), for comparison |
-| `gpuopt <bits>` | which of the GPU shortcuts are on, 95 for all (the default): 1 the map without the fragment light unit while no flashlight shines (the same picture), 2 the Picture's soft pass in one draw instead of five (`picture.c`: a pixel's four corners weigh a little differently), 4 the fog sprites' fade from a small texture instead of the procedural one (within 4 of 255), 8 the fog sprites without the rim whose alpha comes to less than 1.5 of 255 (24 to 31 % of their area in the streets), 16 each pass has the GPU read and write only the buffers it needs (`frame_access`); 64 the map's triangles ordered by place as a room loads (`room.c` `space_order`: half the vertices and half the draws in the forest and the streets, the same picture). Tried and taken out: the early depth test over the map's solid parts (0 to 0.6 ms saved, and rubbish on a console's screen that Azahar does not show), and the solid parts from near to far (nothing saved: the GPU tests the depth after the texturing). TESTING.md, "Do the GPU shortcuts change the picture?", is the check for any of these |
+| `gpuopt <bits>` | which of the GPU shortcuts are on, 223 for all (the default): 1 the map without the fragment light unit while no flashlight shines (the same picture), 2 the Picture's soft pass in one draw instead of five (`picture.c`: a pixel's four corners weigh a little differently), 4 the fog sprites' fade from a small texture instead of the procedural one (within 4 of 255), 8 the fog sprites without the rim whose alpha comes to less than 1.5 of 255 (24 to 31 % of their area in the streets), 16 each pass has the GPU read and write only the buffers it needs (`frame_access`); 64 the map's triangles ordered by place as a room loads (`room.c` `space_order`: half the vertices and half the draws in the forest and the streets, the same picture); 128 the shadow volumes without the walls that cancel in pairs (see Shadow volumes). Tried and taken out: the early depth test over the map's solid parts (0 to 0.6 ms saved, and rubbish on a console's screen that Azahar does not show), and the solid parts from near to far (nothing saved: the GPU tests the depth after the texturing). TESTING.md, "Do the GPU shortcuts change the picture?", is the check for any of these |
 | `paks 0` | the pack's loose files instead of its archives (`pak.c`) |
 | `sdbench 1` | times opening and reading files of the pack at the start, into `sdbench.txt` |
 | `sdturns 0` | the SD card serves the main thread and the reader thread in the order they ask (`sdturn.c`) |
@@ -181,7 +181,17 @@ The c3d cpu column includes everything the main thread does between `C3D_FrameBe
 `C3D_FrameEnd`, so the shadow volumes show up there: 1.5 ms of building for two casters plus the
 two stencil passes and the darkening quad.
 
-The drop shadows of the lit rooms cost less: about 230 triangles and 0.4 ms of CPU for a Lying
+**Cha**Shadow volumes.** With the flashlight on they are the pass that fills the most: each volume is a sheaf of long walls away
+from the light, drawn twice into the stencil buffer. Up to 7 screens of 400 x 240 in the fight with the hotel's two Pyramid
+Heads (ru25), where a console's GPU went from 7 ms a frame to 17 and more, and up to 18 for a room's own shadow model
+(ap42). Sweeps of the rooms miss them unless they say `lit` (TESTING.md), as a new game has no flashlight.
+
+Each lit run of a strip and each face of a map object is a closed volume of its own, as on the PC, so an edge that two of
+them share got two walls on the same spot, one counted up and one down. `shadow.c` `wall()` now holds an object's walls
+until it is done and drops such pairs (`gpuopt` 128): half the walls of the 83 character shadow models, six in ten of a
+monster's.
+
+rop shadows of the lit rooms cost less: about 230 triangles and 0.4 ms of CPU for a Lying
 Figure, one translucent draw. The fog's wall test runs over the walls within 5000 of the fog
 centre (3 to 6 in the town and the prison), and the Eddie rooms add up to 48 blow puffs to the
 fog sprites.
