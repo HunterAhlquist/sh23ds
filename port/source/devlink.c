@@ -216,10 +216,12 @@ void devlink_log(const char* line)
 
 // ---------------------------------------------------------------- restarting
 
-// Luma's own power menu restarts the console with APT_HardwareResetAsync. When that does not take (the
-// crash may be in APT, or hold its lock), this thread has the kernel do it (svcKernelSetState 7, as
-// Luma's error screen does). It calls nothing but the kernel and has its own stack, so it works
-// whatever state the process is in, and still watches while the process closes.
+// The kernel resets the hardware (svcKernelSetState 7), as Luma's error screen does. Not
+// APT_HardwareResetAsync, which Luma's power menu uses: NS then leaves the next start a note of what
+// to open, and Luma's homebrew autoboot stands back when there is one (configureHomebrewAutoboot in
+// its arm9/source/deliver_arg.c), so the console ended at the HOME Menu instead of in the agent.
+// The thread is for the way out, where nothing else watches: it calls nothing but the kernel and has
+// its own stack, so it works whatever state the process is in, also while the process closes.
 static u8 s_reset_stack[0x400] __attribute__((aligned(8)));
 
 static void reset_thread(void* arg)
@@ -233,9 +235,10 @@ static void reset_thread(void* arg)
 
 static void __attribute__((noreturn)) reboot_now(void)
 {
-	D.reset_ms = 10000;
-	svcSignalEvent(D.ev_reset);
-	APT_HardwareResetAsync();
+	// the reset does not wait for the SD card: a write another thread has begun gets a second to end
+	svcSleepThread(1000 * 1000 * 1000LL);
+	svcKernelSetState(7);
+	APT_HardwareResetAsync();            // only if the kernel would not
 	for (;;)
 		svcSleepThread(1000 * 1000 * 1000LL);
 }
