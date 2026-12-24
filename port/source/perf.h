@@ -17,8 +17,8 @@ void perf_frame_end(const char* where); // after C3D_FrameEnd
 const char* perf_status(void);
 // A measuring window (the autotest's perf mode): frames since perf_window_reset, the slowest frame
 // (update + render, so a frame that missed the vertical blank shows 33 or more), how many went over
-// 17 and 33 ms, and the averages of the update and of citro3d's CPU time.
-typedef struct { int frames, over17, over33; float max_ms, upd_avg, cpu_avg, max_work; } PerfWindow;
+// 17 and 33 ms, the averages of the update and of citro3d's CPU time, and the GPU's drawing time.
+typedef struct { int frames, over17, over33; float max_ms, upd_avg, cpu_avg, max_work, gpu_avg, gpu_max; } PerfWindow;
 void perf_window_reset(void);
 void perf_window_get(PerfWindow* w);
 // Frame pacing, after perf_frame_end: cap 30 or 60 fixes the rate; 0 runs at 60 while the frames'

@@ -52,7 +52,8 @@ AGENT = os.path.join(ROOT, 'tools', 'console', 'agent', 'devagent.3dsx')
 PACK = '/3ds/sh23ds'
 APP = '/3ds/sh23ds-dev.3dsx'
 KEPT = PACK + '/devlink-player'          # the player's files while a test runs
-LOGS = ['ptlog.txt', 'perf.txt', 'stall.txt', 'crash.txt', 'mem.txt', 'enemylog.txt', 'textcheck.txt']
+LOGS = ['ptlog.txt', 'perf.txt', 'stall.txt', 'crash.txt', 'mem.txt', 'enemylog.txt', 'textcheck.txt',
+        'autotest.txt', 'autoperf_seen.txt']
 BIG = 300 << 20
 
 
@@ -290,7 +291,8 @@ def pack_files(pack):
     """The files the pack's own list names, and the list itself."""
     try:
         with open(os.path.join(pack, 'files.txt')) as f:
-            names = [n for n in f.read().split('\n') if n and not n.startswith('#')]
+            names = [n for n in f.read().split('\n') if n and not n.startswith('#')
+                     and not n.rsplit('/', 1)[-1].startswith('.')]
     except OSError:
         raise SystemExit('no files.txt in %s: not a finished pack' % pack)
     missing = [n for n in names if not os.path.isfile(os.path.join(pack, n))]
@@ -493,7 +495,8 @@ def run_test(link, name, args):
     path = script_path(name)
     name = os.path.splitext(os.path.basename(path))[0]
     lines = [l for l in read(path).decode().split('\n') if l.strip() and not l.startswith('#')]
-    scripted = any(l.startswith('pt ') for l in lines)
+    # the room sweep's measuring modes end by themselves too
+    scripted = any(l.startswith('pt ') or re.match(r'autotest .* (perf|views)$', l) for l in lines)
     if not scripted and not args.seconds:
         raise SystemExit('%s has no "pt" lines, so it never ends by itself: add --seconds N' % name)
     if not args.no_perf and not any(l.startswith('perflog') for l in lines):
@@ -557,6 +560,8 @@ def run_test(link, name, args):
         log = read(os.path.join(out, 'ptlog.txt')).decode('utf-8', 'replace')
         if state == 'stopped' and '# end of script' in log:
             state = 'finished'
+    if state == 'stopped' and 'autotest.txt' in got and b'# done' in read(os.path.join(out, 'autotest.txt')):
+        state = 'finished'
     passed, failed = log.count(' PASS '), log.count(' FAIL ')
     ok = state == 'finished' and not failed and 'crash.txt' not in got
     say('%s: %s, pass %d fail %d, %s (%.0f s)%s' % (name, 'ok' if ok else 'FAILED', passed, failed, state, took,

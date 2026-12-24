@@ -32,7 +32,7 @@ static struct {
 	PerfWindow win;
 	float last_work;
 	int pace_fps, pace_over, pace_fit, pace_cap;
-	double win_upd, win_cpu;
+	double win_upd, win_cpu, win_gpu;
 	// low-water marks between two mem.txt lines (memlog): the area change lines alone miss the
 	// peaks of streaming, cutscenes and movies
 	u32 lin_min, heap_used_max;
@@ -158,7 +158,8 @@ void perf_frame_end(const char* where)
 	P.win.over33 += upd + ren > 34.0f;
 	P.win.max_ms = fmaxf(P.win.max_ms, upd + ren);
 	P.win.max_work = fmaxf(P.win.max_work, upd + cpu);
-	P.win_upd += upd, P.win_cpu += cpu;
+	P.win_upd += upd, P.win_cpu += cpu, P.win_gpu += gpu;
+	P.win.gpu_max = fmaxf(P.win.gpu_max, gpu);
 	P.upd_sum += upd, P.ren_sum += ren, P.cpu_sum += cpu, P.gpu_sum += gpu;
 	if (upd > P.upd_max) P.upd_max = upd;
 	if (ren > P.ren_max) P.ren_max = ren;
@@ -224,7 +225,7 @@ int perf_pace(int cap)
 void perf_window_reset(void)
 {
 	memset(&P.win, 0, sizeof P.win);
-	P.win_upd = P.win_cpu = 0.0;
+	P.win_upd = P.win_cpu = P.win_gpu = 0.0;
 }
 
 void perf_window_get(PerfWindow* w)
@@ -233,6 +234,7 @@ void perf_window_get(PerfWindow* w)
 	if (w->frames) {
 		w->upd_avg = (float)(P.win_upd / w->frames);
 		w->cpu_avg = (float)(P.win_cpu / w->frames);
+		w->gpu_avg = (float)(P.win_gpu / w->frames);
 	}
 }
 

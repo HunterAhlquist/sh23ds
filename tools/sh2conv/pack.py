@@ -61,7 +61,8 @@ def write_list(out):
         dirnames[:] = [d for d in dirnames if d != '.steps']
         for fn in filenames:
             rel = os.path.relpath(os.path.join(dirpath, fn), out).replace(os.sep, '/')
-            if rel != LIST and not is_extra(rel):
+            # not Finder's .DS_Store or ._ files: no copy has to bring them along
+            if rel != LIST and not fn.startswith('.') and not is_extra(rel):
                 rels.append(rel)
     with open(os.path.join(out, LIST), 'w', newline='\n') as f:
         f.write('# sh23ds: every file of this pack. sh23ds names the ones an SD card is missing.\n')

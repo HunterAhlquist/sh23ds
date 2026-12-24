@@ -5314,7 +5314,10 @@ static void dump_info(u32 n)
 // of autotest.txt is written in two halves, the destination before the load and the result after
 // eight frames, so a crash leaves the destination it died on as the last, unfinished line.
 static int s_at_first, s_at_count = 100000, s_at_i, s_at_n, s_at_frame = -1;
-static bool s_at_perf;               // "autotest warps first count perf": 1.5 s of frame times per room
+// "autotest warps first count perf": 1.5 s of frame times per room; "... views": four of them, James
+// turned a quarter round each time, each with its GPU time and the supersampling's step
+static bool s_at_perf;
+static int s_at_views = 1, s_at_view;
 static bool s_at_stuck;              // "... stuck": the stuck scan per room (stuck_scan)
 static char s_at_seen[512][8];       // rooms measured already (perf mode)
 static int s_at_nseen;
@@ -5423,6 +5426,10 @@ static void autotest_frame(u32* down, u32* held)
 			fclose(s_at_log);
 			s_at_log = NULL;
 			s_autotest = 0;
+			if (s_at_perf) {
+				devlink_log("# end of script");      // tools/console/console.py stops waiting here
+				s_pt_quit = true;
+			}
 			return;
 		}
 		int st = s_at_list[s_at_i] >> 10, k = s_at_list[s_at_i] & 1023;
@@ -5458,10 +5465,11 @@ static void autotest_frame(u32* down, u32* held)
 		s_gamecam_reset = true;
 		s_at_ms = (float)(svcGetSystemTick() - t0) * 1000.0f / (float)SYSCLOCK_ARM11;
 		s_at_frame = 0;
+		s_at_view = 0;
 		return;
 	}
 	++s_at_frame;
-	if (s_at_perf && s_at_frame == 10)
+	if (s_at_perf && s_at_frame == (s_at_view ? 60 : 10))
 		perf_window_reset();             // the load and its first frames are not counted
 	if (s_at_frame < (s_at_perf ? 100 : 8))
 		return;
@@ -5469,7 +5477,8 @@ static void autotest_frame(u32* down, u32* held)
 	bool floor = s_have_col && col_floor(&s_col, s_px, s_pz, s_py, 600.0f, &ny);
 	const char* room = s_nrooms && s_loaded ? s_rooms[s_room] : "-";
 	struct mallinfo mi = mallinfo();
-	fprintf(s_at_log, " | room %s%s loaded %d col %d floor %d moved %.0f roads %d type %d miss %lu linear %luK"
+	if (!s_at_view)
+		fprintf(s_at_log, " | room %s%s loaded %d col %d floor %d moved %.0f roads %d type %d miss %lu linear %luK"
 	        " heap %luK load %.0fms\n", room, s_warp.map[0] && strcmp(room, s_warp.map) ? " WRONG" : "", s_loaded, s_have_col, floor,
 	        hypotf(s_px - s_warp.pos[0], s_pz - s_warp.pos[2]), gamecam_road_count(), gamecam_mv_type(),
 	        (unsigned long)s_cur.missing_textures, (unsigned long)(linearSpaceFree() / 1024),
@@ -5479,8 +5488,16 @@ static void autotest_frame(u32* down, u32* held)
 	if (s_at_perf) {
 		PerfWindow w;
 		perf_window_get(&w);
-		fprintf(s_at_log, "  perf %s frames %d max %.1f over17 %d over33 %d upd %.2f cpu %.2f work %.1f\n", room,
-		        w.frames, w.max_ms, w.over17, w.over33, w.upd_avg, w.cpu_avg, w.max_work);
+		fprintf(s_at_log, "  perf %s frames %d max %.1f over17 %d over33 %d upd %.2f cpu %.2f work %.1f gpu %.2f"
+		        " gpumax %.2f view %d %s\n", room, w.frames, w.max_ms, w.over17, w.over33, w.upd_avg, w.cpu_avg,
+		        w.max_work, w.gpu_avg, w.gpu_max, s_at_view, supersample_status());
+		if (++s_at_view < s_at_views) {
+			fflush(s_at_log);
+			s_yaw += (float)M_PI / 2.0f;
+			s_gamecam_reset = true;
+			s_at_frame = 55;             // the other views are shorter: 40 frames after 5 to settle
+			return;
+		}
 		FILE* f = fopen(PACK_DIR "/autoperf_seen.txt", "a");   // measured: later runs skip it
 		if (f) {
 			fprintf(f, "%s\n", s_warp.map);
@@ -5778,7 +5795,8 @@ int main(void)
 				char mode[16] = "";
 				sscanf(line, "%*s %15s %d %d %15s", what, &s_at_first, &s_at_count, mode);
 				s_autotest = !strcmp(what, "warps");
-				s_at_perf = !strcmp(mode, "perf");
+				s_at_perf = !strcmp(mode, "perf") || !strcmp(mode, "views");
+				s_at_views = !strcmp(mode, "views") ? 4 : 1;
 				s_at_stuck = !strcmp(mode, "stuck");
 				continue;
 			}

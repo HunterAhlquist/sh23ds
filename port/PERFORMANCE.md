@@ -30,6 +30,7 @@ Switches in `debug.txt` on the SD card (`sdmc:/3ds/sh23ds/debug.txt`):
 | `sfxsync 1` | reads a sound effect's sample on the main loop at its first play, as before |
 | `shadowdebug N` | character shadows: 1 shows the volumes in red, 2 darkens every changed stencil count, 6 turns them off |
 | `autotest warps F N perf` | the warp autotest over destinations F to F+N-1, measuring each room once: 90 frames from the 10th after the load, logged to `autotest.txt` as a `perf` line (frames, slowest frame, frames over 17 and 33 ms, average update and citro3d time, most work in one frame). Rooms listed in `autoperf_seen.txt` on the SD card are skipped, and each measured one is added, so a long sweep can run in short pieces |
+| `autotest warps F N views` | the same with four views a room, James turned a quarter round for each: every `perf` line also has the GPU's average and longest drawing time and the supersampling's step. `console.py test <file with this line>` runs it on a console and stops when it is done |
 | `fogsprites N`, `shadows 0/1`, `framecap 0/30/60`, `tiledist N`, `fogfill N` | override one `quality.h` knob (see Frame rate) for a test; `fogfill` in tenths of a screen, 0 for no limit |
 | `gpucost 1` | the GPU cost model (`source/gpucost.c`): a `gpucost` line every 60 frames with each pass's pixels and vertices per eye (see 3D) |
 | `mapcull 0` | sends every map triangle, as before the map was culled per eye (see 3D), for comparing GPU times |
