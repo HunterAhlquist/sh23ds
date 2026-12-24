@@ -519,12 +519,12 @@ addr	kind	text
 0x00480f67	EOL	SecuROM -> MSVCR70.DLL!printf
 0x004880f0	PRE	sh23ds: port/source/fog.c:273\nsh23ds: port/source/fog.c:276\nsh23ds: port/source/fog.c:277
 0x004893f0	PRE	sh23ds: port/source/fog.c:348\nsh23ds: port/source/fog.c:351\nsh23ds: port/source/fog.c:352
-0x0048bee0	PRE	sh23ds: port/source/events.c:544\nsh23ds: port/source/events.c:608\nsh23ds: port/source/events.c:693\nsh23ds: port/source/events.c:699\nsh23ds: port/source/events.c:702
-0x0048c110	PRE	sh23ds: port/source/events.c:728\nsh23ds: port/source/events.c:792\nsh23ds: port/source/events.c:877\nsh23ds: port/source/events.c:883\nsh23ds: port/source/events.c:886
+0x0048bee0	PRE	sh23ds: port/source/events.c:544\nsh23ds: port/source/events.c:608\nsh23ds: port/source/events.c:693\nsh23ds: port/source/events.c:699\nsh23ds: port/source/events.c:702\nsh23ds: port/source/events.c:725
+0x0048c110	PRE	sh23ds: port/source/events.c:728\nsh23ds: port/source/events.c:792\nsh23ds: port/source/events.c:877\nsh23ds: port/source/events.c:883\nsh23ds: port/source/events.c:886\nsh23ds: port/source/events.c:909
 0x0048c9e8	EOL	SecuROM -> MSVCR70.DLL!printf
-0x0048cb20	PRE	sh23ds: port/source/events.c:152\nsh23ds: port/source/events.c:100\nsh23ds: port/source/events.c:103\nsh23ds: port/source/events.c:109
+0x0048cb20	PRE	sh23ds: port/source/events.c:152\nsh23ds: port/source/events.c:100\nsh23ds: port/source/events.c:103\nsh23ds: port/source/events.c:109\nsh23ds: port/source/events.c:110
 0x0048cbc0	PRE	sh23ds: port/source/radio.c:8
-0x0048e520	PRE	sh23ds: port/source/events.c:101\nsh23ds: port/source/events.c:104\nsh23ds: port/source/chrlight.h:41\nsh23ds: port/source/chrlight.h:48
+0x0048e520	PRE	sh23ds: port/source/events.c:101\nsh23ds: port/source/events.c:104\nsh23ds: port/source/chrlight.h:41\nsh23ds: port/source/chrlight.h:48\nsh23ds: port/source/chrlight.h:63
 0x0048e9f5	EOL	SecuROM -> MSVCR70.DLL!printf
 0x0048ea11	EOL	SecuROM -> MSVCR70.DLL!printf
 0x0048ec40	EOL	SecuROM -> MSVCR70.DLL!printf
@@ -559,7 +559,7 @@ addr	kind	text
 0x00492b07	EOL	SecuROM -> MSVCR70.DLL!printf
 0x00492fe6	EOL	SecuROM -> MSVCR70.DLL!printf
 0x004930c8	EOL	SecuROM -> MSVCR70.DLL!printf
-0x00493260	PRE	sh23ds: port/source/main.c:5399\nsh23ds: port/source/main.c:6199
+0x00493260	PRE	sh23ds: port/source/main.c:5399\nsh23ds: port/source/main.c:6199\nsh23ds: port/source/main.c:6281
 0x004932d4	EOL	SecuROM -> MSVCR70.DLL!printf
 0x0049338c	EOL	SecuROM -> MSVCR70.DLL!printf
 0x00493740	EOL	SecuROM -> MSVCR70.DLL!printf
@@ -568,14 +568,15 @@ addr	kind	text
 0x00496048	EOL	SecuROM -> MSVCR70.DLL!printf
 0x004960b8	EOL	SecuROM -> MSVCR70.DLL!printf
 0x00498b8a	EOL	SecuROM -> MSVCR70.DLL!printf
-0x0049e310	PRE	sh23ds: port/source/events.c:148\nsh23ds: port/source/events.c:211\nsh23ds: port/source/events.c:214\nsh23ds: port/source/events.c:220\nsh23ds: port/source/events.c:223
+0x0049e310	PRE	sh23ds: port/source/events.c:148\nsh23ds: port/source/events.c:211\nsh23ds: port/source/events.c:214\nsh23ds: port/source/events.c:220\nsh23ds: port/source/events.c:223\nsh23ds: port/source/events.c:224
 0x0049e70b	EOL	SecuROM -> MSVCR70.DLL!printf
 0x0049f4c3	EOL	SecuROM -> MSVCR70.DLL!qsort
-0x0049f750	PRE	sh23ds: port/source/demo.c:281\nsh23ds: port/source/demo.c:284\nsh23ds: port/source/demo.c:285
-0x0049f7e0	PRE	sh23ds: port/source/demo.c:307\nsh23ds: port/source/demo.c:310\nsh23ds: port/source/demo.c:311
-0x0049fd30	PRE	sh23ds: port/source/demo.c:509\nsh23ds: port/source/demo.c:512\nsh23ds: port/source/demo.c:513
+0x0049f750	PRE	sh23ds: port/source/demo.c:281\nsh23ds: port/source/demo.c:284\nsh23ds: port/source/demo.c:285\nsh23ds: port/source/demo.c:289
+0x0049f7e0	PRE	sh23ds: port/source/demo.c:307\nsh23ds: port/source/demo.c:310\nsh23ds: port/source/demo.c:311\nsh23ds: port/source/demo.c:315
+0x0049fd30	PRE	sh23ds: port/source/demo.c:509\nsh23ds: port/source/demo.c:512\nsh23ds: port/source/demo.c:513\nsh23ds: port/source/demo.c:517
 0x0049fe70	PRE	sh23ds: port/source/prog_wish.c:375
-0x004a0270	PRE	sh23ds: port/source/demo.c:207\nsh23ds: port/source/demo.c:208\nsh23ds: port/source/demo.c:209
+0x004a0270	PRE	sh23ds: port/source/demo.c:207\nsh23ds: port/source/demo.c:208\nsh23ds: port/source/demo.c:209\nsh23ds: port/source/demo.c:212
+0x004a0560	PRE	sh23ds: port/source/stagefog.c:794
 0x004a0b96	EOL	SecuROM -> MSVCR70.DLL!strncmp
 0x004a0bb2	EOL	SecuROM -> MSVCR70.DLL!printf
 0x004a0ca8	EOL	SecuROM -> MSVCR70.DLL!printf
@@ -987,7 +988,7 @@ addr	kind	text
 0x005125cc	EOL	SecuROM -> MSVCR70.DLL!malloc
 0x00512670	EOL	SecuROM -> MSVCR70.DLL!malloc
 0x00512a11	EOL	SecuROM -> MSVCR70.DLL!printf
-0x00512e40	PRE	sh23ds: port/source/shadow.c:535\nsh23ds: port/source/shadow.c:550
+0x00512e40	PRE	sh23ds: port/source/shadow.c:535\nsh23ds: port/source/shadow.c:550\nsh23ds: port/source/shadow.c:764
 0x00512f17	EOL	SecuROM -> MSVCR70.DLL!free
 0x00512f77	EOL	SecuROM -> MSVCR70.DLL!free
 0x00512fb6	EOL	SecuROM -> MSVCR70.DLL!free
@@ -1015,7 +1016,7 @@ addr	kind	text
 0x0051872a	EOL	SecuROM -> KERNEL32.DLL!QueryPerformanceFrequency
 0x005187b9	EOL	SecuROM -> MSVCR70.DLL!_beginthread
 0x00518add	EOL	SecuROM -> MSVCR70.DLL!printf
-0x00518d60	PRE	sh23ds: port/source/gamecam.c:166\nsh23ds: port/source/gamecam.c:177
+0x00518d60	PRE	sh23ds: port/source/gamecam.c:166\nsh23ds: port/source/gamecam.c:177\nsh23ds: port/source/gamecam.c:178
 0x00519460	PRE	sh23ds: tools/align_names.py: aligned with PS2 view/vc_main.c between anchors (size 169 vs 204, ratio 0.69, cost 0.17)
 0x00519510	PRE	sh23ds: tools/align_names.py: aligned with PS2 view/vc_main.c between anchors (size 11 vs 20, ratio 0.69, cost 0.14)
 0x005195a0	PRE	sh23ds: tools/align_names.py: aligned with PS2 view/vc_main.c between anchors (size 172 vs 252, ratio 0.69, cost 0.01)
@@ -1094,7 +1095,7 @@ addr	kind	text
 0x00538a85	EOL	SecuROM -> MSVCR70.DLL!printf
 0x00539154	EOL	SecuROM -> MSVCR70.DLL!printf
 0x0053a303	EOL	SecuROM -> MSVCR70.DLL!printf
-0x0054f850	PRE	sh23ds: port/source/demo.c:291\nsh23ds: port/source/demo.c:294\nsh23ds: port/source/demo.c:295
+0x0054f850	PRE	sh23ds: port/source/demo.c:291\nsh23ds: port/source/demo.c:294\nsh23ds: port/source/demo.c:295\nsh23ds: port/source/demo.c:299
 0x005544e7	EOL	SecuROM -> MSVCR70.DLL!printf
 0x005568c0	PRE	sh23ds: port/source/combat.c:972\nsh23ds: port/source/combat.c:1119\nsh23ds: port/source/combat.c:1232
 0x005570cb	EOL	SecuROM -> MSVCR70.DLL!printf
@@ -1281,7 +1282,7 @@ addr	kind	text
 0x005777f0	PRE	sh23ds: port/source/prog_hotel.c:761\nsh23ds: port/source/prog_hotel.c:776\nsh23ds: port/source/prog_hotel.c:777\nsh23ds: port/source/prog_hotel.c:796
 0x00577e80	PRE	sh23ds: port/source/prog_hotel.c:715\nsh23ds: port/source/prog_hotel.c:728\nsh23ds: port/source/prog_hotel.c:729\nsh23ds: port/source/prog_hotel.c:747
 0x00577f80	PRE	sh23ds: port/source/prog_hotel.c:715\nsh23ds: port/source/prog_hotel.c:728\nsh23ds: port/source/prog_hotel.c:729\nsh23ds: port/source/prog_hotel.c:747
-0x00577fa0	PRE	sh23ds: port/source/prog_hotel.c:728\nsh23ds: port/source/demo.c:746\nsh23ds: port/source/demo.c:747\nsh23ds: port/source/demo.c:748
+0x00577fa0	PRE	sh23ds: port/source/prog_hotel.c:728\nsh23ds: port/source/demo.c:746\nsh23ds: port/source/demo.c:747\nsh23ds: port/source/demo.c:748\nsh23ds: port/source/demo.c:757
 0x00578440	PRE	sh23ds: port/source/prog_hotel.c:742\nsh23ds: port/source/prog_hotel.c:757\nsh23ds: port/source/prog_hotel.c:758\nsh23ds: port/source/prog_hotel.c:777
 0x00579220	PRE	sh23ds: port/source/prog_hotel.c:285\nsh23ds: port/source/prog_hotel.c:298\nsh23ds: port/source/prog_hotel.c:299\nsh23ds: port/source/prog_hotel.c:317
 0x00579420	PRE	sh23ds: port/source/prog_hotel.c:396\nsh23ds: port/source/prog_hotel.c:409\nsh23ds: port/source/prog_hotel.c:410\nsh23ds: port/source/prog_hotel.c:428
@@ -1305,7 +1306,7 @@ addr	kind	text
 0x0057be80	PRE	sh23ds: port/source/prog_hotel.c:250\nsh23ds: port/source/prog_hotel.c:258\nsh23ds: port/source/prog_hotel.c:259\nsh23ds: port/source/prog_hotel.c:277
 0x0057be90	PRE	sh23ds: port/source/prog_hotel.c:250\nsh23ds: port/source/prog_hotel.c:258\nsh23ds: port/source/prog_hotel.c:259\nsh23ds: port/source/prog_hotel.c:277
 0x0057bea0	PRE	sh23ds: port/source/prog_hotel.c:250\nsh23ds: port/source/prog_hotel.c:258\nsh23ds: port/source/prog_hotel.c:259\nsh23ds: port/source/prog_hotel.c:277
-0x0057beb0	PRE	sh23ds: port/source/prog_hotel.c:255\nsh23ds: port/source/demo.c:743\nsh23ds: port/source/demo.c:744\nsh23ds: port/source/demo.c:745
+0x0057beb0	PRE	sh23ds: port/source/prog_hotel.c:255\nsh23ds: port/source/demo.c:743\nsh23ds: port/source/demo.c:744\nsh23ds: port/source/demo.c:745\nsh23ds: port/source/demo.c:754
 0x0057c470	PRE	sh23ds: port/source/prog_hotel.c:117\nsh23ds: port/source/prog_hotel.c:118\nsh23ds: port/source/prog_hotel.c:119\nsh23ds: port/source/prog_hotel.c:137
 0x0057d190	PRE	sh23ds: port/source/prog_hotel.c:236\nsh23ds: port/source/prog_hotel.c:244\nsh23ds: port/source/prog_hotel.c:245\nsh23ds: port/source/prog_hotel.c:263
 0x0057d530	PRE	sh23ds: port/source/prog_hotel.c:66\nsh23ds: port/source/prog_hotel.c:67\nsh23ds: port/source/prog_hotel.c:68\nsh23ds: port/source/prog_hotel.c:72
@@ -1369,7 +1370,7 @@ addr	kind	text
 0x00587c00	PRE	sh23ds: port/source/prog_prison.c:11\nsh23ds: port/source/prog_prison.c:12\nsh23ds: port/source/prog_prison.c:14
 0x00587c10	PRE	sh23ds: port/source/prog_prison.c:11\nsh23ds: port/source/prog_prison.c:12\nsh23ds: port/source/prog_prison.c:14
 0x00587ed0	PRE	sh23ds: port/source/prog_hospital.c:1054\nsh23ds: port/source/prog_hospital.c:1055\nsh23ds: port/source/prog_hospital.c:1062\nsh23ds: port/source/prog_hospital.c:1085
-0x00587f10	PRE	sh23ds: port/source/prog_hospital.c:1058\nsh23ds: port/source/demo.c:744\nsh23ds: port/source/demo.c:745\nsh23ds: port/source/demo.c:746
+0x00587f10	PRE	sh23ds: port/source/prog_hospital.c:1058\nsh23ds: port/source/demo.c:744\nsh23ds: port/source/demo.c:745\nsh23ds: port/source/demo.c:746\nsh23ds: port/source/demo.c:755
 0x005881a0	PRE	sh23ds: port/source/prog_hospital.c:1001\nsh23ds: port/source/prog_hospital.c:1002\nsh23ds: port/source/movsubs.c:32
 0x005883f0	PRE	sh23ds: port/source/prog_hospital.c:1014\nsh23ds: port/source/prog_hospital.c:1015\nsh23ds: port/source/prog_hospital.c:1022\nsh23ds: port/source/prog_hospital.c:1045
 0x005885c0	PRE	sh23ds: port/source/prog_hospital.c:1030\nsh23ds: port/source/prog_hospital.c:1031\nsh23ds: port/source/prog_hospital.c:1038\nsh23ds: port/source/prog_hospital.c:1061
@@ -1460,7 +1461,7 @@ addr	kind	text
 0x005961f0	PRE	sh23ds: port/source/prog_apart.c:722\nsh23ds: port/source/prog_apart.c:727\nsh23ds: port/source/prog_apart.c:757
 0x00596200	PRE	sh23ds: port/source/prog_apart.c:722\nsh23ds: port/source/prog_apart.c:727\nsh23ds: port/source/prog_apart.c:757
 0x00596210	PRE	sh23ds: port/source/prog_apart.c:727\nsh23ds: port/source/prog_apart.c:732\nsh23ds: port/source/prog_apart.c:762
-0x00596220	PRE	sh23ds: port/source/prog_apart.c:730\nsh23ds: port/source/prog_apart.c:735\nsh23ds: port/source/demo.c:1512
+0x00596220	PRE	sh23ds: port/source/prog_apart.c:730\nsh23ds: port/source/prog_apart.c:735\nsh23ds: port/source/demo.c:1512\nsh23ds: port/source/demo.c:1640
 0x005964c0	PRE	sh23ds: port/source/prog_apart.c:740\nsh23ds: port/source/prog_apart.c:745\nsh23ds: port/source/prog_apart.c:775
 0x005964e0	PRE	sh23ds: port/source/prog_apart.c:748\nsh23ds: port/source/prog_apart.c:753\nsh23ds: port/source/prog_apart.c:791
 0x00596c10	PRE	sh23ds: port/source/prog_apart.c:587\nsh23ds: port/source/prog_apart.c:590\nsh23ds: port/source/prog_apart.c:620
@@ -1518,22 +1519,22 @@ addr	kind	text
 0x0059f8b0	PRE	sh23ds: port/source/prog_town.c:224\nsh23ds: port/source/prog_town.c:229\nsh23ds: port/source/prog_town.c:230\nsh23ds: port/source/prog_town.c:255
 0x0059fc90	PRE	sh23ds: port/source/prog_town.c:215\nsh23ds: port/source/prog_town.c:220\nsh23ds: port/source/prog_town.c:221\nsh23ds: port/source/prog_town.c:245
 0x005a0740	PRE	sh23ds: port/source/prog_town.c:182\nsh23ds: port/source/prog_town.c:183\nsh23ds: port/source/movsubs.c:57
-0x005a0a30	PRE	sh23ds: port/source/prog_town.c:77\nsh23ds: port/source/demo.c:742\nsh23ds: port/source/demo.c:743\nsh23ds: port/source/demo.c:744
+0x005a0a30	PRE	sh23ds: port/source/prog_town.c:77\nsh23ds: port/source/demo.c:742\nsh23ds: port/source/demo.c:743\nsh23ds: port/source/demo.c:744\nsh23ds: port/source/demo.c:753
 0x005a0b80	PRE	sh23ds: port/source/prog_town.c:90\nsh23ds: port/source/prog_town.c:91\nsh23ds: port/source/prog_town.c:92\nsh23ds: port/source/prog_town.c:95
 0x005a0e70	PRE	sh23ds: port/source/prog_town.c:110\nsh23ds: port/source/prog_town.c:111\nsh23ds: port/source/prog_town.c:112\nsh23ds: port/source/prog_town.c:115
 0x005a0e80	PRE	sh23ds: port/source/prog_town.c:126\nsh23ds: port/source/prog_town.c:127\nsh23ds: port/source/prog_town.c:128\nsh23ds: port/source/prog_town.c:131
 0x005a0fb0	PRE	sh23ds: port/source/prog_town.c:137\nsh23ds: port/source/prog_town.c:138\nsh23ds: port/source/prog_town.c:139\nsh23ds: port/source/prog_town.c:142
 0x005a10e0	PRE	sh23ds: port/source/prog_town.c:148\nsh23ds: port/source/prog_town.c:149\nsh23ds: port/source/prog_town.c:150\nsh23ds: port/source/prog_town.c:153
 0x005a1670	PRE	sh23ds: port/source/prog_town.c:10\nsh23ds: port/source/prog_town.c:11\nsh23ds: port/source/prog_town.c:14
-0x005a4ed0	PRE	sh23ds: port/source/shadow.c:536\nsh23ds: port/source/shadow.c:551
-0x005a5560	PRE	sh23ds: port/source/shadow.c:544\nsh23ds: port/source/shadow.c:559
-0x005a55e0	PRE	sh23ds: port/source/shadow.c:544\nsh23ds: port/source/shadow.c:559
-0x005a5860	PRE	sh23ds: port/source/shadow.c:550\nsh23ds: port/source/shadow.c:565
-0x005a6bc0	PRE	sh23ds: port/source/shadow.c:538\nsh23ds: port/source/shadow.c:553
-0x005a8630	PRE	sh23ds: port/source/shadow.c:537\nsh23ds: port/source/shadow.c:552
-0x005a8830	PRE	sh23ds: port/source/shadow.c:542\nsh23ds: port/source/shadow.c:557
-0x005a8a50	PRE	sh23ds: port/source/shadow.c:543\nsh23ds: port/source/shadow.c:558
-0x005a8d80	PRE	sh23ds: port/source/shadow.c:540\nsh23ds: port/source/shadow.c:555
+0x005a4ed0	PRE	sh23ds: port/source/shadow.c:536\nsh23ds: port/source/shadow.c:551\nsh23ds: port/source/shadow.c:765
+0x005a5560	PRE	sh23ds: port/source/shadow.c:544\nsh23ds: port/source/shadow.c:559\nsh23ds: port/source/shadow.c:773
+0x005a55e0	PRE	sh23ds: port/source/shadow.c:544\nsh23ds: port/source/shadow.c:559\nsh23ds: port/source/shadow.c:773
+0x005a5860	PRE	sh23ds: port/source/shadow.c:550\nsh23ds: port/source/shadow.c:565\nsh23ds: port/source/shadow.c:779
+0x005a6bc0	PRE	sh23ds: port/source/shadow.c:538\nsh23ds: port/source/shadow.c:553\nsh23ds: port/source/shadow.c:767
+0x005a8630	PRE	sh23ds: port/source/shadow.c:537\nsh23ds: port/source/shadow.c:552\nsh23ds: port/source/shadow.c:766
+0x005a8830	PRE	sh23ds: port/source/shadow.c:542\nsh23ds: port/source/shadow.c:557\nsh23ds: port/source/shadow.c:771
+0x005a8a50	PRE	sh23ds: port/source/shadow.c:543\nsh23ds: port/source/shadow.c:558\nsh23ds: port/source/shadow.c:772
+0x005a8d80	PRE	sh23ds: port/source/shadow.c:540\nsh23ds: port/source/shadow.c:555\nsh23ds: port/source/shadow.c:769
 0x005a9c5a	EOL	SecuROM -> KERNEL32.DLL!OutputDebugStringA
 0x005a9d5f	EOL	SecuROM -> KERNEL32.DLL!OutputDebugStringA
 0x005a9e5f	EOL	SecuROM -> KERNEL32.DLL!OutputDebugStringA
@@ -1543,11 +1544,11 @@ addr	kind	text
 0x005aa1e9	EOL	SecuROM -> KERNEL32.DLL!OutputDebugStringA
 0x005aa2ef	EOL	SecuROM -> KERNEL32.DLL!OutputDebugStringA
 0x005aa3dd	EOL	SecuROM -> KERNEL32.DLL!OutputDebugStringA
-0x005aad70	PRE	sh23ds: port/source/shadow.c:534\nsh23ds: port/source/shadow.c:549
-0x005ab8d0	PRE	sh23ds: port/source/shadow.c:811\nsh23ds: port/source/shadow.c:826
-0x005abfb0	PRE	sh23ds: port/source/shadow.c:549\nsh23ds: port/source/shadow.c:564
-0x005ac0a0	PRE	sh23ds: port/source/shadow.c:539\nsh23ds: port/source/shadow.c:554
-0x005acaf0	PRE	sh23ds: port/source/main.c:2638\nsh23ds: port/source/main.c:2941
+0x005aad70	PRE	sh23ds: port/source/shadow.c:534\nsh23ds: port/source/shadow.c:549\nsh23ds: port/source/shadow.c:763
+0x005ab8d0	PRE	sh23ds: port/source/shadow.c:811\nsh23ds: port/source/shadow.c:826\nsh23ds: port/source/shadow.c:1040
+0x005abfb0	PRE	sh23ds: port/source/shadow.c:549\nsh23ds: port/source/shadow.c:564\nsh23ds: port/source/shadow.c:778
+0x005ac0a0	PRE	sh23ds: port/source/shadow.c:539\nsh23ds: port/source/shadow.c:554\nsh23ds: port/source/shadow.c:768
+0x005acaf0	PRE	sh23ds: port/source/main.c:2638\nsh23ds: port/source/main.c:2941\nsh23ds: port/source/main.c:3015
 0x005aee1b	EOL	SecuROM -> MSVCR70.DLL!fopen
 0x005aee5f	EOL	SecuROM -> MSVCR70.DLL!fclose
 0x005aef52	EOL	SecuROM -> MSVCR70.DLL!sprintf
