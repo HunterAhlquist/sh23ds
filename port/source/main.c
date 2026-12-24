@@ -2835,6 +2835,18 @@ static void shadow_frame(bool paused)
 	}
 }
 
+// The port's behind camera with a wall at his back, before it has swung round: so close to his head
+// that the near plane (100) opens it and the picture shows the inside of his face. He is left out then
+// (3DS-only, as the camera is). His head is about 800 up.
+static bool in_his_head(float x, float y, float z)
+{
+	if (!s_tp_live || demo_active())
+		return false;
+	const float* e = tpcam_eye();
+	float dx = e[0] - x, dy = e[1] - (y - 800.0f), dz = e[2] - z;
+	return dx * dx + dy * dy + dz * dz < 260.0f * 260.0f;
+}
+
 static void draw_james(const C3D_Mtx* proj, const C3D_Mtx* view)
 {
 	if (!s_have_james)
@@ -2931,8 +2943,10 @@ static void draw_james(const C3D_Mtx* proj, const C3D_Mtx* view)
 	// casts under his own flashlight (kinds 1 to 3, 0x5aa4b0) are not ported (port/STATUS.md).
 	shadow_cast_james(&s_james, jat, s_yaw, s_chrflash.room ? s_chrflash.pos : NULL);
 	combat_set_parts(move_last()->state);
-	chr_draw(&s_james, s_uBones);
-	combat_draw_weapon(s_uBones);
+	if (!in_his_head(s_px, s_py, s_pz)) {
+		chr_draw(&s_james, s_uBones);
+		combat_draw_weapon(s_uBones);
+	}
 	combat_weapon_shadow(jat, s_yaw, s_chrflash.room ? s_chrflash.pos : NULL);
 	if (s_state == ST_GAME) {
 		enemy_draw(view, s_uSkinModelView, s_uBones, stereo_eye() ? 0.0f : s_anim_dt);
@@ -3290,10 +3304,8 @@ static void chunks_visible(const RoomBatch* b, u8* vis)
 	}
 }
 
-// One draw of the map: n indices of a batch from i0 on, d from the eye.
-typedef struct { const Room* r; const RoomBatch* b; u32 i0, n; float d; } MapDraw;
-static MapDraw s_mapdraw[1024];
-static int s_nmapdraw;
+// One draw of the map: n indices of a batch from i0 on.
+typedef struct { const Room* r; const RoomBatch* b; u32 i0, n; } MapDraw;
 
 // What the last draw of a pass left set: consecutive ones often share the texenv, the material constants,
 // the texture and the alpha test, and only what changes is set again (citro3d re-sends whatever is touched)
@@ -3361,9 +3373,6 @@ static void map_draw_run(const MapDraw* d, int group)
 	int a = group == GROUP_TRANSPARENT || (textured && (m->flags & 1));
 	if (a != s_mapst.alpha) {
 		C3D_AlphaTest(a != 0, GPU_GREATER, 0);
-		// the early test keeps a depth of its own, which a texel cut by the alpha test must not write
-		if (group == GROUP_OPAQUE && frame_opt(GPUOPT_EARLY))
-			C3D_EarlyDepthTest(!a, GPU_EARLYDEPTH_GREATER, 0);
 		s_mapst.alpha = a;
 	}
 	C3D_DrawElements(GPU_TRIANGLES, d->n, C3D_UNSIGNED_SHORT, b->indices + d->i0);
@@ -3380,29 +3389,8 @@ static void map_draw_run(const MapDraw* d, int group)
 	}
 }
 
-// How far a run's chunks are from the eye on average (their centres).
-static float chunks_distance(const RoomBatch* b, u32 c, u32 end)
-{
-	const C3D_FVec* v = s_room_mv.r;     // the eye: minus the view's translation, turned back
-	const float ex = -(v[0].x * v[0].w + v[1].x * v[1].w + v[2].x * v[2].w) - s_box_off[0];
-	const float ey = -(v[0].y * v[0].w + v[1].y * v[1].w + v[2].y * v[2].w) - s_box_off[1];
-	const float ez = -(v[0].z * v[0].w + v[1].z * v[1].w + v[2].z * v[2].w) - s_box_off[2];
-	float sum = 0.0f;
-	for (u32 k = c; k < end; k++) {
-		const float* p = b->chunks[k].c;
-		sum += sqrtf((p[0] - ex) * (p[0] - ex) + (p[1] - ey) * (p[1] - ey) + (p[2] - ez) * (p[2] - ez));
-	}
-	return sum / (float)(end - c);
-}
-
-static int by_distance(const void* a, const void* b)
-{
-	float x = ((const MapDraw*)a)->d, y = ((const MapDraw*)b)->d;
-	return x < y ? -1 : x > y;
-}
-
-// part: only the batches of that map geometry (mapsort.h), -1 for all. sort: into the list, not drawn yet.
-static u32 draw_room_group(const Room* r, int group, int part, bool sort)
+// part: only the batches of that map geometry (mapsort.h), -1 for all.
+static u32 draw_room_group(const Room* r, int group, int part)
 {
 	u32 calls = 0;
 	const float* off = room_offset(r->map_id);   // moved by the stage code: culled where it is
@@ -3430,14 +3418,9 @@ static u32 draw_room_group(const Room* r, int group, int part, bool sort)
 			for (u32 k = end; nc > 1 && k < nc && k <= end + RUN_GAP; k++)
 				if (vis[k])
 					end = k + 1;
-			MapDraw d = { r, b, nc > 1 ? c * ROOM_CHUNK_TRIS * 3 : 0, 0, 0.0f };
+			MapDraw d = { r, b, nc > 1 ? c * ROOM_CHUNK_TRIS * 3 : 0, 0 };
 			d.n = (nc > 1 && end < nc ? end * ROOM_CHUNK_TRIS * 3 : b->index_count) - d.i0;
-			if (sort && s_nmapdraw < (int)(sizeof s_mapdraw / sizeof s_mapdraw[0])) {
-				d.d = b->chunks ? chunks_distance(b, c, nc > 1 ? end : b->n_chunks) : 0.0f;
-				s_mapdraw[s_nmapdraw++] = d;
-			} else {
-				map_draw_run(&d, group);
-			}
+			map_draw_run(&d, group);
 			calls++;
 			c = end + 1;
 			while (nc > 1 && c < nc && !vis[c])
@@ -3511,9 +3494,7 @@ static u32 draw_room_pass(int group)
 	}
 	if (s_map_test == 4 || s_map_test == 5)
 		C3D_FogGasMode(GPU_NO_FOG, GPU_PLAIN_DENSITY, false);
-	bool sort = group == GROUP_OPAQUE && frame_opt(GPUOPT_NEAR);
 	map_state_reset();
-	s_nmapdraw = 0;
 	const Room* rooms[1 + MAX_NB] = { &s_cur };
 	int n = 1;
 	for (int k = 0; k < s_nnb && s_map_test != 6; k++)
@@ -3524,25 +3505,18 @@ static u32 draw_room_pass(int group)
 		MapPart parts[MAPSORT_MAX];
 		n = mapsort(rooms, n, &s_clip_mtx, s_clip_near, parts);
 		for (int k = 0; k < n; k++)
-			calls += draw_room_group(parts[k].room, group, parts[k].part, false);
+			calls += draw_room_group(parts[k].room, group, parts[k].part);
 	} else {
 		for (int k = 0; k < n; k++)
-			calls += draw_room_group(rooms[k], group, -1, sort);
-	}
-	if (sort) {
-		qsort(s_mapdraw, s_nmapdraw, sizeof s_mapdraw[0], by_distance);
-		for (int k = 0; k < s_nmapdraw; k++)
-			map_draw_run(&s_mapdraw[k], group);
+			calls += draw_room_group(rooms[k], group, -1);
 	}
 	if (s_mapst.moved)
 		map_view(NULL);
 	if ((s_map_test == 4 || s_map_test == 5) && s_cam.mode == CAM_PLAYER)
 		C3D_FogGasMode(GPU_FOG, GPU_PLAIN_DENSITY, false);
 	C3D_CullFace(GPU_CULL_NONE);
-	if (group == GROUP_OPAQUE) {
+	if (group == GROUP_OPAQUE)
 		frame_access(FA_ALL);
-		C3D_EarlyDepthTest(false, GPU_EARLYDEPTH_GREATER, 0);
-	}
 	return calls;
 }
 
@@ -5513,6 +5487,7 @@ static int s_at_views = 1, s_at_view;
 static bool s_at_compare;            // "... compare": the four views drawn with and without the shortcuts (compare_frames)
 static bool s_at_compare_now;        // this frame's scene is to be compared once it is drawn
 static bool s_at_compare_done;
+static bool s_at_steady;             // "... steady": the same, but the shortcuts together ten times in a row
 static bool s_at_stuck;              // "... stuck": the stuck scan per room (stuck_scan)
 static char s_at_seen[512][8];       // rooms measured already (perf mode)
 static int s_at_nseen;
@@ -5943,22 +5918,31 @@ static u32 draw_top(const PictureTarget* t, const C3D_Mtx* proj, const C3D_Mtx* 
 // then is the test's own noise) and once with each shortcut alone. A line per view in autotest.txt:
 // "all" and "again" and each shortcut, pixels that differ from the plain picture / by more than 16 /
 // the largest difference of a colour. Pictures that differ by more than 16 in over 100 pixels go to
-// frame_<n>_all.bmp and frame_<n>_plain.bmp, n = room * 10 + view.
+// frame_<n>_all.bmp and frame_<n>_plain.bmp, n = room * 10 + view (a shortcut alone: over 1000 pixels).
 static void compare_frames(const C3D_Mtx* proj, const C3D_Mtx* mv, const C3D_Mtx* ortho, u32 clear)
 {
-	static const struct { const char* name; int opt; bool order, cull, kick; } P[] = {
+	static const struct Way { const char* name; int opt; bool order, cull, kick; } ONE[] = {
 		{ "warm", 0, false, false, false },   // not compared: what the first draw of a frozen frame settles
 		{ "plain", 0, false, false, false }, { "all", -1, true, true, true },
 		{ "again", -1, true, true, true }, { "map", GPUOPT_MAP, false, false, false },
 		{ "soft", GPUOPT_SOFT, false, false, false }, { "fade", GPUOPT_FADE, false, false, false },
 		{ "rim", GPUOPT_RIM, false, false, false }, { "access", GPUOPT_ACCESS, false, false, false },
 		{ "order", 0, true, false, false }, { "cull", 0, true, true, false },
-		{ "kick", 0, false, false, true }, { "early", GPUOPT_EARLY, false, false, false },
-		{ "near", GPUOPT_NEAR, true, true, false },
+		{ "kick", 0, false, false, true },
 	};
-	enum { NP = sizeof P / sizeof *P, BYTES = 240 * 400 * 3 };
+	// "... steady": as the game draws, ten times in a row, and the plain way after it and after itself
+	static const struct Way STEADY[] = {
+		{ "warm", 0, false, false, false }, { "plain", 0, false, false, false },
+		{ "all", -1, true, true, true }, { "again", -1, true, true, true }, { "s3", -1, true, true, true },
+		{ "s4", -1, true, true, true }, { "s5", -1, true, true, true }, { "s6", -1, true, true, true },
+		{ "s7", -1, true, true, true }, { "s8", -1, true, true, true }, { "s9", -1, true, true, true },
+		{ "s10", -1, true, true, true }, { "p1", 0, false, false, false }, { "p2", 0, false, false, false },
+	};
+	const struct Way* P = s_at_steady ? STEADY : ONE;
+	const int NP = s_at_steady ? (int)(sizeof STEADY / sizeof *STEADY) : (int)(sizeof ONE / sizeof *ONE);
+	enum { BYTES = 240 * 400 * 3 };
 	static u8* buf[3];                   // plain, all, this one
-	static int dumps;
+	static int dumps, alone;
 	for (int i = 0; i < 3; i++)
 		if (!buf[i] && !(buf[i] = linearAlloc(BYTES)))
 			return;
@@ -5975,14 +5959,21 @@ static void compare_frames(const C3D_Mtx* proj, const C3D_Mtx* mv, const C3D_Mtx
 		frame_opt_set(P[k].opt < 0 ? opt : P[k].opt);
 		s_map_cull = P[k].cull;
 		frame_kick_enable(P[k].kick);
-		noise_seed();
-		srand(1);
-		s_ui_used = 0;
-		frame_begin();
-		PictureTarget t;
-		supersample_top(true, &t);
-		draw_top(&t, proj, mv, ortho, clear, 0.0f);
-		frame_end();
+		// on a console the first picture with the procedural fade (GPUOPT_FADE off) after one with the
+		// texture comes out wrong, which only this test ever draws: once more then
+		static bool faded;
+		int times = faded && !frame_opt(GPUOPT_FADE) ? 2 : 1;
+		faded = frame_opt(GPUOPT_FADE);
+		for (int i = 0; i < times; i++) {
+			noise_seed();
+			srand(1);
+			s_ui_used = 0;
+			frame_begin();
+			PictureTarget t;
+			supersample_top(true, &t);
+			draw_top(&t, proj, mv, ortho, clear, 0.0f);
+			frame_end();
+		}
 		if (!k)
 			continue;
 		u8* b = buf[k < 3 ? k - 1 : 2];
@@ -6000,6 +5991,13 @@ static void compare_frames(const C3D_Mtx* proj, const C3D_Mtx* mv, const C3D_Mtx
 			n += d > 0, far += d > 16, most = d > most ? d : most;
 		}
 		fprintf(s_at_log, " %s %d/%d/%d", P[k].name, n, far, most);
+		if (k > 3 && far > 1000 && alone < 12) {    // a shortcut that fails alone: its picture, and the plain one
+			char name[16];
+			snprintf(name, sizeof name, "_%s", P[k].name);
+			alone++;
+			write_frame(b, (u32)(s_at_i * 10 + s_at_view), name);
+			write_frame(buf[0], (u32)(s_at_i * 10 + s_at_view), "_plain");
+		}
 		if (k == 2 && far > 100 && dumps < 60) {
 			dumps++;
 			write_frame(buf[1], (u32)(s_at_i * 10 + s_at_view), "_all");
@@ -6098,7 +6096,8 @@ int main(void)
 				char mode[16] = "";
 				sscanf(line, "%*s %15s %d %d %15s", what, &s_at_first, &s_at_count, mode);
 				s_autotest = !strcmp(what, "warps");
-				s_at_compare = !strcmp(mode, "compare");
+				s_at_steady = !strcmp(mode, "steady");
+				s_at_compare = !strcmp(mode, "compare") || s_at_steady;
 				room_keep_file(s_at_compare);
 				s_at_perf = !strcmp(mode, "perf") || !strcmp(mode, "views") || s_at_compare;
 				s_at_views = !strcmp(mode, "views") || s_at_compare ? 4 : 1;

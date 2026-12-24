@@ -63,6 +63,21 @@ pieces. PROGRAMS.md, "Autotest", explains each column.
 
 Add `stuck` instead of `perf` for the stuck scan (PROGRAMS.md, "Autotest").
 
+### Do the GPU shortcuts change the picture?
+
+Add `compare` instead of `perf` after touching anything `gpuopt` switches (PERFORMANCE.md), on the emulator **and on
+a console**: of the shortcuts tried so far the early depth test looked right on Azahar and drew rubbish on a New
+3DS XL. In each room, from four sides, the game freezes a frame and draws it plainly, with all shortcuts, with
+all of them again and with each one alone, and compares the pictures (`main.c` `compare_frames`). A line of
+`autotest.txt` reads `view ca15 0 all 74779/5/36 again 0/0/0 map 0/0/0 ...`: pixels that differ from the plain
+picture, by more than 16 of 255, and the largest difference. `again` is against `all`, so anything there is
+something that moves by itself. Pictures that differ much are saved as `frame_<n>_all.bmp` and
+`frame_<n>_plain.bmp`. `steady` draws the shipped way ten times in a row instead, to catch flicker.
+
+2026-12-24, New 3DS XL, 11 rooms, 44 views: ten frames in a row identical; against the plain picture the fog and
+the soft filter are off by up to 16, and at most 6 pixels by more than 16 (edges of the map's triangles
+that share a depth, drawn in another order). Emulator: the map's shortcuts exact in every room.
+
 Last full pass: 2026-10-27 on the New 3DS model, all 570 load with textures and camera roads; two have
 no floor, as on the PC: the lake (499) and the Dog ending's room (493, qp05: the PC has no collision for
 qp, whose rooms only hold scenes; 0.2.2 sent that door to er01 instead). Before that, 2026-10-18, all

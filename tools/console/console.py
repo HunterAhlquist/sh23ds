@@ -498,7 +498,7 @@ def run_test(link, name, args):
     name = os.path.splitext(os.path.basename(path))[0]
     lines = [l for l in read(path).decode().split('\n') if l.strip() and not l.startswith('#')]
     # the room sweep's measuring modes end by themselves too
-    scripted = any(l.startswith('pt ') or re.match(r'autotest .* (perf|views)$', l) for l in lines)
+    scripted = any(l.startswith('pt ') or re.match(r'autotest .* (perf|views|compare|steady)$', l) for l in lines)
     if not scripted and not args.seconds:
         raise SystemExit('%s has no "pt" lines, so it never ends by itself: add --seconds N' % name)
     if args.draw:
