@@ -25,6 +25,9 @@ void bgm_warped(void);         // a warp: SeBgmChange picks the page again, as t
 void bgm_menu(bool open);        // a screen that halves the music is up (the map, items, memos, saving)
 void bgm_set_music_box(bool on);   // 0x1d85fa4: the music box plays with the boxes in a wrong order
 
+// Once per frame on the results screen (saving: the clear save after them), in bgm_update's place.
+void bgm_results(bool saving, float dt);
+
 void bgm_stop(void);           // title screen: silence, forget the page
 int bgm_room_id(int glb_crd, float x, float z);   // the PC room id (FUN_00494db0)
 const char* bgm_status(void);

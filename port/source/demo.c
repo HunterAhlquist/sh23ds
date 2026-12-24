@@ -746,6 +746,7 @@ static const Cue s_cues[] = {
 	{ "mar_dead_b", -1.0f, 0, 0x17, false },    // 0x587f10 EvProgMariaKilled state 6
 	{ "mar_dead_b", 380.0f, 522, -1, false },   // its state 0x18 (_DAT_00729388)
 	{ "tomatta", -1.0f, 527, 0x25, false },     // 0x577fa0 EvProgVideoReplay state 6
+	{ "nageru", -1.0f, 0, 0, false },           // 0x573a80, Born From a Wish's ending: the music goes out
 	// 0x440c80, the Maria ending's EvProgMaryBeforeBattle: past frame 600 (_DAT_0063b830) of its
 	// longer scene, flag 531 and the boss theme. The other three endings start it on frame 0.
 	{ "end_maria_a", 600.0f, 531, -1, true },
