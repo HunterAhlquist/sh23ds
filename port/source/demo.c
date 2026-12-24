@@ -1,4 +1,5 @@
 #include "chrlight.h"
+#include "shadow.h"
 #include "sdio.h"
 #include "demo.h"
 #include <math.h>
@@ -1511,11 +1512,14 @@ void demo_draw(const C3D_Mtx* view, int uModelView, int uBones)
 		// closet scene) shows him without it, EvProgApartBoss (0x596220) with it
 		if (kind == 0x208)
 			chr_set_parts(dc->model, 0, 0, strcmp(S.key, "sankaku") ? 3 : 0);
+		shadow_cast_demo(dc->model, &model, kind);
 		chr_draw(dc->model, uBones);
 		if (s_light_hook && k != 1.0f)
 			s_light_hook(1.0f);
 	}
 }
+
+bool demo_is(const char* key) { return S.active && !strcmp(S.key, key); }
 
 bool demo_has_kind(int kind)
 {

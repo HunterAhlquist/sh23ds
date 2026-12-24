@@ -52,6 +52,10 @@ void shadow_map_off(int map, int obj);
 // its shadow characters like the others (0x50b5d0 -> 0x50b210 -> 0x5a5c70), save a few by the
 // room (0x5abcd0). The pickups (0x7xx) cast none.
 void shadow_cast_placed(const Character* c, const C3D_Mtx* model, int kind);
+// A cutscene's shadows (dark rooms with ShadowDarkNess only, as in play): the running scene's number
+// (0: none) and frame, each frame before the casts, and its characters by kind.
+void shadow_scene(int demo, float timer, bool after_letter);
+void shadow_cast_demo(const Character* c, const C3D_Mtx* model, int kind);
 // Around character draws: their pixels are marked so the darkening pass leaves them alone.
 void shadow_mark_begin(void);
 void shadow_mark_end(void);
