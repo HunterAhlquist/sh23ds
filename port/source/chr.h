@@ -65,6 +65,12 @@ bool chr_load_kg1(Character* c, const char* path);
 // sorted indices (chr_draw).
 void chr_refine(void);
 void chr_reap(void);
+// Models that use the same texture file share one copy (more than half of what the cutscenes read is
+// James' own set). While hold is on, a texture nobody uses any more stays, for the model loaded next to
+// find: over a door and from one scene to the next. Returns what it was.
+bool chr_tex_hold(bool on);
+// Whether a texture file is loaded, so that the reader thread (stream.c) leaves it out.
+bool chr_tex_have(const char* path);
 bool anim_load(Anim* a, const char* path);
 void anim_free(Anim* a);
 int clips_load(AnimClip* clips, int max, const char* path);

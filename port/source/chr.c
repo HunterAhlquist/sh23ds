@@ -395,6 +395,96 @@ static void tex_setup(C3D_Tex* t)
 	C3D_TexSetWrap(t, GPU_REPEAT, GPU_REPEAT);
 }
 
+// ---------------------------------------------------------------- shared textures (chr.h chr_tex_hold)
+
+#define SHARE_MAX 256
+typedef struct {
+	char path[72];
+	C3D_Tex tex;                         // data NULL: a free place
+	int refs;
+	bool small;                          // a draft (below)
+} ShareTex;
+static ShareTex s_share[SHARE_MAX];
+static LightLock s_share_lock = 1;       // chr_tex_have comes from the reader thread
+static bool s_hold;
+
+static ShareTex* share_find(const char* path)
+{
+	for (int i = 0; i < SHARE_MAX; i++)
+		if (s_share[i].tex.data && !strcmp(s_share[i].path, path))
+			return &s_share[i];
+	return NULL;
+}
+
+bool chr_tex_have(const char* path)
+{
+	LightLock_Lock(&s_share_lock);
+	bool have = share_find(path) != NULL;
+	LightLock_Unlock(&s_share_lock);
+	return have;
+}
+
+// A texture just loaded, used by one model. No place or a long path: it stays that model's alone.
+static ShareTex* share_add(const char* path, const C3D_Tex* t)
+{
+	if (strlen(path) >= sizeof s_share[0].path)
+		return NULL;
+	for (int i = 0; i < SHARE_MAX; i++)
+		if (!s_share[i].tex.data) {
+			LightLock_Lock(&s_share_lock);
+			strcpy(s_share[i].path, path);
+			s_share[i].tex = *t;
+			s_share[i].refs = 1;
+			LightLock_Unlock(&s_share_lock);
+			return &s_share[i];
+		}
+	return NULL;
+}
+
+// One model less uses it: true when the caller is to free it.
+static bool share_drop(const C3D_Tex* t)
+{
+	for (int i = 0; i < SHARE_MAX; i++) {
+		ShareTex* s = &s_share[i];
+		if (s->tex.data != t->data || !t->data)
+			continue;
+		if (--s->refs > 0 || (s_hold && s->path[0]))
+			return false;
+		LightLock_Lock(&s_share_lock);
+		memset(s, 0, sizeof *s);
+		LightLock_Unlock(&s_share_lock);
+		return true;
+	}
+	return true;
+}
+
+// Frees what hold kept; false when there was nothing.
+static bool share_purge(void)
+{
+	bool any = false;
+	for (int i = 0; i < SHARE_MAX; i++) {
+		ShareTex* s = &s_share[i];
+		if (!s->tex.data || s->refs > 0)
+			continue;
+		C3D_Tex t = s->tex;
+		LightLock_Lock(&s_share_lock);
+		memset(s, 0, sizeof *s);
+		LightLock_Unlock(&s_share_lock);
+		C3D_TexDelete(&t);
+		any = true;
+	}
+	return any;
+}
+
+bool chr_tex_hold(bool on)
+{
+	bool was = s_hold;
+	s_hold = on;
+	if (was && !on)
+		share_purge();
+	return was;
+}
+
 // ---------------------------------------------------------------- drafts (chr.h chr_refine)
 
 #define DRAFT_MAX 48
@@ -453,20 +543,51 @@ void chr_refine(void)
 		}
 		long n = 0;
 		u8* d = stream_take_file(s_draft[k].path, &n);
-		Character* c = s_draft[k].c;
-		int i = s_draft[k].i;
-		s_draft[k] = s_draft[--s_ndraft];
+		char path[sizeof s_draft[0].path];
+		strcpy(path, s_draft[k].path);
 		C3D_Tex t;
 		Tex3DS_Texture t3x = d && s_nretired < 4 ? Tex3DS_TextureImport(d, n, &t, NULL, false) : NULL;
 		free(d);
 		if (t3x) {
 			Tex3DS_TextureFree(t3x);
 			tex_setup(&t);
-			s_retired[s_nretired++] = c->tex[i];   // the frame in flight may still sample it
-			c->tex[i] = t;
+			ShareTex* old = share_find(path);
+			if (old)
+				old->path[0] = 0;        // no other model finds the small one from here on
+			ShareTex* s = share_add(path, &t);
+			// every model that has the small one takes this one; without a place in the table only the
+			// first does, and the others ask for it again
+			int used = 0;
+			for (int j = 0; j < s_ndraft;) {
+				if (strcmp(s_draft[j].path, path) || (!s && used)) {
+					j++;
+					continue;
+				}
+				C3D_Tex* at = &s_draft[j].c->tex[s_draft[j].i];
+				if (share_drop(at))
+					s_retired[s_nretired++] = *at;   // the frame in flight may still sample it
+				*at = t;
+				used++;
+				s_draft[j] = s_draft[--s_ndraft];
+			}
+			if (s)
+				s->refs = used;
+			for (int j = 0; j < s_ndraft; j++)
+				if (!strcmp(s_draft[j].path, path))
+					s_draft[j].asked = false;
+		} else {
+			s_draft[k] = s_draft[--s_ndraft];
 		}
 		return;                          // one swap a frame
 	}
+}
+
+static Tex3DS_Texture tex_import(const void* d, long n, C3D_Tex* t)
+{
+	Tex3DS_Texture r = Tex3DS_TextureImport(d, n, t, NULL, false);
+	if (!r && share_purge())             // no memory: what chr_tex_hold keeps goes first
+		r = Tex3DS_TextureImport(d, n, t, NULL, false);
+	return r;
 }
 
 bool chr_load(Character* c, const char* dir, const char* name, char* err, size_t errlen)
@@ -524,10 +645,21 @@ bool chr_load(Character* c, const char* dir, const char* name, char* err, size_t
 		snprintf(path, sizeof path, "%s/tex/%08lx.t3x", dir, (unsigned long)tex_ids[i]);
 		long tsize = 0;
 		bool draft = false;
+		ShareTex* same = share_find(path);
+		if (same) {                          // another model has it, or had it (chr_tex_hold)
+			c->tex[i] = same->tex;
+			c->tex_ok[i] = true;
+			same->refs++;
+			if (stream_file_state(path) == 1)
+				free(stream_take_file(path, &tsize));
+			if (same->small)
+				draft_add(c, i, path);
+			continue;
+		}
 		void* blob = stream_take_file_ex(path, &tsize, &draft);
 		Tex3DS_Texture t = NULL;
 		if (blob) {
-			t = Tex3DS_TextureImport(blob, tsize, &c->tex[i], NULL, false);
+			t = tex_import(blob, tsize, &c->tex[i]);
 			free(blob);
 		} else {
 			FILE* f = fopen(path, "rb");
@@ -537,7 +669,7 @@ bool chr_load(Character* c, const char* dir, const char* name, char* err, size_t
 			blob = t3x_read_capped(f, profile_tex_max_chr(), &tsize, NULL);
 			fclose(f);
 			if (blob) {
-				t = Tex3DS_TextureImport(blob, tsize, &c->tex[i], NULL, false);
+				t = tex_import(blob, tsize, &c->tex[i]);
 				free(blob);
 			}
 		}
@@ -546,6 +678,9 @@ bool chr_load(Character* c, const char* dir, const char* name, char* err, size_t
 		Tex3DS_TextureFree(t);
 		tex_setup(&c->tex[i]);
 		c->tex_ok[i] = true;
+		ShareTex* s = share_add(path, &c->tex[i]);
+		if (s)
+			s->small = draft;
 		if (draft)
 			draft_add(c, i, path);
 	}
@@ -597,7 +732,7 @@ void chr_free(Character* c)
 	if (c->vertices)
 		linearFree(c->vertices);
 	for (u32 i = 0; i < CHR_MAX_TEX; i++)
-		if (c->tex_ok[i])
+		if (c->tex_ok[i] && share_drop(&c->tex[i]))
 			C3D_TexDelete(&c->tex[i]);
 	free(c->kg1);
 	memset(c, 0, sizeof *c);

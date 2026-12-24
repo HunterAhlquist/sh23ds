@@ -11,8 +11,11 @@
 #include "chr.h"
 #include "events.h"
 #include "movie.h"
+#include "perf.h"
+#include "profile.h"
 #include "prog.h"
 #include "stereo.h"
+#include "stream.h"
 
 // In-engine cutscenes, ported from the PC's DramaDemo player (Event/demoview.c in the PS2 beta):
 // DramaDemoMain 0x4a1c80, DramaDemoInit 0x4a0b30, DdsPlay 0x4a0f30 and the readers it calls
@@ -641,6 +644,10 @@ static void dds_advance(int f)
 
 static void* read_file(const char* path, long* size)
 {
+	bool asked = stream_file_state(path) >= 0;
+	void* pre = stream_take_file(path, size);   // demo_ahead's
+	if (pre || asked)
+		return pre;
 	FILE* f = fopen(path, "rb");
 	if (!f)
 		return NULL;
@@ -810,13 +817,66 @@ static void scene_end(void)
 	memset(&S, 0, sizeof S);
 }
 
-static bool scene_start(const char* pack_dir, const char* key)
+// Reading ahead (3DS): one scene's files at a time, by the reader thread.
+static struct {
+	char key[48];
+	bool listed;                         // its models are asked for as well
+	bool in;
+} A;
+
+bool demo_reading(void) { return A.key[0] && !A.in; }
+
+static bool ahead_step(const char* pack, const char* key)
 {
-	scene_end();
+	char path[128];
+	snprintf(path, sizeof path, "%s/demo/%s.dem", pack, key);
+	if (strcmp(A.key, key)) {
+		snprintf(A.key, sizeof A.key, "%s", key);
+		A.listed = A.in = false;
+		stream_drop_files();             // the sharper textures of the room come after (demo_reading)
+		stream_want_file(path);
+	}
+	int st = stream_file_state(path);
+	if (st == 0)
+		return false;
+	if (st < 0)
+		return true;                     // no reader thread or a full queue: scene_load reads it
+	if (A.listed)
+		return !stream_files_busy();
+	A.listed = true;
+	long size = 0;
+	const u8* d = stream_peek_file(path, &size);
+	const DemHeader* h = (const DemHeader*)d;
+	if (!d || size < (long)sizeof *h || memcmp(h->magic, "DEM1", 4) || h->n_chars > DEMO_MAX_CHARS ||
+	    h->ofs_chars + h->n_chars * sizeof(DemChar) > (u32)size)
+		return true;
+	const DemChar* c = (const DemChar*)(d + h->ofs_chars);
+	for (u32 i = 0; i < h->n_chars; i++) {
+		static const char* const ext[3] = { "s3c", "s3k", "kg1" };
+		if (!c[i].dir[0] || !c[i].model[0])
+			continue;
+		for (int k = 0; k < 3; k++) {
+			snprintf(path, sizeof path, "%s/chr/%.16s/%.16s.%s", pack, c[i].dir, c[i].model, ext[k]);
+			if (stream_file_state(path) == -1)
+				stream_want_file(path);
+		}
+	}
+	return false;
+}
+
+static bool ahead(const char* pack, const char* key)
+{
+	A.in = ahead_step(pack, key);
+	return A.in;
+}
+
+static bool scene_load(const char* pack_dir, const char* key)
+{
 	char path[128];
 	snprintf(path, sizeof path, "%s/demo/%s.dem", pack_dir, key);
 	long size;
 	S.file = read_file(path, &size);
+	A.key[0] = 0;
 	S.h = (const DemHeader*)S.file;
 	if (!S.file || size < (long)sizeof(DemHeader) || memcmp(S.h->magic, "DEM1", 4) || S.h->version != 2 ||
 	    S.h->n_chars > DEMO_MAX_CHARS || S.h->ofs_dds + S.h->size_dds > (u32)size) {
@@ -842,7 +902,11 @@ static bool scene_start(const char* pack_dir, const char* key)
 	const DemChar* recs = (const DemChar*)(S.file + S.h->ofs_chars);
 	for (int i = 0; i < S.n_chars; i++) {
 		S.chars[i].rec = &recs[i];
+		u64 t0 = svcGetSystemTick();
 		S.chars[i].model = load_model(pack_dir, i, &recs[i], &S.chars[i].own_model, &S.chars[i].morph);
+		float ms = perf_ms(svcGetSystemTick() - t0);
+		if (ms > 20.0f)
+			perf_event("demo", "%s: %.16s/%.16s took %.0f ms", key, recs[i].dir, recs[i].model, ms);
 		S.chars[i].dec_frame = -1;
 	}
 	// DramaDemoInit: names were matched by the converter; the first record is read now
@@ -855,6 +919,17 @@ static bool scene_start(const char* pack_dir, const char* key)
 	S.cuts = 0;
 	S.active = true;
 	return true;
+}
+
+static bool scene_start(const char* pack_dir, const char* key)
+{
+	u64 t0 = svcGetSystemTick();
+	bool held = chr_tex_hold(true);      // the scene before may leave textures this one has too
+	scene_end();
+	bool ok = scene_load(pack_dir, key);
+	chr_tex_hold(held);
+	perf_event("demo", "%s: loaded in %.0f ms", key, perf_ms(svcGetSystemTick() - t0));
+	return ok;
 }
 
 // ---------------------------------------------------------------- sequences and voice tracks
@@ -1008,6 +1083,39 @@ static void pick(const char* tok, char* out, size_t n)
 		}
 		p = bar + 1;
 	}
+}
+
+bool demo_ahead(const char* pack_dir, int id)
+{
+	if (id <= 0 || id >= DEMO_COUNT || !s_seq[id])
+		return true;
+	char tok[96], key[48];
+	snprintf(tok, sizeof tok, "%.*s", (int)strcspn(s_seq[id], " "), s_seq[id]);
+	if (tok[0] == '@' || tok[0] == '!')
+		return true;                     // a movie or a voice comes first
+	pick(tok, key, sizeof key);
+	return ahead(pack_dir, key);
+}
+
+void demo_ahead_drop(void)
+{
+	if (A.key[0])
+		stream_drop_files();
+	A.key[0] = 0;
+}
+
+// The sequence's next scene while this one plays, from a second in.
+static void ahead_next(void)
+{
+	const char* p = Q.steps;
+	while (p && *p == ' ')
+		p++;
+	if (!p || !*p || *p == '@' || *p == '!' || Q.skipped || !S.active || S.cur < DEMO_FPS || !profile_new())
+		return;
+	char tok[96], key[48];
+	snprintf(tok, sizeof tok, "%.*s", (int)strcspn(p, " "), p);
+	pick(tok, key, sizeof key);
+	ahead(Q.pack, key);
 }
 
 // Runs steps until a scene or a voice hold is going; false when the sequence has ended.
@@ -1205,6 +1313,7 @@ bool demo_update(u32 down, float dt)
 {
 	if (!demo_active())
 		return true;
+	ahead_next();
 	if ((down & KEY_START) && !Q.skipped) {      // skip: the PC programs end the whole sequence
 		Q.skipped = true;
 		Q.waiting = false;

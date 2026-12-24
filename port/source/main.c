@@ -4401,7 +4401,7 @@ static u64 s_scene_fade_tick;    // when demo_preroll last asked for it
 // Before an in-engine scene the room fades to black over 0.4 s, and the scene then fades in from
 // that black (demo.c), instead of the room cutting to black. True once it is black.
 #define SCENE_FADE 0.4f
-static bool demo_preroll(int id)
+static bool demo_preroll(int id, bool in)
 {
 	static int pre_id;
 	static u64 pre_tick;
@@ -4412,9 +4412,11 @@ static bool demo_preroll(int id)
 	float f = (float)(svcGetSystemTick() - pre_tick) / SYSCLOCK_ARM11 / SCENE_FADE;
 	s_scene_fade = f > 1.0f ? 1.0f : f;
 	s_scene_fade_tick = svcGetSystemTick();
-	if (f < 1.0f)
+	// (3DS: and stays black, with frames going on, until the scene's files are read, demo_ahead)
+	if (f < 1.0f || (!in && f < READ_AHEAD_MAX / SCENE_FADE))
 		return false;
 	pre_id = 0;
+	perf_event("demo", "%d: files %s %.2f s after the fade began", id, in ? "in" : "NOT in", f * SCENE_FADE);
 	return true;
 }
 
@@ -4430,7 +4432,7 @@ static bool host_demo(int id)
 	// demo.c plays the movies of its sequences itself, between the scenes as the PC does
 	const char* name = demo_has_sequence(id) ? "" : prog_demo_name(id);
 	// a scene opens out of black, a movie out of the room's last picture (movie.c's own fade)
-	if (!strstr(name, ".sfd") && !demo_preroll(id))
+	if (!strstr(name, ".sfd") && !demo_preroll(id, demo_ahead(PACK_DIR, id)))
 		return false;
 	for (const char* sfd; (sfd = strstr(name, ".sfd")) != NULL; name = sfd + 4) {
 		const char* start = sfd;
@@ -4455,6 +4457,7 @@ static bool host_demo(int id)
 static void demo_finish(void)
 {
 	demo_end();
+	demo_ahead_drop();
 	s_demo_over = s_demo_req != 0;
 	s_gamecam_reset = true;
 	s_msg_dirty = true;
@@ -6697,7 +6700,8 @@ int main(void)
 		// black screen lasts as long as before; the whole files follow once it shows (room.h)
 		bool door = s_warp_pending || s_arrival;
 		stream_set_draft(door);
-		if (s_state == ST_GAME && !door) {
+		chr_tex_hold(door);
+		if (s_state == ST_GAME && !door && !demo_reading()) {
 			room_tex_refine(PACK_DIR);
 			chr_refine();
 		}

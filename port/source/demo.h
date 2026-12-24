@@ -21,6 +21,13 @@ bool demo_active(void);
 bool demo_scene_shown(void);
 // The demo's sequence plays its movies itself, in the PC's order (main.c then skips the name's).
 bool demo_has_sequence(int prog_demo_id);
+// 3DS: asks the reader thread for what the scene of a request loads (its file, the models and their
+// textures) and says when all of it is in, or cannot be read ahead. Each frame of the fade before it.
+bool demo_ahead(const char* pack_dir, int id);
+// True until that is in: nothing else is to be read meanwhile.
+bool demo_reading(void);
+// The sequence is over: what was read for a scene that did not come (skipped) goes.
+void demo_ahead_drop(void);
 
 // One frame: advances the scene clock (30 frames a second), starts motions, the voice stream and
 // subtitles. down: keys pressed this frame (START skips). True once the scene is over; the caller

@@ -1,4 +1,5 @@
 #include "stream.h"
+#include "chr.h"
 #include "sdsim.h"
 #include "sdio.h"
 #include "t3xcap.h"
@@ -143,7 +144,8 @@ static void want_textures(const char* s3c, const u8* d, long size)
 		memcpy(&id, d + ofs + i * 4, 4);
 		char path[160];
 		snprintf(path, sizeof path, "%s/tex/%08lx.t3x", dir, (unsigned long)id);
-		want_locked(path);
+		if (!chr_tex_have(path))             // a model in memory shares it (chr.h chr_tex_hold)
+			want_locked(path);
 	}
 }
 
@@ -447,6 +449,17 @@ int stream_file_state(const char* path)
 	}
 	LightLock_Unlock(&W.lock);
 	return state;
+}
+
+const void* stream_peek_file(const char* path, long* size)
+{
+	const void* d = NULL;
+	LightLock_Lock(&W.lock);
+	for (int i = 0; i < FILES && !d; i++)
+		if (W.file[i].state == J_DONE && !strcmp(W.file[i].path, path))
+			d = W.file[i].data, *size = W.file[i].size;
+	LightLock_Unlock(&W.lock);
+	return d;
 }
 
 bool stream_files_busy(void)

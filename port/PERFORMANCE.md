@@ -226,6 +226,27 @@ work on the main thread: converting the camera roads (10..30 ms), the GPU side o
 ms), the enemy models' GPU side the first time (10 ms for ap06) and the rest of the stage setup.
 Debug spawns (`spawn` in debug.txt) still load everything in their first frame.
 
+### Cutscene loads
+
+A scene used to read its script, models and textures on the main loop once the picture was black: 1 to 3 s
+in which nothing moved (3 MB at the median, 6 at most; 255 MB of textures over all 129 scenes, of which 140
+are James' own set, already loaded for play). Since 2026-12-24:
+
+- **Models share textures.** `chr.c` keeps one copy of each texture file for all the models that use it.
+  While `chr_tex_hold` is on (over a door, and from one scene to the next) a texture nobody uses any more
+  stays for the model loaded next, unless memory runs out.
+- **The reader thread reads the scene during the fade** (`demo_ahead`): the script, then the models it
+  lists with the textures that are not loaded yet. The black goes on, with frames, until they are in (at
+  most 6 s), and `scene_load` only builds them, in 3 to 25 ms. The room's sharper textures
+  (`room_tex_refine`) wait meanwhile.
+- **The next scene of a sequence is read while the one before plays** (New 3DS).
+- A scene that follows a movie is still read after it.
+
+With an SD card slowed to 2 MB/s in the emulator (`sdthrottle 2000 10`), fade included: the apartments' key
+scene 3.8 to 3.2 s, Pyramid Head's 5.6 to 4.2, the hand in the hole 2.6 to 1.6, the first monster's three scenes 2.9
+to 2.8, 2.3 to 2.0 and so on. The pictures of eight scenes are the same to the pixel. `perf.txt` has a `demo`
+line for every scene: how long its files took and how long the load.
+
 ## Threads
 
 | Thread | Core | Priority | Work |
