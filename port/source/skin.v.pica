@@ -6,11 +6,10 @@
 .fvec projection[4], modelView[4]
 .fvec bones[84]
 
-.constf consts(0.0, 1.0, 0.00392156862745, 0.5)
+.constf consts(0.0, 1.0, 0.00392156862745, 0.00001)
 .alias  zeros  consts.xxxx
 .alias  ones   consts.yyyy
 .alias  inv255 consts.zzzz
-.alias  half   consts.wwww
 
 .out outpos position
 .out outtc0 texcoord0
@@ -25,8 +24,6 @@
 .alias innrm v4
 
 .proc main
-	mov r0.xyz, inpos
-	mov r0.w,   ones
 	mul r4, inv255, inwgt
 
 	; the four influences' matrices mixed first, row by row, then one transform (the same sum as each
@@ -45,28 +42,26 @@
 	mad r5,  r4.wwww, bones[a0.y],   r5
 	mad r6,  r4.wwww, bones[a0.y+1], r6
 	mad r8,  r4.wwww, bones[a0.y+2], r8
-	dp4 r3.x, r5, r0
-	dp4 r3.y, r6, r0
-	dp4 r3.z, r8, r0
+	; dph takes the first vector's w as 1, and modelView's last row is 0 0 0 1
+	dph r3.x, inpos, r5
+	dph r3.y, inpos, r6
+	dph r3.z, inpos, r8
 	dp3 r7.x, r5, innrm
 	dp3 r7.y, r6, innrm
 	dp3 r7.z, r8, innrm
-	mov r3.w, ones
 
-	dp4 r1.x, modelView[0], r3
-	dp4 r1.y, modelView[1], r3
-	dp4 r1.z, modelView[2], r3
-	dp4 r1.w, modelView[3], r3
-	mov outview, -r1
+	dph r1.x, r3, modelView[0]
+	dph r1.y, r3, modelView[1]
+	dph r1.z, r3, modelView[2]
+	mov outview.xyz, -r1
 
-	dp4 outpos.x, projection[0], r1
-	dp4 outpos.y, projection[1], r1
-	dp4 outpos.z, projection[2], r1
-	dp4 outpos.w, projection[3], r1
+	dph outpos.x, r1, projection[0]
+	dph outpos.y, r1, projection[1]
+	dph outpos.z, r1, projection[2]
+	dph outpos.w, r1, projection[3]
 
-	mov r2, intex
-	add r2.y, ones, -r2
-	mov outtc0, r2
+	mov outtc0, intex
+	add outtc0.y, ones, -intex
 	mov outclr, ones
 
 	; skinned normal to view space, normalised
@@ -75,19 +70,13 @@
 	dp3 r14.z, modelView[2], r7
 	dp3 r6.x, r14, r14
 	rsq r6.x, r6.x
-	mul r14.xyz, r14.xyz, r6.x
+	mul r14.xyz, r14, r6.x
 
-	; quaternion rotating +Z onto the normal
-	mov r0, consts.yxxx
-	add r4, ones, r14.z
-	mul r4, half, r4
-	cmp zeros, ge, ge, r4.x
-	rsq r4, r4.x
-	mul r5, half, r14
-	jmpc cmp.x, degenerate
-	rcp r0.z, r4.x
-	mul r0.xy, r5, r4
-degenerate:
-	mov outnq, r0
+	; quaternion rotating +Z onto the normal (world.v.pica): (n + Z) normalised
+	add r5.xyz, consts.wxy, r14
+	dp3 r6.x, r5, r5
+	rsq r6.x, r6.x
+	mul outnq.xyz, r5, r6.x
+	mov outnq.w, zeros
 	end
 .end
