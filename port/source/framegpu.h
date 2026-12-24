@@ -60,3 +60,4 @@ enum {
 };
 bool frame_opt(int bit);
 void frame_opt_set(int bits);
+int frame_opt_get(void);

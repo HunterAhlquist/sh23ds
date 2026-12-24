@@ -33,6 +33,7 @@ typedef struct { float c[3], e[3]; } RoomBox;
 typedef struct {
 	u32 group, material, first_vertex, vertex_count, index_count;
 	u16* indices;       // own linear allocation: the PICA index buffer address must be aligned
+	u16* file_indices;  // the same triangles in the file's order, NULL but in the picture test (room_keep_file)
 	u16 part;           // the map geometry's id: variant (low byte) and part group (high byte)
 	u8 hidden;          // a part the stage code has not switched on (see room_parts_apply)
 	RoomBox box;        // around all its triangles
@@ -81,6 +82,11 @@ bool room_tex_warm(const char* pack, const char* area, const RoomTexBlob* tex, i
 // the chunk boxes (room.h) and marks both done (safe on any thread: the reader thread does it, so the
 // join does not). Returns the data, moved when it grew; size is updated.
 u8* room_prepare(u8* data, long* size);
+// The picture test (main.c compare_frames): rooms loaded from here on keep the file's order of their
+// triangles beside the one by place; room_swap_file swaps the two (its chunk boxes stay, so draw it
+// uncut then).
+void room_keep_file(bool on);
+void room_swap_file(Room* room);
 // The texture ids an .s3m uses (no allocation; safe on any thread).
 int room_texture_ids(const u8* data, long size, u32* out, int max);
 // Texture ids the cache holds for an area (a snapshot for the reader thread).

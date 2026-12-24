@@ -93,6 +93,8 @@ void noise_set(bool on, int level, bool ps2)
 
 bool noise_on(void) { return s_on && s_ready; }
 
+void noise_seed(void) { s_rand = 0x2545f491; }
+
 static inline u32 next(void)
 {
 	u32 x = s_rand;

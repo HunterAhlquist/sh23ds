@@ -495,6 +495,21 @@ static void space_order(const u8* vtx, u32 nv, u16* idx, u32 count)
 	free(c);
 }
 
+static bool s_keep_file;                 // room_keep_file: room_load_mem orders, on a copy
+
+void room_keep_file(bool on) { s_keep_file = on; }
+
+void room_swap_file(Room* room)
+{
+	for (u32 i = 0; i < room->n_batches; i++) {
+		RoomBatch* b = &room->batches[i];
+		if (b->file_indices) {
+			u16* t = b->indices;
+			b->indices = b->file_indices, b->file_indices = t;
+		}
+	}
+}
+
 u8* room_prepare(u8* data, long* size)
 {
 	S3MHeader* h = (S3MHeader*)data;
@@ -513,7 +528,7 @@ u8* room_prepare(u8* data, long* size)
 	for (u32 i = 0; i < h->n_batches; i++)
 		for (u32 k = 0; k < fb[i].index_count; k++)
 			idx[fb[i].first_index + k] = (u16)(idx[fb[i].first_index + k] + fb[i].first_vertex);
-	if (frame_opt(GPUOPT_ORDER))
+	if (frame_opt(GPUOPT_ORDER) && !s_keep_file)
 		for (u32 i = 0; i < h->n_batches; i++)
 			if (!(fb[i].group & 0xff))
 				space_order(data + h->ofs_vertices, h->n_vertices, idx + fb[i].first_index, fb[i].index_count);
@@ -768,6 +783,16 @@ bool room_load_mem(Room* room, const char* pack, const char* area, const char* n
 				b->indices[k] = (u16)(fidx[fb[i].first_index + k] + b->first_vertex);
 	}
 	memcpy(room->vertices, data + h->ofs_vertices, h->n_vertices * ROOM_VERTEX_SIZE);
+	if (s_keep_file) {
+		boxed = false;
+		for (u32 i = 0; i < h->n_batches; i++) {
+			RoomBatch* b = &room->batches[i];
+			if (b->group || !b->index_count || !(b->file_indices = linearAlloc(b->index_count * sizeof(u16))))
+				continue;
+			memcpy(b->file_indices, b->indices, b->index_count * sizeof(u16));
+			space_order(room->vertices, h->n_vertices, b->indices, b->index_count);
+		}
+	}
 	// the culling boxes of each chunk of each batch (room.h), from room_prepare on the reader thread
 	// when it ran, else from the triangles here; then the group boxes and each batch's box
 	u32 total = chunk_total(h, fb), groups = 0;
@@ -809,8 +834,11 @@ void room_free(Room* room)
 	free(room->materials);
 	if (room->batches)
 		for (u32 i = 0; i < room->n_batches; i++)
-			if (room->batches[i].indices)
+			if (room->batches[i].indices) {
 				linearFree(room->batches[i].indices);
+				if (room->batches[i].file_indices)
+					linearFree(room->batches[i].file_indices);
+			}
 	free(room->chunk_mem);
 	free(room->batches);
 	if (room->vertices)

@@ -19,6 +19,7 @@ bool noise_init(void);
 void noise_exit(void);
 // on: the option; level: brightness 0..7; ps2: the Enhanced Edition's PS2 style.
 void noise_set(bool on, int level, bool ps2);
+void noise_seed(void);                  // the same grain again from here on (the picture test, main.c)
 bool noise_on(void);
 // Draws the grain over the top screen. The caller has bound the 2D program (vertices in
 // top-screen pixels, y up, as main.c's ui_draw) and turned the depth test off.

@@ -5508,6 +5508,9 @@ static int s_at_first, s_at_count = 100000, s_at_i, s_at_n, s_at_frame = -1;
 // turned a quarter round each time, each with its GPU time and the supersampling's step
 static bool s_at_perf;
 static int s_at_views = 1, s_at_view;
+static bool s_at_compare;            // "... compare": the four views drawn with and without the shortcuts (compare_frames)
+static bool s_at_compare_now;        // this frame's scene is to be compared once it is drawn
+static bool s_at_compare_done;
 static bool s_at_stuck;              // "... stuck": the stuck scan per room (stuck_scan)
 static char s_at_seen[512][8];       // rooms measured already (perf mode)
 static int s_at_nseen;
@@ -5667,7 +5670,7 @@ static void autotest_frame(u32* down, u32* held)
 	bool floor = s_have_col && col_floor(&s_col, s_px, s_pz, s_py, 600.0f, &ny);
 	const char* room = s_nrooms && s_loaded ? s_rooms[s_room] : "-";
 	struct mallinfo mi = mallinfo();
-	if (!s_at_view)
+	if (!s_at_view && !s_at_compare_done)
 		fprintf(s_at_log, " | room %s%s loaded %d col %d floor %d moved %.0f roads %d type %d miss %lu linear %luK"
 	        " heap %luK load %.0fms\n", room, s_warp.map[0] && strcmp(room, s_warp.map) ? " WRONG" : "", s_loaded, s_have_col, floor,
 	        hypotf(s_px - s_warp.pos[0], s_pz - s_warp.pos[2]), gamecam_road_count(), gamecam_mv_type(),
@@ -5675,10 +5678,18 @@ static void autotest_frame(u32* down, u32* held)
 	        (unsigned long)(mi.uordblks / 1024), s_at_ms);
 	if (s_at_stuck)
 		stuck_scan(room);
+	if (s_at_compare && !s_at_compare_done) {        // the main loop draws and compares, then the next view
+		s_at_compare_now = true;
+		s_at_frame--;
+		fprintf(s_at_log, "  view %s %d", room, s_at_view);
+		return;
+	}
+	s_at_compare_done = false;
 	if (s_at_perf) {
 		PerfWindow w;
 		perf_window_get(&w);
-		fprintf(s_at_log, "  perf %s frames %d max %.1f over17 %d over33 %d upd %.2f cpu %.2f work %.1f gpu %.2f"
+		if (!s_at_compare)
+			fprintf(s_at_log, "  perf %s frames %d max %.1f over17 %d over33 %d upd %.2f cpu %.2f work %.1f gpu %.2f"
 		        " gpumax %.2f span %.2f view %d %s\n", room, w.frames, w.max_ms, w.over17, w.over33, w.upd_avg, w.cpu_avg,
 		        w.max_work, w.gpu_avg, w.gpu_max, w.span_max, s_at_view, supersample_status());
 		if (++s_at_view < s_at_views) {
@@ -5921,6 +5932,84 @@ static u32 draw_top(const PictureTarget* t, const C3D_Mtx* proj, const C3D_Mtx* 
 	return calls;
 }
 
+// The picture test (debug.txt "autotest warps <first> <count> compare"): the frame just shown is drawn
+// again and again with nothing moving, once with the GPU shortcuts that are on (framegpu.h), once with
+// none (the map whole and in the file's order, no early start), once more as at first (what differs
+// then is the test's own noise) and once with each shortcut alone. A line per view in autotest.txt:
+// "all" and "again" and each shortcut, pixels that differ from the plain picture / by more than 16 /
+// the largest difference of a colour. Pictures that differ by more than 16 in over 100 pixels go to
+// frame_<n>_all.bmp and frame_<n>_plain.bmp, n = room * 10 + view.
+static void compare_frames(const C3D_Mtx* proj, const C3D_Mtx* mv, const C3D_Mtx* ortho, u32 clear)
+{
+	static const struct { const char* name; int opt; bool order, cull, kick; } P[] = {
+		{ "plain", 0, false, false, false }, { "all", -1, true, true, true },
+		{ "again", -1, true, true, true }, { "map", GPUOPT_MAP, false, false, false },
+		{ "soft", GPUOPT_SOFT, false, false, false }, { "fade", GPUOPT_FADE, false, false, false },
+		{ "rim", GPUOPT_RIM, false, false, false }, { "access", GPUOPT_ACCESS, false, false, false },
+		{ "order", 0, true, false, false }, { "cull", 0, true, true, false },
+		{ "kick", 0, false, false, true }, { "early", GPUOPT_EARLY, false, false, false },
+		{ "near", GPUOPT_NEAR, true, true, false },
+	};
+	enum { NP = sizeof P / sizeof *P, BYTES = 240 * 400 * 3 };
+	static u8* buf[3];                   // plain, all, this one
+	static int dumps;
+	for (int i = 0; i < 3; i++)
+		if (!buf[i] && !(buf[i] = linearAlloc(BYTES)))
+			return;
+	const int opt = frame_opt_get();
+	const bool cull = s_map_cull;
+	bool file = false;                   // the rooms' triangles stand in the file's order
+	for (int k = 0; k < NP; k++) {
+		if (file == P[k].order) {
+			room_swap_file(&s_cur);
+			for (int i = 0; i < s_nnb; i++)
+				room_swap_file(&s_nb[i]);
+			file = !file;
+		}
+		frame_opt_set(P[k].opt < 0 ? opt : P[k].opt);
+		s_map_cull = P[k].cull;
+		frame_kick_enable(P[k].kick);
+		noise_seed();
+		srand(1);
+		s_ui_used = 0;
+		frame_begin();
+		PictureTarget t;
+		supersample_top(true, &t);
+		draw_top(&t, proj, mv, ortho, clear, 0.0f);
+		frame_end();
+		u8* b = buf[k < 2 ? k : 2];
+		u32 transfer;
+		C3D_RenderTarget* shown = supersample_shown(&transfer);
+		grab_frame(shown, transfer, b);
+		if (!k)
+			continue;
+		const u8* a = buf[k == 2 ? 1 : 0];   // "again" against "all", the others against "plain"
+		int n = 0, far = 0, most = 0;
+		for (int i = 0; i < BYTES; i += 3) {
+			int d = 0;
+			for (int c = 0; c < 3; c++)
+				d = abs(a[i + c] - b[i + c]) > d ? abs(a[i + c] - b[i + c]) : d;
+			n += d > 0, far += d > 16, most = d > most ? d : most;
+		}
+		fprintf(s_at_log, " %s %d/%d/%d", P[k].name, n, far, most);
+		if (k == 1 && far > 100 && dumps < 60) {
+			dumps++;
+			write_frame(buf[1], (u32)(s_at_i * 10 + s_at_view), "_all");
+			write_frame(buf[0], (u32)(s_at_i * 10 + s_at_view), "_plain");
+		}
+	}
+	if (file) {
+		room_swap_file(&s_cur);
+		for (int i = 0; i < s_nnb; i++)
+			room_swap_file(&s_nb[i]);
+	}
+	frame_opt_set(opt);
+	s_map_cull = cull;
+	frame_kick_enable(true);
+	fprintf(s_at_log, " %s\n", supersample_status());
+	fflush(s_at_log);
+}
+
 int main(void)
 {
 	profile_init(PACK_DIR "/options.txt");   // Old / New 3DS profile, clock, core 1 (profile.c)
@@ -6001,8 +6090,10 @@ int main(void)
 				char mode[16] = "";
 				sscanf(line, "%*s %15s %d %d %15s", what, &s_at_first, &s_at_count, mode);
 				s_autotest = !strcmp(what, "warps");
-				s_at_perf = !strcmp(mode, "perf") || !strcmp(mode, "views");
-				s_at_views = !strcmp(mode, "views") ? 4 : 1;
+				s_at_compare = !strcmp(mode, "compare");
+				room_keep_file(s_at_compare);
+				s_at_perf = !strcmp(mode, "perf") || !strcmp(mode, "views") || s_at_compare;
+				s_at_views = !strcmp(mode, "views") || s_at_compare ? 4 : 1;
 				s_at_stuck = !strcmp(mode, "stuck");
 				continue;
 			}
@@ -6747,6 +6838,11 @@ int main(void)
 		for (int i = 0; i < s_ndump; i++)
 			if (s_dump_frames[i] == frame)
 				dump_frame(top, frame);
+		if (s_at_compare_now) {
+			s_at_compare_now = false, s_at_compare_done = true;
+			if (s_at_log)
+				compare_frames(&proj, &mv, &ortho, clear);
+		}
 		if (s_pt_shot) {
 			s_pt_shot = false;
 			dump_frame(top, frame);

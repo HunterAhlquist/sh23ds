@@ -121,6 +121,7 @@ float frame_span_ms(void) { return s_span_ms; }
 static int s_opt = GPUOPT_MAP | GPUOPT_SOFT | GPUOPT_FADE | GPUOPT_RIM | GPUOPT_ACCESS | GPUOPT_ORDER;
 bool frame_opt(int bit) { return (s_opt & bit) != 0; }
 void frame_opt_set(int bits) { s_opt = bits; }
+int frame_opt_get(void) { return s_opt; }
 
 void tex_units_off(C3D_Tex* t0, C3D_Tex* t1)
 {
