@@ -36,8 +36,15 @@ bool demo_camera(C3D_Mtx* view, float* fovy, float eye[3], float* focus);
 // Enhanced Edition "ReduceCutsceneFOV" (default on): keep the 4:3 horizontal framing on the 5:3 screen.
 void demo_set_reduce_fov(bool on);
 
-// Lighting for demo_draw: the game's light environment (bound again afterwards), the ambient James
-// would get in this room and the brightness scale. Scenes with lights of their own add them on top.
+// The lights the running scene has on this frame; stagefog.c hands them on.
+enum { DEMO_POINT, DEMO_SPOT, DEMO_PARALLEL };
+typedef struct {
+	int kind, n;                         // which of its kind: points and spots from 0, parallels from 1
+	float pos[3], dir[3], col[3];        // dir: the way it travels, normalised
+	float start, end, cone;              // the falloff, a spot's half angle
+} DemoLight;
+int demo_lights(DemoLight* out, int max);
+// Does nothing any more.
 void demo_set_lighting(C3D_LightEnv* game_env, const float ambient[3], float bright);
 
 // Draws every visible character of the scene. The skinning program, projection and light

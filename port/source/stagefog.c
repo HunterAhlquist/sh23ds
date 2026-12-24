@@ -768,6 +768,20 @@ bool stagefog_frame(RoomEnv* e, const StageFogIn* in)
 	s_step_t -= s_steps * (1.0f / 30.0f);
 	follow(s_view, now, 0.0f);
 	chrlight_frame(e, s_view, ev_have_item(0x12) && !ev_flag(625));
+	// DdsPlay (0x4a0560) sets the scene's before the stage's PreDraw: that one's win
+	DemoLight dl[8];
+	for (int i = 0, n = d > 0 ? demo_lights(dl, 8) : 0; i < n; i++) {
+		if (dl[i].kind == DEMO_POINT) {
+			chrlight_set_point(dl[i].n, dl[i].pos, dl[i].col, dl[i].start, dl[i].end);
+		} else if (dl[i].kind == DEMO_SPOT) {
+			ChrSpot s = { .start = dl[i].start, .end = dl[i].end, .cone = dl[i].cone };
+			memcpy(s.pos, dl[i].pos, sizeof s.pos), memcpy(s.dir, dl[i].dir, sizeof s.dir);
+			memcpy(s.col, dl[i].col, sizeof s.col);
+			spot(&s);
+		} else {
+			light(&o, dl[i].dir, dl[i].col, dl[i].n);
+		}
+	}
 	for (int n = 1; n < 3; n++)
 		if (s_event_light[n].on) {
 			s_event_light[n].on = false;
