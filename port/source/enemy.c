@@ -7214,7 +7214,7 @@ void enemy_draw(const C3D_Mtx* view, int uModelView, int uBones, float dt)
 			ChrBlend* bl = &s_blend[i];
 			if (!e->drawn) {
 				memset(bl, 0, sizeof *bl);
-				bl->upper_root = bl->look_head = bl->look_neck = -1;
+				bl->upper_root = bl->look_head = bl->look_root = -1;
 				e->drawn = true;
 				e->anim_new = false;
 			}

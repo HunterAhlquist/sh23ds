@@ -2994,11 +2994,11 @@ static void draw_james(const C3D_Mtx* proj, const C3D_Mtx* view)
 	s_jblend.loop_end = lloop ? mo->clip.end : legs ? 0 : cloop[1];
 	s_jblend.upper_loop_start = cloop[0];
 	s_jblend.upper_loop_end = cloop[1];
-	// the head and neck bones: James' hll_jms 15 and 8, Maria's lxx_mar 9 and 6
+	// 0x551820: the head turns at the neck's joint (James' hll_jms bone 8, Maria's lxx_mar 6), the upper body
+	// a fifth of it at its root. (That root's other yaw, the player's +0x210, is not ported: no writer found.)
 	bool jms = s_james.n_bones == 41, mar = s_james.n_bones == 36;
-	s_jblend.look_head = jms ? 15 : mar ? 9 : -1;
-	s_jblend.look_neck = jms ? 8 : mar ? 6 : -1;
-	s_jblend.neck_share = 0.2f;
+	s_jblend.look_head = jms ? 8 : mar ? 6 : -1;
+	s_jblend.look_root = jms || mar ? 0 : -1;
 	s_jblend.look_yaw = demo_active() ? 0.0f : s_look_yaw;
 	s_jblend.look_pitch = demo_active() ? 0.0f : s_look_pitch;
 	combat_arms(s_jblend.arm_bone, &s_jblend.arm_pitch);   // raised toward the locked target (0x535a90)

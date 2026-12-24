@@ -87,7 +87,7 @@ void chr_pose_loop(Character* c, const Anim* a, float frame, int start, int end)
 bool chr_bone_at(const Character* c, const Anim* a, float frame, int bone, float joint[3], float x_axis[3]);
 // The same with both arms turned as ChrBlend's arm_bone / arm_pitch say (combat.c poses James so
 // before it finds the muzzle).
-void chr_pose_loop_arms(Character* c, const Anim* a, float frame, int start, int end, const int arm[2], float pitch);
+void chr_pose_loop_arms(Character* c, const Anim* a, float frame, int start, int end, const int arm[3], float pitch);
 
 // Crossfades between clips, as the PC's anime interpolation does (0x551820 with the modes 0x538920
 // sets): when a clip starts, chr_blend_start keeps the pose shown last and chr_pose_blend mixes it
@@ -102,14 +102,14 @@ typedef struct {
 	const Anim* sync;                                  // see chr_blend_start_sync
 	float sync_from, sync_to, sync_len;
 	// The head turned on top of the clip (James looking at what is near, 0x535720): yaw (left
-	// positive) and pitch (up positive) in model space, the head bone taking all of it and the
-	// neck bone `neck_share` more. Bones < 0: none.
-	int look_head, look_neck;
-	float look_yaw, look_pitch, neck_share;
+	// positive) and pitch (up positive) in model space, look_head (the neck's joint) taking all of it
+	// and the upper body's root look_root a fifth more (0x551820). Bones < 0: none.
+	int look_head, look_root;
+	float look_yaw, look_pitch;
 	// Both arms raised or lowered on top of the clip toward a locked target (0x535a90
-	// PlayerCheckBothArmsAngle): arm_pitch (up positive) turns the two arm roots arm_bone[0] and
-	// [1] in model space, about the joint they share at the top of the chest. 0: none.
-	int arm_bone[2];
+	// PlayerCheckBothArmsAngle): arm_pitch (up positive) turns the weapon's bones arm_bone
+	// (combat_arms) in model space, each about its own joint. 0: none.
+	int arm_bone[3];
 	float arm_pitch;
 	// The upper body on another clip (the PC plays a character's two body parts on their own
 	// anime, 0x539140 part 1 the upper and 2 the lower): every bone under the root bone upper_root

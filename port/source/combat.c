@@ -283,12 +283,11 @@ typedef struct {
 	int first, last;          // her or his weapons, first is bare hands
 	float speed[3];           // backwards, walk, run (units per second)
 	int snd_hurt, n_hurt, snd_die;
-	int arm[2];               // the arms' roots, sharing a joint at the top of the chest (0x535a90)
 } PlayerDef;
 
 static const PlayerDef PLAYERS[2] = {
-	{ "jms", "wp", "hll_jms", 35, W_NONE, W_SPRAY, { 450.0f, 975.0f, 1550.0f }, 11020, 4, 11024, { 10, 9 } },
-	{ "xmar", "xmar", "lxx_mar", 32, W_MNONE, W_KNIFE, { 300.0f, 650.0f, 930.0f }, 17029, 5, 19041, { 16, 11 } },
+	{ "jms", "wp", "hll_jms", 35, W_NONE, W_SPRAY, { 450.0f, 975.0f, 1550.0f }, 11020, 4, 11024 },
+	{ "xmar", "xmar", "lxx_mar", 32, W_MNONE, W_KNIFE, { 300.0f, 650.0f, 930.0f }, 17029, 5, 19041 },
 };
 
 enum { M_FREE, M_RAISE, M_READY, M_SWING, M_REBOUND, M_RECOVER, M_LOWER, M_SHOT, M_RELOAD, M_STOMP, M_SPRAY,
@@ -1305,15 +1304,24 @@ static void cur_loop(int loop[2])
 // port/STATUS.md: where the PC applies +0x1ec is not traced)
 static float arm_turn(void) { return s_weapon == W_SHOTGUN ? 0.0f : s_arm_pitch; }
 
+// 0x551820: the bones that angle (+0x1ec) turns, by the weapon's grip: the upper arms with the handgun and
+// with Maria's revolver, the neck and both arms' roots with the rifle
+static const int* arm_bones(void)
+{
+	static const int none[3] = { -1, -1, -1 }, gun[3] = { 27, 28, -1 }, rifle[3] = { 8, 9, 10 }, colt[3] = { 21, 23, -1 };
+	int g = WEAPONS[s_weapon].grip;
+	return g == 1 ? gun : g == 3 ? rifle : g == 9 ? colt : none;
+}
+
 static void pose_james(void)
 {
 	int l[2];
 	cur_loop(l);
-	chr_pose_loop_arms(s_james, &s_anim, s_frame, l[0], l[1], pdef()->arm, arm_turn());
+	chr_pose_loop_arms(s_james, &s_anim, s_frame, l[0], l[1], arm_bones(), arm_turn());
 }
 
 // 0x535a90 PlayerCheckBothArmsAngle: with a gun (grips 1 to 3 and 9) aimed at the locked target,
-// both arms turn up or down to it: the angle from James' point 800 above his feet to the target's
+// both arms (arm_bones) turn up or down to it: the angle from James' point 800 above his feet to the target's
 // centre height (+0xa4; here the middle of its hit column), -atan2(dy, horizontal distance) with Y
 // down, kept within 1 radian either way (the rifle 0.8) and eased toward at 30 x 0.3235 of the gap
 // a second (0x5343e0, landing on it rather than past). Otherwise it eases back to 0. The PC aims
@@ -1342,9 +1350,9 @@ static void arm_update(const CombatBody* b, float dt)
 		s_arm_pitch -= st;
 }
 
-void combat_arms(int bones[2], float* pitch)
+void combat_arms(int bones[3], float* pitch)
 {
-	bones[0] = pdef()->arm[0], bones[1] = pdef()->arm[1];
+	memcpy(bones, arm_bones(), 3 * sizeof *bones);
 	*pitch = s_ok ? arm_turn() : 0.0f;
 }
 

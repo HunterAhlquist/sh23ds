@@ -126,7 +126,8 @@ As on the PC (0x535720), James' head turns to the locked target, or else to the 
 person (Maria) or item lying about that is in his sight (the look and feel areas below) and not
 hidden by the room. With the look key held it follows the circle pad instead. The angles ease
 towards their aim at 20 x 0.3235 of the gap a second (0x5343e0) and stop at 0.8 radians to either
-side, 0.5 up and 0.4 down; the neck takes a fifth and the head the rest. It rests while he relaxes
+side, 0.5 up and 0.4 down; the head turns by all of it at the neck's joint (James' bone 8, Maria's 6) and the
+upper body by a fifth more at its root (0x551820). It rests while he relaxes
 or looks round, and while he is kicking, hurt, held or dying.
 
 ## Aiming (combat.c)

@@ -973,20 +973,19 @@ static void turn_about_joint(Mtx34* w, float yaw, float pitch)
 	*w = o;      // the joint (column 3) stays where it is
 }
 
-static void pose_finish_turned(Character* c, const Mtx34* local, const ChrBlend* look, const int arm[2], float arm_pitch)
+static void pose_finish_turned(Character* c, const Mtx34* local, const ChrBlend* look, const int arm[3], float arm_pitch)
 {
 	static Mtx34 world[CHR_MAX_BONES];
 	for (u32 b = 0; b < c->n_bones; b++) {
 		if (c->parents[b] == 255) world[b] = local[b];
 		else mul34(&world[b], &world[c->parents[b]], &local[b]);
-		if (arm && arm_pitch != 0.0f && ((int)b == arm[0] || (int)b == arm[1]))
+		if (arm && arm_pitch != 0.0f && ((int)b == arm[0] || (int)b == arm[1] || (int)b == arm[2]))
 			turn_about_joint(&world[b], 0.0f, arm_pitch);
 		if (look && (look->look_yaw != 0.0f || look->look_pitch != 0.0f)) {
-			if ((int)b == look->look_neck)
-				turn_about_joint(&world[b], look->look_yaw * look->neck_share, look->look_pitch * look->neck_share);
+			if ((int)b == look->look_root)
+				turn_about_joint(&world[b], look->look_yaw * 0.2f, look->look_pitch * 0.2f);   // _DAT_0063345c
 			else if ((int)b == look->look_head)
-				turn_about_joint(&world[b], look->look_yaw * (1.0f - look->neck_share),
-				                 look->look_pitch * (1.0f - look->neck_share));
+				turn_about_joint(&world[b], look->look_yaw, look->look_pitch);
 		}
 		mul34(&c->skin[b], &world[b], &c->inv_bind[b]);
 	}
@@ -1006,7 +1005,7 @@ void chr_pose_loop(Character* c, const Anim* a, float frame, int start, int end)
 	pose_finish(c, local);
 }
 
-void chr_pose_loop_arms(Character* c, const Anim* a, float frame, int start, int end, const int arm[2], float pitch)
+void chr_pose_loop_arms(Character* c, const Anim* a, float frame, int start, int end, const int arm[3], float pitch)
 {
 	static Mtx34 local[CHR_MAX_BONES];
 	pose_locals(c, a, frame, start, end, local);

@@ -513,7 +513,7 @@ void boat_draw(const C3D_Mtx* view, int uModelView, int uBones)
 	model_matrix(&model);
 	Mtx_Multiply(&mv, view, &model);
 	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, uModelView, &mv);
-	s_bblend.look_head = s_bblend.look_neck = -1;
+	s_bblend.look_head = s_bblend.look_root = -1;
 	s_bblend.loop_start = (int)(s_cur * FRAMES);           // the rowing motions loop (s_frame wraps)
 	s_bblend.loop_end = (int)(s_cur * FRAMES + FRAMES) - 1;
 	if (s_mode == B_ROW)
@@ -600,7 +600,7 @@ bool boat_james_pose(Character* james, float dt)
 			chr_blend_start(&s_jblend, 8.0f / 30.0f);
 		s_jstatus = st;
 	}
-	s_jblend.look_head = s_jblend.look_neck = -1;
+	s_jblend.look_head = s_jblend.look_root = -1;
 	s_jblend.loop_start = (int)(st * len);
 	s_jblend.loop_end = (int)(st * len + len) - 1;
 	chr_pose_blend(james, &s_janim, (float)st * len + s_frame * (len / FRAMES), &s_jblend, dt);

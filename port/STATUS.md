@@ -463,9 +463,8 @@ Ordered by weight. Each line names where the work starts.
 - Stomping a body James killed, again and again until he walks 1000 units away (`enemy.c`
   `enemy_corpse_stompable`): the port's choice; the PC never offers a dead body (0x542a10).
 - Maria (`maria.c`): the test for an enemy about is a stand-in (James' alert, within 8000), and her look
-  line is at one height; appear points in streamed town tiles; being drawn behind the pause menu. James'
-  head turns to her by bones 15 and 8, where the PC gives bone 8 the whole angle and bone 0 a fifth of it
-  (0x535720, 0x551820). In Born From a Wish, her hurt voice by damage state and her ground speeds from the
+  line is at one height; appear points in streamed town tiles; being drawn behind the pause menu.
+  In Born From a Wish, her hurt voice by damage state and her ground speeds from the
   PC's table. Enemy blows on her have run in no test since their attack ids pick her motion.
 - Music (`bgm.c`): a skipped scene before the last battle starts the boss theme at its intro's peak and sets flag 531 (3DS-only; the PC plays on from the file's start, and its Maria ending skipped before frame 600 has a silent battle).
 - The hospital elevator's radio quiz plays as a voice track over the game view.
@@ -506,13 +505,12 @@ Ordered by weight. Each line names where the work starts.
   The lake's light is drawn 1000 units from the eye instead of in screen space; the sign of its spin
   and its order against the fog layer are assumed.
 - The arms raised toward the locked target (`combat.c` `arm_update`, 0x535a90
-  PlayerCheckBothArmsAngle): the angle, its limits and its easing are the PC's, but which bones the
-  PC turns by it (+0x1ec) is not traced; the port turns the two arm roots (James 10 and 9, Maria 16
-  and 11) about the joint they share. The target's height is the middle of its hit column (the PC
+  PlayerCheckBothArmsAngle): the angle, its limits, its easing and the bones it turns (0x551820, by the weapon's
+  grip) are the PC's. The target's height is the middle of its hit column (the PC
   reads +0xa4, center_y), the PC's list of clip frames left out is cut to the raise, ready and shot
   states. The shotgun's three aim variants by that angle (DAT_01fbacb5, clips 251 to 266 of the
-  table at 0x6cecd8, picked in 0x52fae0 PlayerCheckAnimeUpper) are ported, but the port turns no
-  bone for the shotgun on top of them (assumed: the clips carry the angle) and plays the turn
+  table at 0x6cecd8, picked in 0x52fae0 PlayerCheckAnimeUpper) are ported, with no bone
+  turned on top of them, as on the PC (0x551820); the port plays the turn
   between two variants whenever the variant changes (the PC's condition on DAT_01fbacb0 is not
   traced).
 - The gunshot (`roomfx.c` `roomfx_gunshot`, ef_common.cpp effect types 4 and 5 from 0x4efd70): its flash

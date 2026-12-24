@@ -325,8 +325,8 @@ static void work_init(const EnPlayer* p)
 	fill_trail(p->x, p->z);
 	M.tx = M.last_px = p->x, M.tz = M.last_pz = p->z;
 	memset(&s_blend, 0, sizeof s_blend);
-	s_blend.look_head = s_blend.look_neck = s_blend.upper_root = -1;
-	s_blend.arm_bone[0] = s_blend.arm_bone[1] = -1;
+	s_blend.look_head = s_blend.look_root = s_blend.upper_root = -1;
+	s_blend.arm_bone[0] = s_blend.arm_bone[1] = s_blend.arm_bone[2] = -1;
 }
 
 // MariaInitOnConnect (0x52d550): where she is after James came through a door.
