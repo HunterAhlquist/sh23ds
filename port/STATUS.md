@@ -4,16 +4,16 @@ Goal: Silent Hill 2 Director's Cut (PC) running natively on the New 3DS and, wit
 original 3DS (real hardware and Azahar), as an installable `.cia` / `.3dsx` that uses the player's own
 game data, with the Enhanced Edition's fixes folded in where they apply.
 
-Last updated 2026-12-09: the fixes for the players' reports on 0.3.0 (the plan and triage kept locally
-in `.triage/`): locked loot, the labyrinth lift, the flashlight's battery and the map, James' busy
-state against enemies, the play page's problem line for old packs. Before that, 2026-10-30: the
-Picture's soft pass and the 2x2 supersampling (`VISUALS.md`).
+Last updated 2026-12-23: the hands-free console tests (`TESTING.md`), the work left in other branches,
+upstream's 0.3.0 reports and sound from the PC merged into one tree, and the first pass over the gaps
+below with a New 3DS XL running the tests. The entries under Testing say what came when.
 
 ## Where it stands
 
 Every part of the game is in, and in Azahar the whole game plays from New Game to each of the six endings
 and through Born From a Wish, on foot, without debug help. What is left falls in three groups, in this
-order of weight: testing on real consoles (almost none so far), a tail of PC behaviours that are not
+order of weight: testing on real consoles (a New 3DS XL runs tests by itself since 2026-12-23; no
+original 3DS yet), a tail of PC behaviours that are not
 ported or only approximated (listed under "Gaps" with the code that holds each one), and features of the
 PC renderer the port never had (water, specular, blur). The subsystem notes (PROGRAMS, ENEMIES,
 CUTSCENES, MOVIES, SOUND, EE_FIXES, PERFORMANCE, OLD3DS, CONTROLS) hold the detail; this page is the
@@ -201,13 +201,15 @@ PC's 512 px, mipmaps), `area.idx`; `chr/<folder>/<model>.s3c` + `.s3a` + `tex/`;
 
 ## Testing
 
-Details and commands are in TESTING.md. In short, as of 2026-10-27 (a fresh native pack and the
-tree after the players' reports):
+Details and commands are in TESTING.md. In short:
 
-- Smoke run 12 of 12, teleport chain 17 of 17 (the critical path, all six endings, Born From a Wish),
-  and the walk on foot w01 to w11 with no failure, all in Azahar; the walk and the endings also pass
-  on beginner, hard and extra riddle levels (`run_levels.sh`, 17 of 17 each). Nothing of these fixes has run on a
-  console yet.
+- 2026-12-23, on a New 3DS XL without a button press (`tools/console/console.py`): builds and changed
+  pack files go over Wi-Fi, playtest scripts and timed scenes run and bring their logs back, and a
+  crash (on the main thread, on another one, or an abort) is back in the test agent after 28 to 30 s,
+  a freeze after 57 s, 30 of them the watchdog's. Started this way the game has the 124 MB mode
+  (91 MB + 32 MB). `c01` passes on it.
+- 2026-12-23, the merged tree in Azahar: smoke run 12 of 12; the story from New Game, the endings, the
+  walk and the bosses 37 of 38, the hotel's two Pyramid Heads in god mode (`b10g`) being the one.
 
 - 2026-12-13, sound from the PC: the music's enemy-near and low-health pages (0x515690), James'
   footstep sounds by room (0x54a9a0), levels the stage code sets (0x516640: the stairwell's and the
