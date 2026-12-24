@@ -93,8 +93,8 @@ export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
 export GHIDRA_INSTALL_DIR=~/Developer/tools/ghidra_12.1.4_PUBLIC
 (cd $GHIDRA_INSTALL_DIR/support/gradle && ./gradlew buildNatives)
 
-# Python tools
-python3 -m venv .venv && .venv/bin/pip install pefile capstone numpy
+# Python tools (Pillow: the packer without Docker, and smoke.sh's contact sheet)
+python3 -m venv .venv && .venv/bin/pip install pefile capstone numpy pillow
 
 # References (the PS2 beta's debug info is needed for the PS2 types), then the project (~5 min)
 tools/ghidra/fetch_refs.sh
