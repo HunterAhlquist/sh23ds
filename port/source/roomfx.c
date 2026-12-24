@@ -173,6 +173,8 @@ static bool s_reload = true;
 static u32 s_seed = 1;
 
 static void gunshot_tick(void);
+static void drops_enter(int room);
+static void drops_tick(int room);
 
 // the MSVC rand() the PC calls (0x4483b0)
 static int pc_rand(void)
@@ -700,6 +702,7 @@ void roomfx_update(float dt, int room)
 		memset(s_inst, 0, sizeof s_inst);
 		s_acc = 0.0f;
 		autopost(room);
+		drops_enter(room);
 	}
 	if (dt <= 0.0f)
 		return;
@@ -709,6 +712,7 @@ void roomfx_update(float dt, int room)
 		s_acc -= TICK;
 		steps++;
 		gunshot_tick();
+		drops_tick(room);
 		for (int i = 0; i < MAX_INST; i++) {
 			Inst* in = &s_inst[i];
 			if (!in->on)
@@ -1081,6 +1085,154 @@ static V* piece_quads(V* v, V* end, const float rt[3], const float dn[3])
 	return v;
 }
 
+// ---------------------------------------------------------------- the falling drops
+//
+// 0x4ee510(n) starts a task (0x4ee060) of n drops, at most 64. The room loader (0x401480) starts one of
+// four in the wet rooms of the prison, the labyrinth and the drowned hotel; the hospital's garden
+// (0x49) gets 32 where flag 216 stands when it loads (0x58bf90) and otherwise, once flag 214 is set,
+// one more each half second up to 32, with the rain's sound (0x58c040; prog_stagesnd.c plays it, and
+// the drip 0x427b of the others). The other rain, 0x4ee470 of the last boss' stages (task 0x4edcc0),
+// is the same with 15 streaks to a drop and is not started here.
+// A drop is three streaks 100 long that fall 4000 a second. They start within 1250 to each side of a
+// place 1000 ahead of the camera (its yaw only) and 1000 above it, give or take 2000. The last
+// streak's way, from 250 above it to its foot, is tried against the room (0x526820): where it lands
+// the drop turns for one frame or two into four strokes 10 high, 25 above the floor and up to 25 to
+// the side of the hit (0x4ed790, 0x4edbf0). At 2500 under the camera it starts again. The camera's place is read
+// once a frame and each start moves it on, so the drops of one task that start together stand 1000,
+// 2000, 3000 ... ahead (0x4ee377).
+// They are lines (0x4ed990: D3DPT_LINELIST, FVF 0x42; no texture, light or fog, SRCALPHA /
+// INVSRCALPHA, no depth write) of alpha 0x50, grey 0x80 at the foot and 0x40 at the top; a stroke
+// is 0xbf at its foot and 0xff at its top (0x4ed8c0). 3DS-only: the PICA has no lines, so each is a quad one pixel wide.
+#define MAX_DROPS 32
+typedef struct { int st, frames, shown; float at[3][3], hit[4][3]; } Drop;
+static Drop s_drop[MAX_DROPS];
+static int s_ndrops;
+static bool s_one_task;                    // the drops share a task, and so the camera's place
+static float s_drop_t;
+static float s_cam_at[3], s_cam_fwd[2];    // the last picture's camera: its place, and x and z of its yaw
+static bool s_cam_ok;
+
+static float drop_rand(float w) { return ((float)pc_rand() / 32767.0f - 0.5f) * w; }   // 0x448830
+
+static void drops_enter(int room)
+{
+	s_ndrops = 0;
+	s_drop_t = 0.0f;
+	s_one_task = true;
+	switch (room) {
+	case 0x68: case 0x69: case 0x6b: case 0x71: case 0x7a: case 0x7c: case 0x7e: case 0x80:
+	case 0x82: case 0x85:
+	case 0xae: case 0xb1: case 0xb2: case 0xb3: case 0xb4: case 0xb5: case 0xb8: case 0xb9:
+		s_ndrops = 4;
+		break;
+	case 0x49:
+		s_one_task = ev_flag(216);
+		s_ndrops = s_one_task ? 32 : 0;
+		break;
+	}
+	memset(s_drop, 0, sizeof s_drop);
+}
+
+static void drops_tick(int room)
+{
+	if (room == 0x49 && !s_one_task && s_ndrops < MAX_DROPS && ev_flag(214) && (s_drop_t += TICK) > 0.5f) {
+		s_drop_t = 0.0f;
+		s_ndrops++;
+	}
+	if (!s_cam_ok)
+		return;
+	float cam[3] = { s_cam_at[0], s_cam_at[1], s_cam_at[2] };
+	for (int i = 0; i < s_ndrops; i++) {
+		Drop* d = &s_drop[i];
+		d->shown = d->st;                // the frame it starts in shows nothing
+		if (d->st == 0) {
+			if (!s_one_task)
+				memcpy(cam, s_cam_at, sizeof cam);
+			cam[0] += s_cam_fwd[0] * 1000.0f;
+			cam[2] += s_cam_fwd[1] * 1000.0f;
+			for (int k = 0; k < 3; k++) {
+				d->at[k][0] = cam[0] + drop_rand(2500.0f);
+				d->at[k][1] = cam[1] - drop_rand(4000.0f) - 1000.0f;
+				d->at[k][2] = cam[2] + drop_rand(2500.0f);
+			}
+			d->st = 1;
+		} else if (d->st == 1) {
+			for (int k = 0; k < 3; k++)
+				d->at[k][1] += 4000.0f * TICK;
+			const float* p = d->at[2];
+			float y;
+			if (s_floor && s_floor(p[0], p[2], p[1] - 75.0f, &y) && y >= p[1] - 250.0f && y <= p[1] + 100.0f) {
+				for (int k = 0; k < 4; k++) {
+					d->hit[k][0] = p[0] + (k == 1 || k == 3 ? drop_rand(50.0f) : 0.0f);
+					d->hit[k][1] = y - 25.0f;
+					d->hit[k][2] = p[2] + (k >= 2 ? drop_rand(50.0f) : 0.0f);
+				}
+				d->frames = pc_rand() % 2;
+				d->st = 2;
+			} else if (p[1] + 100.0f >= cam[1] + 2500.0f) {
+				d->st = 0;
+			}
+		} else if (d->frames-- == 0) {
+			d->st = 0;
+		}
+	}
+}
+
+// A line from (x, y) up by len, grey foot to grey top.
+static V* drop_line(V* v, const float at[3], float len, u8 foot, u8 top, const C3D_FVec* w, float px, const float rt[3])
+{
+	float d = w->x * at[0] + w->y * at[1] + w->z * at[2] + w->w;   // the distance ahead
+	if (d < 1.0f)
+		return v;
+	float h = d * px * 0.5f;
+	V q[4];
+	for (int n = 0; n < 4; n++) {
+		float side = n & 1 ? h : -h;
+		u8 g = n & 2 ? foot : top;
+		q[n] = (V){ at[0] + rt[0] * side, at[1] + rt[1] * side - (n & 2 ? 0.0f : len), at[2] + rt[2] * side, 0.0f, 0.0f,
+		            { g, g, g, 0x50 }, { 0, -127, 0, 0 } };
+	}
+	v[0] = q[0], v[1] = q[2], v[2] = q[3], v[3] = q[0], v[4] = q[3], v[5] = q[1];
+	return v + 6;
+}
+
+static V* drops_draw(V* v, V* end, const C3D_Mtx* proj, const C3D_Mtx* view)
+{
+	for (int k = 0; k < 3; k++)
+		s_cam_at[k] = -(view->r[0].c[3 - k] * view->r[0].w + view->r[1].c[3 - k] * view->r[1].w +
+		                view->r[2].c[3 - k] * view->r[2].w);
+	float fl = hypotf(view->r[2].x, view->r[2].z);
+	s_cam_ok = fl > 1e-6f;
+	if (!s_cam_ok || !s_ndrops)
+		return v;
+	s_cam_fwd[0] = -view->r[2].x / fl, s_cam_fwd[1] = -view->r[2].z / fl;
+	// a pixel of the 240-line picture at a distance of 1, and the row that gives the distance ahead
+	float px = 2.0f / 240.0f / hypotf(proj->r[0].x, proj->r[0].y);
+	C3D_FVec w = FVec4_New(-view->r[2].x, -view->r[2].y, -view->r[2].z, -view->r[2].w);
+	float rt[3] = { view->r[0].x, view->r[0].y, view->r[0].z };
+	V* first = v;
+	for (int i = 0; i < s_ndrops && v + 4 * 6 <= end; i++) {
+		const Drop* d = &s_drop[i];
+		if (d->shown == 1)
+			for (int k = 0; k < 3; k++) {
+				const float foot[3] = { d->at[k][0], d->at[k][1] + 100.0f, d->at[k][2] };
+				v = drop_line(v, foot, 100.0f, 0x80, 0x40, &w, px, rt);
+			}
+		else if (d->shown == 2)
+			for (int k = 0; k < 4; k++)
+				v = drop_line(v, d->hit[k], 10.0f, 0xbf, 0xff, &w, px, rt);
+	}
+	if (v == first)
+		return v;
+	begin(proj, view, &s_tex[1], false);
+	C3D_TexEnv* env = C3D_GetTexEnv(0);
+	C3D_TexEnvInit(env);
+	C3D_TexEnvSrc(env, C3D_Both, GPU_PRIMARY_COLOR, 0, 0);
+	C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
+	flush(first, v, GPU_TRIANGLES);
+	return v;
+}
+
 void roomfx_draw(const C3D_Mtx* proj, const C3D_Mtx* view)
 {
 	if (!s_bind || !s_verts[0] || !s_verts[1])
@@ -1131,6 +1283,7 @@ void roomfx_draw(const C3D_Mtx* proj, const C3D_Mtx* view)
 			flush(first, v, GPU_TRIANGLES);
 		}
 	}
+	v = drops_draw(v, end, proj, view);
 	s_drawn = (int)(v - base) / 6;
 	if (v > base)
 		GSPGPU_FlushDataCache(base, (u32)((u8*)v - (u8*)base));
