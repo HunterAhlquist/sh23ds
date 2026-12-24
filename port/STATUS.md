@@ -555,8 +555,7 @@ Ordered by weight. Each line names where the work starts.
   drop shadow and room 205's spot are ported; the self shadows under his flashlight (kinds 1 to 3,
   0x5aa4b0, a planar volume falling under him) and the per-map overrides of 0x5acaf0 are not. Room
   205's spot casts in the port as the PC's footage shows, though 0x5a8370 read alone would clear it.
-- Pickups (`events.c`): in a dark room the PC also lets James take an item that a light near it shows
-  (0x507e00 keeps a list of lit objects); the port waits for the flashlight. A stack of an item holds
+- Pickups (`events.c`): a stack of an item holds
   255 in the port (a byte per item in the save), where ItemGet caps it at 999, which only Bullet Adjust
   x3 reaches.
 - The controls (`controls.c`, `CONTROLS.md`): one default layout for every button both consoles
