@@ -1,6 +1,8 @@
 #include "bgm.h"
 #include "audio.h"
+#include "combat.h"
 #include "demo.h"
+#include "enemy.h"
 #include "events.h"
 #include "levels.h"
 #include "prog.h"
@@ -325,12 +327,21 @@ static int bgm_control(int stage, int room, bool scene, int demo)
 #undef F
 }
 
-// 0x515690: bgm_control's page when it is 4 or more. Below that an enemy within 6000 units (3) or
-// James' 0x144 under 0.2 (2) would win; not ported (enemy flags 0x148 & 0x400 and the 0x144 value
-// not traced), so the stage's own page stands.
-static int situation(int stage, int room, bool scene, int demo)
+// 0x515690: bgm_control's page when it is 4 or more (0 before the game runs). Below that an enemy
+// in play within 6000 units of James (0x6c5f5c, squared) makes it 3, and else James' health under
+// 0.2 % of its most (his +0x144 is health / most x 100, 0x5350d0, against 0.2 at 0x63345c: only
+// with none left) makes it 2. The sound areas with those pages' bits (the hospital's floors, the
+// prison, the labyrinth, Born From a Wish) play other layers then.
+static int situation(int stage, int room, bool scene, int demo, const float pos[3])
 {
-	return bgm_control(stage, room, scene, demo);
+	int page = bgm_control(stage, room, scene, demo);
+	if (page > 3)
+		return page;
+	if (enemy_within(pos[0], pos[2], 6000.0f))
+		return 3;
+	if (combat_hp() / combat_hp_max() * 100.0f < 0.2f)
+		return 2;
+	return page;
 }
 
 // 0x8a9eb8: the fixed mixes of situation pages 6..15, fade-in type per track (0 off), fade-out type
@@ -487,7 +498,7 @@ void bgm_update(int stage, int glb, const float pos[3], float dt)
 	bool scene = demo >= 0;
 	if (!scene)
 		demo = prog_demo_number();
-	s_situation = situation(stage, room, scene, demo);
+	s_situation = situation(stage, room, scene, demo, pos);
 	float duck = duck_target(demo);
 	s_duck = s_duck > duck ? fmaxf(duck, s_duck - 0.5f * dt) : fminf(duck, s_duck + 0.5f * dt);
 	if (s_page != s_playing_page) {
@@ -532,3 +543,4 @@ void bgm_update(int stage, int glb, const float pos[3], float dt)
 }
 
 const char* bgm_status(void) { return s_status; }
+int bgm_situation(void) { return s_situation; }

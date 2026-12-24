@@ -22,6 +22,7 @@ pt ev 20
 pt expect stage 21
 pt ev 17
 pt expect stage 20
+pt save c05b
 pt evgo 33
 pt until panel 20
 pt press DOWN

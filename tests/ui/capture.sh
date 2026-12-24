@@ -1,9 +1,10 @@
-#!/bin/sh
-# Screenshots of every interface state (port/UI.md) in Azahar, both screens, one run at a time (the
-# runs share the virtual SD's debug.txt). Writes PNGs and a contact sheet to .lr3ds/ui/.
+#!/bin/bash
+# Screenshots of every interface state (port/UI.md) in Azahar, both screens, side by side, each run on a
+# virtual SD of its own (tools/lr3ds/sd.sh). Writes PNGs and a contact sheet to .lr3ds/ui/.
 #
 #   tests/ui/capture.sh              every state
 #   tests/ui/capture.sh pause items  only these
+#   UI_JOBS=1 tests/ui/capture.sh    one at a time (default 12)
 #
 # Touch coordinates follow touchui.c's layout: list rows from y 32, 24 high when they fit; the play
 # page's quick slots at x 220..318, y 146 + 18 per slot.
@@ -12,23 +13,24 @@ SD="${LR3DS_SAVE:-$ROOT/.lr3ds/save}/Azahar/sdmc/3ds/sh23ds"
 OUT="${UI_OUT:-$ROOT/.lr3ds/ui}"
 RUN="$ROOT/tools/lr3ds/run.sh"
 mkdir -p "$OUT"
-[ -f "$SD/debug.txt" ] && cp "$SD/debug.txt" "$OUT/debug.txt.bak"
-fail=0
+JOBS=${UI_JOBS:-12}
+. "$ROOT/tools/lr3ds/sd.sh"
 ROOM="flag 32 1\nitem 1 2\nitem 2 1\nitem 18 1\nspawn er05 9850 0 10281 180 2\n"
 DECK="flag 32 1\nflag 24 1\nitem 18 1\nspawn er01 -19250 0 21250 90 2\n"
 
 want() { [ -z "$ONLY" ] || echo " $ONLY " | grep -q " $1 "; }
 
-shot() {   # name, debug.txt contents, frames, lr3ds options...
+shot() { want "$1" || return 0; par "$1" one "${@:2}"; }
+
+one() {   # name, debug.txt contents, frames, lr3ds options...
 	name=$1; dbg=$2; frames=$3; shift 3
-	want "$name" || return 0
-	printf "logos 0\n$dbg" > "$SD/debug.txt"
-	if "$RUN" 600 --frames "$frames" --shot "$((frames - 5)):$OUT/$name.bmp" "$@" 2>&1 | grep -q "^\[done\] $frames frames"; then
+	save=$(sd_for "$name")
+	printf "logos 0\n$dbg" > "$save/Azahar/sdmc/3ds/sh23ds/debug.txt"
+	if LR3DS_SAVE="$save" "$RUN" 600 --frames "$frames" --shot "$((frames - 5)):$OUT/$name.bmp" "$@" 2>&1 | grep -q "^\[done\] $frames frames"; then
 		sips -s format png "$OUT/$name.bmp" --out "$OUT/$name.png" >/dev/null && rm -f "$OUT/$name.bmp"
 		echo "ok    $name"
 	else
 		echo "FAIL  $name"
-		fail=1
 	fi
 }
 
@@ -61,20 +63,21 @@ shot cutscene  "flag 32 1\nspawn er01 -19520 0 20430 -90 2\ndemo first_toilet 30
 
 # every explainer and first-run choice laid out in each language and button layout (UI.md, "Text that
 # always fits"): any line cut fails the capture
-if want textcheck; then
-	rm -f "$SD/textcheck.txt"
-	printf "logos 0\nsetup 0\ntextcheck 1\n" > "$SD/debug.txt"
-	"$RUN" 600 --frames 500 >/dev/null 2>&1
-	if [ -f "$SD/textcheck.txt" ] && tail -1 "$SD/textcheck.txt" | grep -q "^0 cut"; then
+textcheck() {
+	save=$(sd_for textcheck)
+	sd="$save/Azahar/sdmc/3ds/sh23ds"
+	printf "logos 0\nsetup 0\ntextcheck 1\n" > "$sd/debug.txt"
+	LR3DS_SAVE="$save" "$RUN" 600 --frames 500 >/dev/null 2>&1
+	if [ -f "$sd/textcheck.txt" ] && tail -1 "$sd/textcheck.txt" | grep -q "^0 cut"; then
 		echo "ok    textcheck"
 	else
-		echo "FAIL  textcheck"; grep "^cut" "$SD/textcheck.txt" 2>/dev/null | head -20
-		fail=1
+		echo "FAIL  textcheck"; grep "^cut" "$sd/textcheck.txt" 2>/dev/null | head -20
 	fi
-	cp "$SD/textcheck.txt" "$OUT/textcheck.txt" 2>/dev/null
-fi
+	cp "$sd/textcheck.txt" "$OUT/textcheck.txt" 2>/dev/null
+}
+if want textcheck; then par textcheck textcheck; fi
 
-if [ -f "$OUT/debug.txt.bak" ]; then mv "$OUT/debug.txt.bak" "$SD/debug.txt"; else rm -f "$SD/debug.txt"; fi
+par_done; fail=$?
 "$ROOT/.venv/bin/python" -I - "$OUT" <<'EOF'
 import sys, os
 from PIL import Image

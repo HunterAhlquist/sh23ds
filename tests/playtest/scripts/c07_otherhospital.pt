@@ -9,6 +9,9 @@ pt until flag 210 1 60
 pt until flag 212 1 60
 pt idle
 pt expect flag 214 1
+# the siren fades out over four seconds once the hospital has turned (0x58c040)
+pt wait 5
+pt expect loops 0
 pt ev 21
 pt ev 13
 pt expect stage 26
@@ -79,6 +82,7 @@ pt ev 0
 pt expect stage 26
 pt ev 1
 pt expect flag 242 1
+pt save c06b
 pt ev 20
 pt expect stage 27
 pt ev 2

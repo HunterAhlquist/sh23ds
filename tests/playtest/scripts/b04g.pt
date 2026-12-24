@@ -91,6 +91,14 @@ pt item 1 2
 pt enemies
 pt fight 300 8000 flag 147
 pt enemies
+# the siren goes round until the scene of his going is over
 pt until flag 147 1 120
+pt expect loops 1
 pt idle
+# the siren stops as he is gone (149), and six seconds on the stage's music is calm again (526, 0x596660)
+pt expect flag 149 1
+pt expect loops 0
+pt wait 7
+pt expect flag 526 1
+pt expect bgm 0
 pt ev 10

@@ -31,6 +31,8 @@ void sfx_set_gain(float g);             // the options' effects volume, 0..1 (so
 // pan from where the source is on screen. Looping sounds keep following the listener.
 int sfx_play_at(int id, float volume, const float pos[3]);
 
+// 0x516640: the level of an id that is playing, from now on.
+void sfx_set_volume(int id, float volume);
 void sfx_stop(int id);
 void sfx_stop_all(void);
 bool sfx_playing(int id);
@@ -77,5 +79,7 @@ void sfx_footsteps(const char* clip, int first, int last, float f0, float f1, bo
 void sfx_footstep(float volume, const float pos[3]);
 
 const char* sfx_status(void);
+int sfx_step_id(const float pos[3]);   // the footstep sound James makes at pos (0x54a9a0), for the test log
+int sfx_looping(void);                 // how many looping sounds play now, for the test log
 // debug.txt "sfxsync 1": read samples on the main loop at their first play, as before.
 void sfx_sync_loads(bool sync);

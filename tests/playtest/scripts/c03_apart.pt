@@ -58,10 +58,13 @@ pt expect flag 95 1
 # the clock in 208
 pt prog clock 545
 pt evgo 17
+# the hands' sound goes round unheard while the clock is open and stops on leaving (0x59c4b0)
 pt until panel 30
+pt expect loops 1
 pt press RIGHT 11
 pt press B
 pt idle
+pt expect loops 0
 pt ev 22
 pt expect flag 82 1
 pt ev 28

@@ -20,6 +20,7 @@ pt ev 40
 pt expect flag 259 1
 pt ev 39
 pt expect stage 28
+pt save c07s
 pt ev 2
 pt ev 13
 pt ev 16
@@ -79,6 +80,7 @@ pt ev 7
 pt expect item 63 1
 pt ev 59
 pt expect stage 32
+pt save c07p
 pt ev 0
 pt expect item 59 1
 pt ev 1
@@ -114,6 +116,7 @@ pt expect flag 310 1
 pt until stage 34 30
 pt idle
 pt expect flag 311 1
+pt save c07l
 pt ev 3
 pt expect flag 312 1
 pt until flag 314 1 120
@@ -138,6 +141,7 @@ pt ev 9
 pt expect flag 330 1
 pt ev 23
 pt expect stage 35
+pt save c07d
 pt noenemies 0
 pt ev 1
 pt ev 2
@@ -158,6 +162,7 @@ pt ev 1
 pt expect item 42 1
 pt ev 32
 pt expect flag 367 1
+pt save c07e
 pt ev 60
 pt ev 34
 pt expect flag 368 1

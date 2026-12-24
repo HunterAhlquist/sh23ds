@@ -14,5 +14,7 @@ pt enemies
 pt fight 700 8000 flag 210
 pt enemies
 pt until flag 210 1 60
+# the siren, raised as they were hurt, goes on (0x58c040)
+pt expect loops 1
 pt until flag 212 1 60
 pt idle

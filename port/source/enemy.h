@@ -124,6 +124,7 @@ void enemy_init(const char* pack);
 void enemy_exit(void);
 
 // Spawns the current stage's enemies that stand in the loaded room (by its collision floors).
+void enemy_james_at(float x, float z);
 void enemy_room_enter(int stage, const Collision* col);
 // After the streamed tiles of an open area changed (the merged collision is rebuilt in place):
 // drops the enemies whose floor went away and spawns the rows that now have one.
@@ -169,6 +170,9 @@ void enemy_set_difficulty(int level);    // gActionDifficulty 0..4 (2 = normal)
 int enemy_difficulty(void);
 // Distance from (x, z) to the nearest living enemy in the room (a large value when there is none).
 float enemy_nearest(float x, float z);
+// Whether an enemy in play and not dead is within r of (x, z): the music's test (0x515690).
+bool enemy_within(float x, float z, float r);
+float enemy_ike_health(void);            // the Flesh Lips' health left, in shares of each one's most (0..3)
 const char* enemy_status(void);          // debug HUD line
 // Whether the room is dark (the stage record's flashlight flag, main.c s_env.dark): the enemies'
 // sight and pace depend on it (light_index). Set before each enemy_update.

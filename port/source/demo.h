@@ -71,6 +71,7 @@ const char* demo_subtitle(int* serial);
 // stage code starts some (demo_active stays false); tick it every game frame, true while it runs.
 bool demo_voice_free(const char* pack_dir, const char* key);
 bool demo_voice_free_tick(float dt);
+void demo_voice_free_stop(void);     // ends such a track (the PC's voice stop, 0x514d60 with 0x3f4)
 
 // 0..1 black over the picture: short fades at the start and the end of a scene.
 float demo_fade(void);

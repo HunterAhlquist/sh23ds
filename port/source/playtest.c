@@ -6,13 +6,16 @@
 // game did instead.
 #include "playtest.h"
 #include "enemy.h"
+#include "bgm.h"
 #include "combat.h"
+#include "sfx.h"
 #include "events.h"
 #include "prog.h"
 #include "playnav.h"
 #include "stagewalls.h"
 #include "chrlight.h"
 #include "collide.h"
+#include "move.h"
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -31,6 +34,7 @@ typedef struct {
 static const PtHost* H;
 static Cmd s_cmd[MAX_CMDS];
 static int s_ncmd, s_pc, s_phase, s_frames;
+static bool s_died;                     // James' death has been logged
 static float s_t, s_cmd_t;               // game time, time in the current command
 static FILE* s_log;
 static bool s_active, s_skip = true, s_god, s_noenemies, s_stop_on_fail, s_quit;
@@ -74,7 +78,7 @@ typedef struct {
 static Walk W;
 static float s_wpad[2];
 static bool s_wpad_on;
-static u32 s_wheld;
+static u32 s_wheld, s_wheld_last;
 static u32 s_hold_keys;     // "hold"'s buttons, kept down between two holds until another command runs
 static int s_route_door, s_doors_taken;
 static bool s_walked;                    // the ev's James got there on foot (no placing)
@@ -857,6 +861,99 @@ static void next(void)
 }
 
 // One command; returns when it needs more frames.
+// After a death nothing more can pass, and each command would wait out its limit on the game over or
+// the title screen (drawn, so slowly): on to the next game the script starts, or the end.
+static void lost_game(void)
+{
+	int at = s_pc;
+	do
+		next();
+	while (s_pc < s_ncmd && strncmp(s_cmd[s_pc].text, "load ", 5) && strcmp(s_cmd[s_pc].text, "newgame") &&
+	       strcmp(s_cmd[s_pc].text, "wish"));
+	if (s_pc > at + 1)
+		playtest_log("%d commands after the death left out", s_pc - at - 1);
+}
+
+// "fight": the way James runs, waypoints as nav_plan gives them.
+static float s_fwp[32];
+static int s_fwn, s_fwi;
+
+static bool fight_plan(const PtState* st, const float goal[3])
+{
+	const Collision* c = H->collision ? H->collision() : NULL;
+	bool partial = false;
+	s_fwi = 0;
+	s_fwn = c ? nav_plan(c, st->pos, goal, s_fwp, 16, &partial) : 0;
+	return s_fwn > 0;
+}
+
+// How near the nearest live enemy is to a point.
+static float fight_near(float x, float z)
+{
+	float d = 4000.0f;
+	for (int i = 0; i < enemy_count(); i++) {
+		const Enemy* e = enemy_get(i);
+		if (e && e->used && (enemy_alive(e) || (e->kind == EN_KIND_RED && e->ctrl == 1)))
+			d = fminf(d, hypotf(x - e->x, z - e->z));   // (the stairwell Pyramid Head on his way out too)
+	}
+	return d;
+}
+
+// Runs the planned way; at its end the time left is cleared (turn and shoot).
+static void fight_run(const PtState* st, float* back_t)
+{
+	*back_t -= s_dt;
+	while (s_fwi < s_fwn && hypotf(s_fwp[s_fwi * 2] - st->pos[0], s_fwp[s_fwi * 2 + 1] - st->pos[2]) < 150.0f)
+		s_fwi++;
+	if (s_fwi >= s_fwn) {
+		*back_t = 0.0f;
+		return;
+	}
+	float rd = remainderf(atan2f(s_fwp[s_fwi * 2] - st->pos[0], s_fwp[s_fwi * 2 + 1] - st->pos[2]) - st->yaw,
+	                      2.0f * (float)M_PI);
+	s_wpad[0] = fabsf(rd) > 0.3f ? (rd > 0 ? 1.0f : -1.0f) : rd * 2.0f;   // positive x turns right
+	s_wpad[1] = fabsf(rd) < 0.9f ? 1.0f : 0.0f;
+	s_wheld = KEY_B;                 // run
+}
+
+// To the spot within reach that is furthest from the enemies, by a way that keeps clear of them.
+// False when no spot is much better than where he stands.
+static float s_flee_zmax = 1e9f;       // no spot beyond this z (the stairwell's flooded stairs are a dead end)
+static bool s_flee_past;               // the way may pass close to them (cornered)
+static bool fight_flee(const PtState* st, float now)
+{
+	struct { float x, y, z, d; } spot[40], t;
+	int n = 0;
+	for (int k = 0; k < 40; k++) {
+		float a = k < 32 ? k * (float)M_PI / 8.0f : (k - 32) * (float)M_PI / 4.0f;
+		float r = k < 16 ? 900.0f : k < 32 ? 1800.0f : 2700.0f;
+		float x = st->pos[0] + sinf(a) * r, z = st->pos[2] + cosf(a) * r, y;
+		if (z > s_flee_zmax || !H->floor || !H->floor(x, z, st->pos[1], 600.0f, &y))
+			continue;
+		spot[n].x = x, spot[n].y = y, spot[n].z = z;
+		spot[n++].d = fight_near(x, z);
+	}
+	for (int i = 1; i < n; i++)
+		for (int j = i; j > 0 && spot[j].d > spot[j - 1].d; j--)
+			t = spot[j], spot[j] = spot[j - 1], spot[j - 1] = t;
+	for (int i = 0; i < n && i < 8 && spot[i].d > now + 300.0f; i++) {
+		const float g[3] = { spot[i].x, spot[i].y, spot[i].z };
+		if (!fight_plan(st, g))
+			continue;
+		float ax = st->pos[0], az = st->pos[2], len = 0.0f, clear = 1e9f;
+		for (int w = 0; w < s_fwn; w++) {
+			float bx = s_fwp[w * 2], bz = s_fwp[w * 2 + 1];
+			for (int q = 1; q <= 8; q++)
+				clear = fminf(clear, fight_near(ax + (bx - ax) * q / 8.0f, az + (bz - az) * q / 8.0f));
+			len += hypotf(bx - ax, bz - az);
+			ax = bx, az = bz;
+		}
+		if (len < 6000.0f && (s_flee_past || clear > fminf(now * 0.8f, 900.0f)) && fight_near(ax, az) > now + 300.0f)
+			return true;
+	}
+	return false;
+}
+
 static void step(const PtState* st)
 {
 	if (s_pc >= s_ncmd) {
@@ -903,7 +1000,8 @@ static void step(const PtState* st)
 	// commands that do not wait for the game
 	if (!strcmp(op, "log")) { next(); return; }
 	if (!strcmp(op, "where")) {   // logs where James stands (scans that walk him and look where he got)
-		playtest_log("  at %.0f %.0f %.0f in %s, %s", st->pos[0], st->pos[1], st->pos[2], st->map ? st->map : "-",
+		playtest_log("  at %.0f %.0f %.0f in %s, room %#x, step %d, %s", st->pos[0], st->pos[1], st->pos[2],
+		             st->map ? st->map : "-", bgm_room_id(ev_glb_crd(), st->pos[0], st->pos[2]), sfx_step_id(st->pos),
 		             combat_status());
 		next();
 		return;
@@ -1295,19 +1393,21 @@ static void step(const PtState* st)
 		// player does: the best gun with rounds (shotgun, rifle, handgun) or the plank, R held so the
 		// game turns him to the nearest enemy, A to fire or swing, a step back when one is too close
 		// for a gun, a health item below 40 % (the smallest that does), struggling out of holds. It
-		// ends when nobody within radius is left (or flag F is set: the fights that end on a timer
-		// or a scene) and fails when James dies or the time runs out. No god mode, no extra damage.
+		// ends when nobody within radius is left (with flag F only when F is set: the fights that end
+		// on a timer or a scene, or whose enemies come late) and fails when James dies or the time runs out. No god mode, no extra damage.
 		float limit = 300.0f, radius = 6000.0f;
 		int flag = -1;
 		sscanf(arg, "%f %f", &limit, &radius);
 		const char* fl = strstr(arg, "flag");
 		if (fl)
 			sscanf(fl + 4, "%d", &flag);
-		static float back_t, heal_t, log_t, gun_t, equip_t;
+		static float back_t, heal_t, log_t, gun_t, equip_t, stay_t, lost_t;
 		static int dead_frames, a_gap, cur_pick;
+		static bool seen_any;
 		if (s_frames == 1)
-			back_t = heal_t = log_t = gun_t = equip_t = 0.0f, dead_frames = a_gap = cur_pick = 0;
+			back_t = heal_t = log_t = gun_t = equip_t = stay_t = lost_t = 0.0f, dead_frames = a_gap = cur_pick = 0;
 		s_wpad_on = true;
+		float wpad_last[2] = { s_wpad[0], s_wpad[1] };   // what the last frame asked for, for the log
 		s_wpad[0] = s_wpad[1] = 0.0f;
 		s_wheld = 0;
 		bool free_now = strstr(combat_status(), "free") != NULL;
@@ -1333,33 +1433,50 @@ static void step(const PtState* st)
 			}
 		}
 		Enemy* near = NULL;
-		float nd = 1e9f;
+		const Enemy* gone = NULL;
+		float nd = 1e9f, leaving = 1e9f;
 		int alive = 0;
 		for (int i = 0; i < enemy_count(); i++) {
 			Enemy* e = enemy_get(i);
 			if (!e || !e->used)
 				continue;
 			float d = hypotf(e->x - st->pos[0], e->z - st->pos[2]);
+			if (e->kind == EN_KIND_RED && e->ctrl == 1 && !enemy_alive(e) && d < leaving)
+				leaving = d, gone = e;
 			if (d > radius || !(enemy_alive(e) || (e->hp > 0.0f && !e->dead_flag && e->kind != EN_KIND_RED)))
 				continue;
 			alive++;
 			if (enemy_alive(e) && d < nd)
 				nd = d, near = e;
 		}
-		bool gun = ev_item_count(4) + ev_item_count(6) + ev_item_count(8) > 0 &&
-		           (combat_owns_item(4) || combat_owns_item(6) || combat_owns_item(8));
+		// a gun with rounds in it or to load (until 2026-12-12 an empty magazine made him walk up to
+		// the enemy as with the plank)
+		bool gun = (combat_owns_item(4) && ev_item_count(4) + ev_item_count(5) > 0) ||
+		           (combat_owns_item(6) && ev_item_count(6) + ev_item_count(7) > 0) ||
+		           (combat_owns_item(8) && ev_item_count(8) + ev_item_count(9) > 0);
 		if ((log_t -= s_dt) <= 0.0f) {
 			log_t = s_walkdebug ? 0.25f : 2.0f;
 			playtest_log("fight: %s [%s] items 4:%d 5:%d, %d left%s", combat_status(), combat_weapon_line(), ev_item_count(4),
 			             ev_item_count(5), alive,
 			             near ? "" : " (none in reach)");
 			if (near)
-				playtest_log("  nearest kind %d hp %.0f at %.0f", near->kind, near->hp, nd);
+				playtest_log("  state %d.%d type %d clock %.0f%s anime %d frame %.1f rate %.2f%s at %.0f %.0f %.0f, James %.0f %.0f %.0f",
+				             near->mlv, near->slv, near->type, near->clock, near->attacking ? " attacking" : "", near->anim,
+				             near->frame, near->rate, near->anim_end ? " ended" : "", near->x, near->y, near->z, st->pos[0],
+				             st->pos[1], st->pos[2]);
+			if (gone)
+				playtest_log("  leaving, state %d.%d anime %d at %.0f %.0f %.0f, %.0f from James at %.0f %.0f %.0f; pad %.1f %.1f", gone->mlv,
+				             gone->slv, gone->anim, gone->x, gone->y, gone->z, leaving, st->pos[0], st->pos[1], st->pos[2],
+				             wpad_last[0], wpad_last[1]);
+			if (near)
+				playtest_log("  nearest kind %d hp %.0f at %.0f, %.2f off his facing; pad %.1f %.1f keys %lx; %s", near->kind,
+				             near->hp, nd, remainderf(atan2f(near->x - st->pos[0], near->z - st->pos[2]) - st->yaw,
+				             2.0f * (float)M_PI), wpad_last[0], wpad_last[1], (unsigned long)s_wheld_last, move_status());
 		}
 		auto_advance(st);
 		if (combat_dead() || combat_dying()) {
 			result(false, "fight: James died");
-			next();
+			lost_game();
 			return;
 		}
 		if (combat_held()) {
@@ -1380,73 +1497,80 @@ static void step(const PtState* st)
 			float dx = near->x - st->pos[0], dz = near->z - st->pos[2];
 			float diff = remainderf(atan2f(dx, dz) - st->yaw, 2.0f * (float)M_PI);
 			// with a gun James keeps his distance as a player does, running off into the open (the
-			// stairwell Pyramid Head's long swing reaches 1500 and kills, the others' blows less far)
-			float keep = near->kind == EN_KIND_RED ? 1600.0f : near->kind == EN_KIND_ONI ? 1100.0f
+			// stairwell Pyramid Head's long swing starts within 1500 and kills, the hotel pair thrust
+			// from 1250, the others' blows reach less far)
+			float keep = near->kind == EN_KIND_RED ? 1600.0f : near->kind == EN_KIND_ONI ? 1700.0f
 			           : near->kind == EN_KIND_BOS ? 700.0f : near->kind == EN_KIND_PAP ? 800.0f
 			           : near->kind == EN_KIND_IKE ? 450.0f : 500.0f;
-			static float run_dir;
 			// rounds in the gun in hand (an empty one reloads on A: a long time standing still)
 			const char* wl2 = combat_weapon_line();
 			int in_gun = !strncmp(wl2, "handgun", 7) ? ev_item_count(4) : !strncmp(wl2, "shotgun", 7) ? ev_item_count(6)
 			           : !strncmp(wl2, "rifle", 5) ? ev_item_count(8) : 1;
-			if (gun && in_gun == 0 && near->kind == EN_KIND_RED && nd < keep + 700.0f && !strstr(combat_status(), "reload") &&
-			    back_t <= 0.0f)
-				nd = keep - 1.0f;               // no reloading with it this close: run first
-			if (gun && nd < keep && back_t <= 0.0f) {
-				// the open way that leaves the enemy furthest behind: 16 headings, floor and no wall
-				// out to 900 at the body's height
-				const Collision* col = H->collision ? H->collision() : NULL;
-				float best = -1e9f;
-				for (int k = 0; k < 16; k++) {
-					float a2 = k * (float)M_PI / 8.0f, ok = 1.0f;
-					for (float r = 300.0f; r <= 900.0f && ok > 0.0f; r += 300.0f) {
-						float px = st->pos[0] + sinf(a2) * r, pz = st->pos[2] + cosf(a2) * r, y;
-						if (!H->floor || !H->floor(px, pz, st->pos[1], 300.0f, &y) ||
-						    (col && wall_across(col, st->pos[0], st->pos[2], px, pz, st->pos[1])))
-							ok = r <= 300.0f ? -1.0f : 0.5f;
-					}
-					if (ok < 0.0f)
-						continue;
-					float ex = st->pos[0] + sinf(a2) * 900.0f - near->x, ez = st->pos[2] + cosf(a2) * 900.0f - near->z;
-					float sc = hypotf(ex, ez) * ok - fabsf(remainderf(a2 - st->yaw, 2.0f * (float)M_PI)) * 80.0f;
-					if (sc > best)
-						best = sc, run_dir = a2;
-				}
-				back_t = best > -1e8f ? 1.2f : 0.0f;
+			bool locked = strstr(combat_status(), " L") != NULL;
+			lost_t = gun && !locked && strstr(combat_status(), "ready") ? lost_t + s_dt : locked ? 0.0f : lost_t;
+			if (gun && back_t <= 0.0f && (stay_t -= s_dt) <= 0.0f && !strstr(combat_status(), "reload") &&
+			    nd < (in_gun || (near->kind != EN_KIND_RED && near->kind != EN_KIND_ONI) ? keep : keep + 700.0f)) {
+				// (no reloading with a Pyramid Head close: run first. Eddie would shoot him in the back)
+				bool ok = fight_flee(st, nd);
+				if (ok)
+					back_t = 4.0f;
+				else
+					stay_t = 1.5f;             // nowhere better: shoot from here
+			} else if (gun && back_t <= 0.0f && lost_t > 1.5f) {
+				lost_t = 0.0f;                 // something between them: up to it for a second
+				const float g[3] = { near->x, near->y, near->z };
+				if (fight_plan(st, g))
+					back_t = 1.0f;
 			}
 			if (back_t > 0.0f) {
-				back_t -= s_dt;
-				float rd = remainderf(run_dir - st->yaw, 2.0f * (float)M_PI);
-				s_wpad[0] = fabsf(rd) > 0.3f ? (rd > 0 ? -1.0f : 1.0f) : -rd * 2.0f;
-				s_wpad[1] = fabsf(rd) < 0.9f ? 1.0f : 0.0f;
-				s_wheld = KEY_B;               // run
-				if (nd > keep + 400.0f)
-					back_t = 0.0f;             // far enough: turn and shoot
+				fight_run(st, &back_t);
 			} else if (!gun && nd > 600.0f) {
 				// the plank: walk up to it
-				s_wpad[0] = fabsf(diff) > 0.3f ? (diff > 0 ? -1.0f : 1.0f) : -diff * 2.0f;
+				s_wpad[0] = fabsf(diff) > 0.3f ? (diff > 0 ? 1.0f : -1.0f) : diff * 2.0f;
 				s_wpad[1] = fabsf(diff) < 0.6f ? 1.0f : 0.0f;
 			} else if ((equip_t -= s_dt) > 0.0f) {
 				// the weapon change first
 			} else if (fabsf(diff) > 1.2f && !strstr(combat_status(), "ready")) {
 				// facing away (after a run): turn first, the ready turn only reaches 100 degrees
-				s_wpad[0] = diff > 0 ? -1.0f : 1.0f;
+				s_wpad[0] = diff > 0 ? 1.0f : -1.0f;
 			} else {
 				s_wheld = KEY_R;               // ready: the game turns James to the nearest enemy
-				if (gun && nd < keep * 0.8f)
-					back_t = 0.0f;              // (the next frame runs again)
+				if (gun && !locked)             // not on it: the stick turns him the rest of the way
+					s_wpad[0] = fabsf(diff) < 0.1f ? 0.0f : diff > 0 ? 1.0f : -1.0f;
 				// the plank up: step in (it reaches about 200); the weapon comes up only once the
 				// legs have stopped (0x557100), so the stick waits for the ready stance
 				if (!gun && nd > 180.0f && strstr(combat_status(), "ready"))
 					s_wpad[1] = 0.7f;
-				if (++a_gap >= (gun ? 10 : 24) && !s_npress) {
+				if (++a_gap >= (gun ? 10 : 24) && !s_npress && (!gun || locked || !in_gun)) {
 					a_gap = 0;
 					press(KEY_R | KEY_A, 2, 0);
 				}
 			}
 		}
+		else if (leaving < 2300.0f) {
+			// the stairwell Pyramid Head on his way out still swings at a James within 1500
+			// (0x4c05e0): away from him until he is gone
+			if (back_t <= 0.0f && (stay_t -= s_dt) <= 0.0f) {
+				s_flee_zmax = -99500.0f;
+				bool ok = fight_flee(st, leaving);
+				if (!ok) {
+					s_flee_past = true;        // he stands between James and the room: past him
+					ok = fight_flee(st, leaving);
+					s_flee_past = false;
+				}
+				s_flee_zmax = 1e9f;
+				if (ok)
+					back_t = 4.0f;
+				else
+					stay_t = 1.5f;
+			}
+			if (back_t > 0.0f)
+				fight_run(st, &back_t);
+		}
+		if (s_frames == 1) seen_any = false;
+		seen_any |= alive > 0;
 		dead_frames = alive || s_frames == 1 ? 0 : dead_frames + 1;
-		if ((flag >= 0 && ev_flag(flag)) || dead_frames > 90) {
+		if (flag >= 0 ? ev_flag(flag) : dead_frames > (seen_any ? 90 : 600)) {
 			char what[96];
 			snprintf(what, sizeof what, "fight: won, HP %.0f", combat_hp());
 			result(true, what);
@@ -1492,8 +1616,11 @@ static void step(const PtState* st)
 			press(KEY_B, 1, 1);
 		}
 		static int dead_frames;
+		static bool seen;                    // enemies a program makes take a second or two to come
+		if (s_frames == 1) seen = false;
+		seen |= alive > 0;
 		dead_frames = alive || s_frames == 1 ? 0 : dead_frames + 1;
-		if (dead_frames > 90 || s_cmd_t > limit) {          // a few seconds for the deaths to play out
+		if (dead_frames > (seen ? 90 : 600) || s_cmd_t > limit) {   // a few seconds for the deaths to play out
 			char what[64];
 			snprintf(what, sizeof what, "kill: %d left", alive);
 			result(alive == 0, what);
@@ -1527,6 +1654,15 @@ static void step(const PtState* st)
 			ok = (cl[1] & a) == a;
 		} else if (!strcmp(word, "alive"))
 			ok = !st->dead && st->state == PT_GAME;
+		else if (!strcmp(word, "bgm") && sscanf(rest, "%d", &a) == 1)    // the music's situation page (0x515690)
+			ok = bgm_situation() == a;
+		else if (!strcmp(word, "loops") && sscanf(rest, "%d", &a) == 1)  // looping sounds playing (not the radio's)
+			ok = sfx_looping() == a;
+		if (!strcmp(word, "loops"))
+			snprintf(what, sizeof what, "expect %s   [%d looping, stage %d %s]", arg, sfx_looping(), st->stage, st->map);
+		else if (!strcmp(word, "bgm"))
+			snprintf(what, sizeof what, "expect %s   [%s]", arg, bgm_status());
+		else
 		snprintf(what, sizeof what, "expect %s   [stage %d %s, prog %s]", arg, st->stage, st->map,
 		         prog_debug_status());
 		result(ok, what);
@@ -2015,12 +2151,19 @@ void playtest_frame(const PtState* st, u32* down, u32* held, float dt)
 	if (s_noenemies && st->state == PT_GAME)
 		enemy_clear();
 	if (st->dead && st->state == PT_GAME) {
-		static bool said;
-		if (!said)
-			playtest_log("James died");
-		said = true;
+		if (!s_died) {
+			playtest_log(combat_hp() > 0.0f ? "Maria died" : "James died");
+			if (s_pc < s_ncmd && strncmp(s_cmd[s_pc].text, "fight", 5)) {   // (a fight says so itself)
+				result(false, "alive");
+				lost_game();
+			}
+		}
+		s_died = true;
+	} else if (s_died && st->state == PT_GAME) {
+		s_died = false;
 	}
 	s_wpad_on = false;
+	s_wheld_last = s_wheld;
 	s_wheld = 0;
 	if (!s_quit)
 		step(st);

@@ -1053,6 +1053,13 @@ bool demo_voice_free(const char* pack_dir, const char* key)
 	return true;
 }
 
+// The PC's stop of the voice stream (0x514d60 with 0x3f4) for a track started here
+void demo_voice_free_stop(void)
+{
+	if (Q.free)
+		track_stop();
+}
+
 bool demo_voice_free_tick(float dt)
 {
 	if (!Q.free || !Q.voice_on)

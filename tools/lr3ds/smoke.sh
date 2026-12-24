@@ -1,32 +1,39 @@
-#!/bin/sh
+#!/bin/bash
 # Smoke test for port/sh23ds.3dsx in Azahar (headless): title screen, new game (prologue at the mirror),
 # stepping out of the restroom door to the observation deck, an apartment door warp, the jammed door message, a save point. Writes PNGs and
 # a contact sheet to .lr3ds/smoke/ and fails if a run does not reach its last frame, or if Azahar logged
 # something it lets pass but a console stops on (a read of unmapped memory, svcBreak).
 #
-#   tools/lr3ds/smoke.sh
+#   tools/lr3ds/smoke.sh              every scenario, side by side
+#   tools/lr3ds/smoke.sh door heal    only these
+#   SMOKE_JOBS=1 tools/lr3ds/smoke.sh one at a time (default 12)
+#
+# Each run has a virtual SD of its own (sd.sh).
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 SD="${LR3DS_SAVE:-$ROOT/.lr3ds/save}/Azahar/sdmc/3ds/sh23ds"   # LR3DS_SAVE: another virtual SD
 OUT="${SMOKE_OUT:-$ROOT/.lr3ds/smoke}"
 RUN="$ROOT/tools/lr3ds/run.sh"
 mkdir -p "$OUT"
-[ -f "$SD/debug.txt" ] && cp "$SD/debug.txt" "$OUT/debug.txt.bak"
-fail=0
+JOBS=${SMOKE_JOBS:-12}
+ONLY="$*"
+. "$ROOT/tools/lr3ds/sd.sh"
+[ -n "$ONLY" ] || rm -f "$OUT"/*.png
 
-run() {   # name, debug.txt contents, frames, lr3ds options...
+run() { [ -z "$ONLY" ] || echo " $ONLY " | grep -q " $1 " || return 0; par "$1" one "${@:2}"; }
+
+one() {   # name, debug.txt contents, frames, lr3ds options...
 	name=$1; dbg=$2; frames=$3; shift 3
-	printf "logos 0\n$dbg" > "$SD/debug.txt"   # logos 0: no start-up screens, so the frame counts hold
-	log=$("$RUN" 1200 --frames "$frames" --shot "$((frames - 5)):$OUT/$name.bmp" "$@" 2>&1)
+	save=$(sd_for "$name"); SECONDS=0
+	printf "logos 0\n$dbg" > "$save/Azahar/sdmc/3ds/sh23ds/debug.txt"   # logos 0: no start-up screens, so the frame counts hold
+	log=$(LR3DS_SAVE="$save" "$RUN" 1200 --frames "$frames" --shot "$((frames - 5)):$OUT/$name.bmp" "$@" 2>&1)
 	fatal=$(echo "$log" | grep -m1 -o "unmapped [A-Za-z0-9]* @ 0x[0-9A-Fa-f]* at PC 0x[0-9A-Fa-f]*\|broke execution.*")
 	if [ -n "$fatal" ]; then
 		echo "FAIL  $name (a console stops here: $fatal)"
-		fail=1
 	elif echo "$log" | grep -q "^\[done\] $frames frames"; then
 		sips -s format png "$OUT/$name.bmp" --out "$OUT/$name.png" >/dev/null && rm -f "$OUT/$name.bmp"
-		echo "ok    $name"
+		echo "ok    $name (${SECONDS} s)"
 	else
 		echo "FAIL  $name"
-		fail=1
 	fi
 }
 
@@ -43,7 +50,7 @@ run cutscene  "debughud 1\nflag 32 1\nspawn er01 -19520 0 20430 -90 2\ndemo firs
 run angela    "debughud 1\nflag 32 1\nspawn ca11 3475 2318 -1034 0 2\ndemo haka_agl 300\n" 700     # an outdoor scene: the forest tiles, Angela and her voice
 run pause     "flag 32 1\nspawn er05 9850 0 10281 180 2\n" 500 --press 420-423:START --press 450-453:DOWN
 
-if [ -f "$OUT/debug.txt.bak" ]; then mv "$OUT/debug.txt.bak" "$SD/debug.txt"; else rm -f "$SD/debug.txt"; fi
+par_done; fail=$?
 "$ROOT/.venv/bin/python" -I - "$OUT" <<'EOF'
 import sys, os
 from PIL import Image

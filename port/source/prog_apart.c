@@ -1,5 +1,6 @@
 #include "prog_int.h"
 #include "i18n.h"
+#include "sfx.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -97,9 +98,14 @@ static int s07_clock_time(Prog* p)
 }
 
 // The needles on the open clock (case 8 of 0x59c4b0): left / right turn the time, B leaves. The PC
-// plays SE 0x426c when the hands stop inside the 9:10 window, a hint kept here.
+// plays SE 0x426c when the hands stop inside the 9:10 window, a hint kept here. The hands' sound
+// 0x3e83 loops from the moment the clock is open (case 3), unheard (0x5148f0 with -960) except
+// while they turn, and is stopped on leaving. Its level while they turn comes from a table by a
+// value the encrypted 0x56e3b0 returns; the port plays it at its full level.
 static int clock_needles(Prog* p)
 {
+	if (!sfx_playing(0x3e83))
+		sfx_play(0x3e83, 0.0f, 0.0f);
 	if (!p_flag(83)) {
 		int d = 0;
 		if (p->held & (KEY_DRIGHT | KEY_CPAD_RIGHT)) d = 32;
@@ -109,11 +115,14 @@ static int clock_needles(Prog* p)
 			if (t < 0) t += 0xb400;
 			if (t > 0xb400) t -= 0xb400;
 			CLOCK = (u16)t;
-			if (!p->work[0]) p_se(0x3e83);
+			if (!p->work[0]) sfx_set_volume(0x3e83, 1.0f);
 			p->work[0] = 1;
 		} else {
-			if (p->work[0] && CLOCK_OK)
-				p_se(0x426c);
+			if (p->work[0]) {
+				sfx_set_volume(0x3e83, 0.0f);
+				if (CLOCK_OK)
+					p_se(0x426c);
+			}
 			p->work[0] = 0;
 		}
 	}
@@ -126,7 +135,7 @@ static int clock_needles(Prog* p)
 	p_panel(buf);
 	if (p->down & KEY_B) {
 		p_panel(NULL);
-		p_se(0x3e83);
+		sfx_stop(0x3e83);
 		return 1;
 	}
 	return 0;
@@ -746,7 +755,7 @@ static int s12_apart_boss(Prog* p)
 static int s12_apart_boss_siren(Prog* p)
 {
 	(void)p;
-	p_se(0x2716);
+	prog_keep_sound(0x2716, 0.0f);      // kept, from nothing: the stage's frame function brings it up (0x596660)
 	return 1;
 }
 
@@ -756,6 +765,7 @@ static int s12_apart_boss_end(Prog* p)
 	PROG_BEGIN(p)
 		p_lock(p, true);
 		p_se(0x4a4f);
+		prog_keep_sound(0x3e95, 0.0f);  // kept: 0x596660 fades it in and out and then sets 526
 		p_set(147);                     // FLAGW_128 |= 0x80000
 	PROG_STEP(p, 0x16, p_wait(p, 4.0f))      // _DAT_006318a4
 		p_set(148);

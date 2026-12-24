@@ -1681,9 +1681,13 @@ static void move_exec(Enemy* e, float adv, float dt)
 	}
 	if (s_col) {
 		float ny;
-		col_push(s_col, &nx, &nz, e->y, e->tall, e->size);
+		bool free = (e->flags & 0x18) != 0;   // +0x10 bits 3 and 4: the walls do not hold it (0x4a9e60)
+		if (!free)
+			col_push(s_col, &nx, &nz, e->y, e->tall, e->size);
 		if (col_floor(s_col, nx, nz, e->y, 200.0f, &ny)) {
 			e->x = nx, e->z = nz, e->y = ny;
+		} else if (free) {
+			e->x = nx, e->z = nz;
 		}
 	} else {
 		e->x = nx, e->z = nz;
@@ -2963,6 +2967,15 @@ static int red_sense(Enemy* e, const EnPlayer* p)
 	return 1;
 }
 
+// 0x4bebd0: his swings go faster than his walk, and slow with his endurance the same way. Until
+// 2026-12-12 the port played them at 1 whatever the difficulty and his endurance.
+static float red_attack_rate(const Enemy* e)
+{
+	static const float t[5] = { 0.5f, 0.8f, 1.0f, 1.2f, 1.5f };
+	float k = e->endurance_max > 0.0f ? e->endurance / e->endurance_max : 1.0f;
+	return t[s_diff] * (k * 0.75f + 0.25f);
+}
+
 // Attacks (sh2_attack_list; the window is the frame within the playing anime, 0x539510): 50 with
 // anime 3, ap 40 in frames 21..27; 51 with anime 4 (the long swing), ap 1000 in 67..71; 52 with
 // anime 5, ap 25 in 7..10; 53 with the shove, ap 10 in 8..10. Reach 600 / 600 / 250 / 250 from the
@@ -3081,6 +3094,7 @@ static void red_attack(Enemy* e, const EnPlayer* p, float dt)      // 0x4bff10
 	float t = e->anim == 4 && s_diff > 2 ? 0.0174533f : red_turn();
 	approach_angle(&e->yaw, dir_to(e->x, e->z, p->x, p->z), t * dt * 60.0f);
 	e->path_angle = e->yaw;
+	e->rate = red_attack_rate(e);
 	if (!e->anim_end)
 		return;
 	e->attacking = false;
@@ -3128,36 +3142,87 @@ static void red_grab(Enemy* e, const EnPlayer* p, float dt)
 	}
 }
 
-// 0x4c05e0: the fight is over (time or HP ran out). Flag 144 sounds the siren (event 8, program 6),
-// he walks down the stairs through the points at 0x893000 and flag 146 at the last one ends it
-// (event 9, program 7, which removes him; the door out unlocks with it).
+// 0x4c05e0: the fight is over (time or HP ran out). Flag 144 sounds the siren (event 8, program 6)
+// and he goes on walking at James for five seconds. While James is on the stairs' side of the room
+// (z over -99400) and in reach he still swings: attack 50 across the line x 99000 within 900, else
+// the long swing, and one swing runs into the next while James stays within 1500. With the five
+// seconds up and James back on the room's side he walks down the stairs through the points at
+// 0x893000, turning back for a swing on the first of them if James comes within 1500, and flag 146
+// at the last one ends it (event 9, program 7, which removes him; the door out unlocks with it).
+// Until 2026-12-12 the port stood him still for the five seconds and walked him off whatever James
+// did, and he stopped halfway down the first flight at a wall that holds James: from the stairs'
+// head on the PC sets +0x10 bit 4, which takes him through the walls (0x4a9e60). Not ported: bit 1
+// and the 500 a second downwards (+0x38) on the last stretch, at the foot of the stairs.
+static void red_leave_swing(Enemy* e, const EnPlayer* p)
+{
+	bool across = e->p_dist <= 900.0f && p->x <= 99000.0f && e->x >= 99000.0f;
+	anim_set(e, across ? 3 : 4);
+	e->attacking = true;
+	e->attack_hit = e->maria_hit = false;
+	e->slv = across ? 2 : 3;
+}
+
 static void red_leave(Enemy* e, const EnPlayer* p, float dt)
 {
 	static const float PATH[6][2] = {
 		{ 98850, -99400 }, { 98800, -99000 }, { 101136, -98992 }, { 101136, -99820 }, { 98800, -99800 },
 		{ 98800, -98620 },
 	};
-	e->attacking = false;
-	if (e->slv == 0) {
+	int ticks = (int)(dt * 60.0f + 0.5f);
+	switch (e->slv) {
+	case 0:
 		ev_flag_set(144, true);
-		anim_set(e, 0);
+		e->attacking = false;
+		if (e->anim != 1) anim_set(e, 1);
+		e->path_angle = e->yaw;
 		set_timer(e, 300);
+		e->slv = 1;
+		// fall through
+	case 1:
+		e->rate = red_walk_rate(e);
+		e->mark_angle = dir_to(e->x, e->z, p->x, p->z);
+		approach_angle(&e->path_angle, e->mark_angle, red_turn() * dt * 60.0f);
+		e->yaw = e->path_angle;
+		if (p->z > -99400.0f && red_sense(e, p) > 1) {
+			red_leave_swing(e, p);
+			return;
+		}
+		if (reduce_timer(e, ticks) < 1 && p->z < -99400.0f) {
+			e->life = 0.0f;
+			e->slv = e->z < -99400.0f ? 4 : e->z >= -99150.0f ? 6 : 5;
+		}
+		return;
+	case 2:
+	case 3:
+		reduce_timer(e, ticks);
+		e->mark_angle = dir_to(e->x, e->z, p->x, p->z);
+		approach_angle(&e->path_angle, e->mark_angle, red_turn() * dt * 60.0f);
+		e->yaw = e->path_angle;
+		e->rate = red_attack_rate(e);
+		red_attack_hit(e, p);
+		if (!e->anim_end)
+			return;
+		// attack 50 runs into the long swing with James anywhere in the room (z over -100000), the
+		// long swing into another only while he is on the stairs' side
+		if (p->z > (e->slv == 2 ? -100000.0f : -99400.0f) && e->p_dist < 1500.0f) {
+			anim_set(e, 4);
+			e->attack_hit = e->maria_hit = false;
+			e->slv = 3;
+			return;
+		}
+		e->attacking = false;
+		anim_set(e, 1);
 		e->slv = 1;
 		return;
 	}
-	if (e->slv == 1) {
-		approach_angle(&e->yaw, dir_to(e->x, e->z, p->x, p->z), red_turn() * dt * 60.0f);
-		e->path_angle = e->yaw;
-		if (reduce_timer(e, (int)(dt * 60.0f + 0.5f)) > 0)
-			return;
-		anim_set(e, 1);
-		e->rate = 1.0f;
-		e->life = 0.0f;
-		e->slv = e->z < -99400.0f ? 4 : e->z >= -99150.0f ? 6 : 5;
+	if (e->slv <= 6 && p->z > -100000.0f && e->x < 100000.0f && e->p_dist < 1500.0f && p->alive) {
+		e->flags &= ~0x10u;
+		red_leave_swing(e, p);
 		return;
 	}
 	const float* t = PATH[e->slv - 4];
 	e->life += dt;
+	e->rate = fmaxf(red_walk_rate(e), 1.0f);
 	if (hypotf(t[0] - e->x, t[1] - e->z) < 50.0f || e->life > 8.0f) {
 		e->life = 0.0f;                 // (the port gives up on a point it cannot reach)
 		if (++e->slv > 9) {
@@ -3165,6 +3230,7 @@ static void red_leave(Enemy* e, const EnPlayer* p, float dt)
 			e->used = false;
 			return;
 		}
+		if (e->slv > 5) e->flags |= 0x10;   // from the stairs' head on the walls do not hold him
 		t = PATH[e->slv - 4];
 	}
 	e->mark_angle = dir_to(e->x, e->z, t[0], t[1]);
@@ -3243,10 +3309,12 @@ static void red_update(Enemy* e, const EnPlayer* p, float dt)       // 0x4c0b00
 		// endurance comes back at 200 a second
 		e->endurance += dt * 200.0f;
 		if (e->endurance > e->endurance_max) e->endurance = e->endurance_max;
-		// the stairwell fight lasts {20, 90, 180, 300, 600} seconds (+0xac)
+		// the stairwell fight lasts {20, 90, 180, 300, 600} seconds (+0xac); only James in his grip
+		// (0x542e60) holds the end back, a swing under way is broken off. Until 2026-12-12 the port
+		// waited for a frame without a swing, which never came while James stayed within reach.
 		if (e->type == 2 && e->mlv != RED_LEAVE) {
 			e->clock -= dt;
-			if (e->clock <= 0.0f && !e->attacking)
+			if (e->clock <= 0.0f && !combat_held())
 				go_raw(e, RED_LEAVE);
 		}
 	}
@@ -3807,7 +3875,7 @@ static float oni_attack_rate(const Enemy* e)                   // 0x4bbc80
 
 static Enemy* oni_partner(const Enemy* e);
 
-// 0x4bc6b0: 2 James within 1250 and 10 degrees ahead, 1 aware of him, 0 not. The hotel pair take
+// 0x4bc6b0: 4 the swings (below), 2 James within 1250 and 10 degrees ahead, 1 aware of him, 0 not. The hotel pair take
 // turns: neither may start an attack while the other is in its thrust (state 6 up to sub 1), its
 // run of swings (7) or the thrust from a corner (3 sub 4); that is when the one waiting stands off.
 static int oni_sense(const Enemy* e, const EnPlayer* p)
@@ -3821,6 +3889,12 @@ static int oni_sense(const Enemy* e, const EnPlayer* p)
 		const Enemy* o = oni_partner(e);
 		if (o && (o->mlv == ONI_THRUST || o->mlv == ONI_SWINGS)) return 1;
 	}
+	// 4, the run of swings: the hotel pair with James within 1100, the partner further than that
+	// from it, and itself inside x -22100..-17900, z 19500..24500 (whichever way it faces)
+	if (e->type == 2 && e->p_dist < 1100.0f && e->x > -22100.0f && e->x < -17900.0f && e->z > 19500.0f && e->z < 24500.0f) {
+		const Enemy* o = oni_partner(e);
+		if (!o || hypotf(o->x - e->x, o->z - e->z) > 1100.0f) return 4;
+	}
 	if (e->p_dist < 1250.0f && fabsf(wrap(dir_to(e->x, e->z, p->x, p->z) - e->yaw)) < 0.1745f) return 2;
 	return 1;
 }
@@ -3831,12 +3905,37 @@ static int oni_sense(const Enemy* e, const EnPlayer* p)
 // counts 1150 from his body.
 #define ONI_REACH 1150.0f
 
+// The thrust is a line, not an arc: 0x545680 sends attack 55 to the melee check (0x544170), a blow
+// from the spear's node along the spear (0x53c830) against the columns, so a step to the side
+// clears it. The port has no skeleton at this point and takes the line from his body along his
+// facing (port/STATUS.md section 3), 70 wide for the spear's sway plus the target's column. Until
+// 2026-12-12 it was an arc of 46 degrees either side, which no run got out of.
+static bool thrust_hit(Enemy* e, const EnPlayer* p, int id, float ap, float reach)
+{
+	float mx, mz, feet, top, mr;
+	if (!e->maria_hit && maria_push_column(&mx, &mz, &feet, &top, &mr)) {
+		float d = hypotf(mx - e->x, mz - e->z);
+		blow_maria(e, reach, atan2f(70.0f + mr, fmaxf(d, 1.0f)), ap);
+	}
+	if (e->attack_hit || !p->alive)
+		return false;
+	float dx = p->x - e->x, dz = p->z - e->z, s = sinf(e->yaw), c = cosf(e->yaw);
+	float along = dx * s + dz * c, side = fabsf(dx * c - dz * s);
+	if (along < -130.0f || along > reach + 130.0f || side > 70.0f + 130.0f)
+		return false;
+	e->attack_hit = true;
+	if (p->maria)
+		return false;
+	hit_james(p, id, ap, e);
+	return true;
+}
+
 static void oni_attack_hit(Enemy* e, const EnPlayer* p)
 {
 	if (!e->attacking) return;
 	float f = frame_in(e);
 	if (e->anim == 3 && f >= 17.0f && f <= 23.99f) {
-		if (swing_hit(e, p, 55, 30.0f, ONI_REACH, 0.8f))
+		if (thrust_hit(e, p, 55, 30.0f, ONI_REACH))
 			play_at(e, 16108);          // 0x3eec on contact
 	} else if (e->anim == 4) {
 		swing_hit(e, p, 56, 50.0f, ONI_REACH, 1.0f);
@@ -3932,6 +4031,7 @@ static bool oni_cornered(const EnPlayer* p)
 static void oni_attack_or(Enemy* e, const Enemy* o, int s)
 {
 	// 0x4bd230: in range, the thrust, or the run of swings when the partner is more than 750 away
+	if (s == 4) { go_raw(e, ONI_SWINGS); return; }
 	if (s != 2) return;
 	if (o && hypotf(o->x - e->x, o->z - e->z) > 750.0f) { go_raw(e, ONI_SWINGS); return; }
 	oni_start_thrust(e);
@@ -4033,7 +4133,8 @@ static void oni_standoff(Enemy* e, const EnPlayer* p, float dt)
 
 static void oni_automatic(Enemy* e, const EnPlayer* p, float dt)
 {
-	if (e->mlv != ONI_SUICIDE && check_damage(e)) oni_take_damage(e);
+	bool blow = false;
+	if (e->mlv != ONI_SUICIDE && check_damage(e)) { oni_take_damage(e); blow = true; }
 	switch (e->mlv) {
 	case ONI_WANDER:
 	case ONI_CHASE: {
@@ -4064,9 +4165,8 @@ static void oni_automatic(Enemy* e, const EnPlayer* p, float dt)
 				if (e->aux[2] <= 0.0f) e->aux[2] = 1.0f;
 			}
 		}
+		if (s == 4) { go_raw(e, ONI_SWINGS); return; }   // 0x4bcff0
 		if (s == 2) {
-			// the pair now and then goes into its run of swings when James is close (0x4be060)
-			if (e->type == 2 && e->p_dist < 1100.0f && rnd() < 0.3f) { go_raw(e, ONI_SWINGS); return; }
 			oni_start_thrust(e);
 			go_raw(e, ONI_THRUST);
 			e->slv = 1;
@@ -4098,11 +4198,12 @@ static void oni_automatic(Enemy* e, const EnPlayer* p, float dt)
 			e->attack_hit = e->maria_hit = false;
 			e->slv = 2;
 		} else if (e->slv == 2) {
-			int before = e->loops;
 			oni_attack_hit(e, p);
 			face(e, p->x, p->z, oni_turn(), dt);
-			if (e->loops != before) e->attack_hit = e->maria_hit = false;   // rearmed every loop
-			if (e->loops >= e->amb_n || (e->loops >= 1 && e->p_dist > 2500.0f)) {
+			// 0x4be060: the run ends with the blow that lands (0x4a6000 disarms it and the state
+			// leaves), after its 2..5 loops, or after one with James over 2500 away. Until 2026-12-12
+			// the port armed it again every loop, 50 a time
+			if (e->attack_hit || e->maria_hit || e->loops >= e->amb_n || (e->loops >= 1 && e->p_dist > 2500.0f)) {
 				e->attacking = false;
 				anim_set(e, 6);
 				e->slv = 3;
@@ -4145,13 +4246,16 @@ static void oni_automatic(Enemy* e, const EnPlayer* p, float dt)
 	}
 	}
 	if (e->type == 2 && e->mlv != ONI_SUICIDE) {
-		// the hotel clock (DAT_00951120): {60, 180, 300} s, none on hard
+		// the hotel clock (DAT_00951120, 0x4be550): {60, 180, 300} s x 2 that both count down, none on
+		// hard. When it is out their health is held at 0; on beginner and easy they go at once, on
+		// normal with the next blow that meets either (0x4bc420)
+		bool out = false;
 		if (s_diff < 3) {
 			e->clock -= dt;
-			if (e->clock <= 0.0f) e->hp = 0.0f;
+			if (e->clock <= 0.0f) e->hp = 0.0f, out = s_diff == 2;
 		}
 		Enemy* o = oni_partner(e);
-		if (e->hp <= 0.0f && (!o || o->hp <= 0.0f) && e->mlv != ONI_FLINCH) {
+		if (e->hp <= 0.0f && (!o || o->hp <= 0.0f) && e->mlv != ONI_FLINCH && (!out || blow)) {
 			e->attacking = false;
 			go_raw(e, ONI_SUICIDE);
 			if (o && o->mlv != ONI_SUICIDE) { o->attacking = false; go_raw(o, ONI_SUICIDE); }
@@ -4194,7 +4298,9 @@ static void oni_chase_event(Enemy* e, const EnPlayer* p, const EnPlayer* james, 
 		face(e, p->x, p->z, oni_turn(), dt);
 		if (e->anim_end) {
 			e->attacking = false;
-			if (e->attack_hit) e->timer = cool[s_diff];
+			// a blow that met either of them (0x4a6000 disarms it at the first contact). Until
+			// 2026-12-12 one aimed at James that caught Maria left him free to thrust again at once
+			if (e->attack_hit || e->maria_hit) e->timer = cool[s_diff];
 			e->slv = 0;
 		}
 		return;
@@ -5702,13 +5808,13 @@ static bool condition_ok(int cond)
 	case 0x140: return ev_flag(146);
 	case 0x180: return ev_flag(68) && !ev_flag(70);
 	case 0x1c0: return !ev_flag(68) || ev_flag(70);
-	case 0x200: return !(ev_flag(68) && !ev_flag(70));   // also needs the flashlight (always on here)
+	case 0x200: return !(ev_flag(68) && !ev_flag(70)) && ev_have_item(18);   // and the flashlight taken
 	case 0x380: return ev_flag(251) && !ev_flag(619);    // the town after the hospital (xoo nurses)
 	case 0x3c0: return !ev_flag(482);
 	case 0x040: return ev_flag(43) && !ev_flag(251);
 	case 0x0c0: return ev_flag(483);                     // the hotel Pyramid Heads' bodies
 	case 0x240: return ev_flag(335);                     // the Abstract Daddy's body
-	case 0x280: return ev_flag(365);                     // (and James past an x the port ignores)
+	case 0x280: return ev_flag(365) && s_px >= 58600.0f; // and James at x 58600 or beyond
 	case 0x2c0: return !ev_flag(329) || ev_flag(330);
 	case 0x300: return ev_flag(154) && !ev_flag(251);
 	case 0x340: return !ev_have_item(55);                // not while the dry cell is held (0x1f7d3e4 bit 23)
@@ -5718,9 +5824,10 @@ static bool condition_ok(int cond)
 	case 0x4c0: return ev_flag(395);
 	case 0x500: return ev_flag(413);
 	case 0x540: return ev_flag(446);
+	case 0x580: return s_px >= -24600.0f;                // James at x -24600 or beyond
 	case 0x5c0: return ev_flag(711);
 	case 0x600: return ev_flag(720);
-	default: return true;                                  // other tests are not ported yet
+	default: return true;                                  // as the PC: it has no other tests
 	}
 }
 
@@ -5846,6 +5953,41 @@ static void scu_init(Enemy* e, int status)
 
 void enemy_set_difficulty(int level) { s_diff = level < 0 ? 0 : level > 4 ? 4 : level; }
 int enemy_difficulty(void) { return s_diff; }
+
+// The health the Flesh Lips have left, each as a share of its most, added up (0x58c040 reads
+// kind 0x203's 10, 11 and 12 for the siren's level); one that is gone counts as none left.
+float enemy_ike_health(void)
+{
+	float sum = 0.0f;
+	for (int i = 0; i < ENEMY_MAX; i++) {
+		const Enemy* e = &s_en[i];
+		if (e->used && e->kind == EN_KIND_IKE && e->hp > 0.0f && e->hp_max > 0.0f)
+			sum += e->hp / e->hp_max;
+	}
+	return sum;
+}
+
+// The music's test of 0x515690: an enemy (kind 0x2xx) that is in play (+0x148 bit 0x400, which
+// the room's and the streamed tiles' lists set, 0x490820 / 0x490080) and not dead (bit 2, set by
+// enDyingExec 0x4a96c0) within r of (x, z) in the ground plane. The bosses' and the hotel bodies'
+// dead bit is taken from the port's own states.
+bool enemy_within(float x, float z, float r)
+{
+	for (int i = 0; i < ENEMY_MAX; i++) {
+		const Enemy* e = &s_en[i];
+		if (!e->used)
+			continue;
+		bool dead = e->kind == EN_KIND_RED ? false
+		          : e->kind == EN_KIND_ONI ? e->mlv == ONI_BODY || e->mlv == ONI_SUICIDE
+		          : e->kind == EN_KIND_EDI || e->kind == EN_KIND_IKE || e->kind == EN_KIND_PAP ||
+		            e->kind == EN_KIND_BOS || e->kind == EN_KIND_ARM ? e->dead_flag != 0
+		          : !enemy_alive(e);
+		float dx = e->x - x, dz = e->z - z;
+		if (!dead && dx * dx + dz * dz < r * r)
+			return true;
+	}
+	return false;
+}
 
 float enemy_nearest(float x, float z)
 {
@@ -6077,6 +6219,9 @@ static void spawn_list(int stage, const Collision* col)
 		}
 	}
 }
+
+// Where James comes in, for the list's tests on his x (0x48f5b0 reads his position as the room loads)
+void enemy_james_at(float x, float z) { s_px = x, s_pz = z; }
 
 void enemy_room_enter(int stage, const Collision* col)
 {

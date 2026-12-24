@@ -12,6 +12,7 @@ pt expect flag 93 1
 pt ev 30
 pt idle
 pt expect stage 11
+pt save c03b
 pt ev 3
 pt expect flag 102 1
 # the dial at 0 (flags 103..107): right turns it down, left up (0x5971a0)
@@ -81,11 +82,15 @@ pt expect item 32 1
 pt ev 7
 pt ev 18
 pt expect flag 115 1
+pt save c04b
 pt ev 19
 pt expect stage 12
 pt until flag 143 1 20
 pt kill 120 6000
-pt until flag 147 1 120
+# he leaves once James keeps away from him (0x4c05e0): the fight driver does
+pt fight 150 8000 flag 147
+# (the driver took out the handgun: the plank back in hand, as the later chapters expect)
+pt use 13
 pt idle
 pt ev 10
 pt expect stage 14

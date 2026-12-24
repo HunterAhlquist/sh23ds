@@ -44,6 +44,8 @@ pt expect flag 2241 1
 # a player's haul so far, well short of what the stages hold
 pt item 5 60
 pt item 7 30
+# loaded, as one walks in
+pt item 6 6
 pt item 9 12
 pt item 1 3
 pt item 2 2

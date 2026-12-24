@@ -1423,8 +1423,8 @@ up when the white and black boards are turned the same way and the red one a qua
 | 7 | 0x571370 | (birthday card) | 54 | still, message 0x24, birthday card (item 84) | ported |
 | 8 | 0x5715e0 | (calendar) | 18 | a sound, message 0x26 | ported |
 | 9, 10 | 0x5717f0, 0x571810 | (sounds) | 14, 15 enter | SE 0x428d, 0x428e | ported |
-| 11, 12 | 0x571860, 0x571880 | (BGM) | 55, 56 enter | BGM changes, left to bgm.c | ported (no-op) |
-| 13 | 0x5718a0 | (music) | 39 | BGM and a fixed camera for three seconds | ported (wait only) |
+| 11, 12 | 0x571860, 0x571880 | (voices) | 55, 56 enter | voice 60145 without subtitles, voice 60146 with message 0x38 (0x49fe30) | ported |
+| 13 | 0x5718a0 | (voice) | 39 | James held, voice 60147 with message 0x39 for three seconds or a key, then stopped | ported |
 
 ### Stages 57 and 58 (encrypted on the PC)
 

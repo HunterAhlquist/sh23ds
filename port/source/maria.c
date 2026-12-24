@@ -412,6 +412,9 @@ void maria_update(const EnPlayer* p, float dt)
 		if (M.anim_end) M.dead_time += dt;
 		return;
 	}
+	// 0x52d280 gives her the frame time (DAT_01d82148) back as health every frame, a point a second
+	// whatever she is doing; being tired adds its half point (missing until 2026-12-12)
+	M.hp = fminf(M.hp + dt, M.hp_max);
 	if (M.sub == SUB_DAMAGE) {
 		step_anim(1.0f, dt);
 		M.speed = 0.0f;
