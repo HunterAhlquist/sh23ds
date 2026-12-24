@@ -729,6 +729,7 @@ static void load_current(void)
 		mist_clear();
 		roomfx_room_loaded();     // 0x401480 -> 0x4c71b0: the room's effects start again
 		water_reset();            // and the room's water (water.c)
+		water_room(bgm_room_id(ev_glb_crd(), s_px, s_pz));
 		perf_part("ld_enemy", t0);
 		t0 = svcGetSystemTick();
 		gamecam_load_area(PACK_DIR, s_areas[s_area], (const char (*)[16])s_rooms, s_nrooms);

@@ -710,26 +710,30 @@ void water_reset(void)
 	S.show = false;
 }
 
+// HH_Effect_Object_AutoPost (0x4ca6d0): the room's classes from 0x8942c8. Room 0xe also gets classes 22,
+// 23 (the boat mask) and 56, room 3 class 55: not ported. The rooms of ROOM_WATER get one of 27 to 41.
+void water_room(int room)
+{
+	if (room == S.room)
+		return;
+	S.room = room;
+	S.def = room == 0xe ? &LAKE : room == 3 ? &CEMETERY : NULL;
+	S.in = NULL;
+	for (u32 i = 0; i < sizeof ROOM_WATER / sizeof *ROOM_WATER; i++)
+		if (ROOM_WATER[i].room == room)
+			S.in = &ROOM_WATER[i];
+	if (S.in)
+		room_texture(S.in->tex);
+	S.step = 0;
+	S.show = false;
+	s_built = false;
+	S.acc = DT;                          // the class runs on the frame it is posted
+}
+
 void water_update(const WaterInput* in, float dt)
 {
 	roomfx_flashlight(in->flash, in->flash_pos, in->flash_dir, in->flash_end, in->flash_cone);
-	if (in->room != S.room) {
-		// HH_Effect_Object_AutoPost (0x4ca6d0): the room's classes from 0x8942c8. Room 0xe also
-		// gets classes 22, 23 (the boat mask) and 56, room 3 class 55: not ported.
-		// The rooms of ROOM_WATER get one of the classes 27 to 41.
-		S.room = in->room;
-		S.def = in->room == 0xe ? &LAKE : in->room == 3 ? &CEMETERY : NULL;
-		S.in = NULL;
-		for (u32 i = 0; i < sizeof ROOM_WATER / sizeof *ROOM_WATER; i++)
-			if (ROOM_WATER[i].room == in->room)
-				S.in = &ROOM_WATER[i];
-		if (S.in)
-			room_texture(S.in->tex);
-		S.step = 0;
-		S.show = false;
-		s_built = false;
-		S.acc = DT;                      // the class runs on the frame it is posted
-	}
+	water_room(in->room);
 	if (!S.def && !S.in)
 		return;
 	S.acc += dt;

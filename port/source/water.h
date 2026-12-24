@@ -42,7 +42,9 @@ typedef struct {
 	float cam[3];                // the camera's direction (0x9464f0)
 } WaterInput;
 
-// A change of room drops the instance and posts the new room's class, as the connect does.
+// A change of room drops the instance and posts the new room's class, as the connect does. A door's load
+// calls it itself, so a flooded room's texture is read behind the black screen.
+void water_room(int room);
 void water_update(const WaterInput* in, float dt);
 // James steps at foot (0x4c7780): in a flooded room the step makes a wave and leaves no blood; false
 // anywhere else.
