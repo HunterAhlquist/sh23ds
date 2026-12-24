@@ -25,7 +25,7 @@ typedef struct {
 #define LAKE_WAVES 20
 #define MAX_NX 52
 #define MAX_NZ 35
-#define MAX_VERT ((MAX_NZ - 1) * MAX_NX * 2)   // 3536; the largest flooded view (class 35) has 2976
+#define MAX_VERT ((MAX_NZ - 1) * MAX_NX * 2)   // 3536; the largest flooded view (class 35) has 2880
 #define DT (1.0f / 30.0f)        // 0x6bc164: the classes' frame
 #define DEG 0.0174532924f        // 0x6bc190
 
