@@ -7,6 +7,7 @@
 // The PC moves some of these while they play (0x515560). sfx.c keeps a sound where it began, so a
 // moved one gets the level of where it would be now and pans from where it started.
 #include "prog_int.h"
+#include "weather.h"
 #include "demo.h"
 #include "playtest.h"
 #include "sfx.h"
@@ -61,6 +62,8 @@ void prog_stagesnd_enter(int stage, int room)
 	s_state = 0;
 	s_t = s_t2 = s_t3 = 0.0f;
 	s_retry = 0.0f;
+	if (drip_room(room))
+		weather_rain(4, RAIN_LIGHT);
 	// what the room functions (+0x1c) set for the sounds
 	switch (stage) {
 	case 4:                              // 0x59fd30
@@ -69,6 +72,8 @@ void prog_stagesnd_enter(int stage, int room)
 		break;
 	case 22:                             // 0x58bf90
 		s_rain = p_flag(216) ? 32 : 0;
+		if (room == 0x49)
+			weather_rain(s_rain, RAIN_LIGHT);
 		break;
 	case 28:                             // 0x587c20
 		s_t = (frand() + 1.0f) * 2.0f;
@@ -255,7 +260,7 @@ void prog_stagesnd_tick(int stage, int room, const float* me, float yaw, float d
 	s_prev[0] = me[0], s_prev[1] = me[1], s_prev[2] = me[2], s_prev_ok = true;
 
 	// 0x4ee060: the drops' own sound, begun again whenever it has run out (not in the courtyard,
-	// which has the rain's). The drops themselves are roomfx.c's.
+	// which has the rain's). weather.c draws the drops.
 	if (drip_room(room) && !sfx_playing(0x427b) && (s_retry -= dt) <= 0.0f) {
 		s_retry = 1.0f;                  // a pack without the sample is not asked every frame
 		prog_keep_play(0x427b, 0.5f, NULL, false);
@@ -269,6 +274,7 @@ void prog_stagesnd_tick(int stage, int room, const float* me, float yaw, float d
 		if (room == 0x49 && p_flag(214) && s_rain < 32 && prog_keep_time(0x4db8) > 0.5f) {
 			prog_keep_level(0x4db8, (float)s_rain * 0.03125f);
 			prog_keep_rewind(0x4db8);
+			weather_rain(1, RAIN_LIGHT);
 			s_rain++;
 		}
 		break;

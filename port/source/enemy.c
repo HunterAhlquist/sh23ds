@@ -10,6 +10,7 @@
 // PC addresses are given at each function. Things that need systems the port does not have yet
 // (ambush tables, the waiting-for-car event, regeneration, path finding around furniture) are
 // simplified and marked as such.
+#include "screenfx.h"
 #include "chrlight.h"
 #include "shadow.h"
 #include "enemy.h"
@@ -5248,8 +5249,9 @@ static void bos_update(Enemy* e, const EnPlayer* p, float dt)
 		} else {
 			reset_damage(e);
 			e->dead_flag = true;
-			if (e->slv == 0) { anim_set(e, 8); set_timer(e, 60); e->slv = 1; }
+			if (e->slv == 0) { anim_set(e, 8); set_timer(e, 60); screenfx_death_blur(true); e->slv = 1; }
 			else if (e->slv == 1 && reduce_timer(e, (int)(dt * 60.0f + 0.5f)) <= 0) {
+				screenfx_death_blur(false);
 				ev_flag_set(506, true);    // event 7 runs EvProgMaryFall
 				e->slv = 2;
 			}
@@ -6011,8 +6013,8 @@ static void edi_update(Enemy* e, const EnPlayer* p, float dt)
 		break;
 	case EDI_DEATH:
 		reset_damage(e);
-		if (e->slv == 0) { set_timer(e, 90); e->rate = 0.25f; e->dead_flag = true; e->slv = 1; }
-		if (reduce_timer(e, ticks) <= 0) ev_flag_set(374, true);
+		if (e->slv == 0) { set_timer(e, 90); e->rate = 0.25f; e->dead_flag = true; screenfx_death_blur(true); e->slv = 1; }
+		if (reduce_timer(e, ticks) <= 0) { screenfx_death_blur(false); ev_flag_set(374, true); }
 		break;
 	}
 	if (e->rate == 0.0f) e->rate = 1.0f;
@@ -6271,6 +6273,13 @@ static void ike_update(Enemy* e, const EnPlayer* p, float dt)
 			anim_set(e, 20);
 			e->dead_flag = true;
 			mark_killed(e);
+			// 0x4b9960: the last of them blurs the picture until EvProgHospitalBack1st takes it over
+			bool alone = true;
+			for (int i = 0; i < ENEMY_MAX; i++)
+				if (&s_en[i] != e && s_en[i].used && s_en[i].kind == EN_KIND_IKE && s_en[i].mlv != IKE_DEATH)
+					alone = false;
+			if (alone)
+				screenfx_death_blur(true);
 			e->slv = 1;
 		}
 		if (e->slv == 1 && e->anim_end) {

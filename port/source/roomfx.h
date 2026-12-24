@@ -14,7 +14,7 @@
 //                stands in, puffs of class 53 (0x4da630, playable0.tbn2) that fall and spread
 //   0x03 (the forest path)                    class 55 (0x4e0780): the same as dust from the logs the
 //                chainsaw runs in
-// A step in the flooded rooms' water (0x4eb7c0), the falling drops of the wet rooms and the rain of the hospital's garden (0x4ee510) are here too.
+// A step in the flooded rooms' water (0x4eb7c0) is here too; the rain and the falling drops are weather.c's.
 // The lake's water surface (class 42) and the cemetery's (class 43) are water.c's; the lake's
 // classes 22 and 23 (the boat mask) are too.
 // Textures: pack/effect/fire.t3x, smoke.t3x, flare.t3x, sprash.t3x and water40.t3x (tools/sh2conv/ui.py write_room_fx).

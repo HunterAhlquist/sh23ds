@@ -29,8 +29,7 @@ sampled the first level only (`room.c`).
 texture is seen at a slant. The PC runs at the monitor's resolution; the EE adds MSAA, SMAA and
 anisotropic filtering on top (`AntiAliasing`, `EnableSMAA`, `AnisotropicFiltering`).
 
-**Renderer features the port does not have** (STATUS.md, "Renderer features"): specular, blur and bloom,
-rain and smoke, event lights outside cutscenes, map-object and cutscene shadows.
+**Renderer features the port does not have** (STATUS.md, "Renderer features"): specular, event lights outside cutscenes, map-object and cutscene shadows.
 
 **The GPU budget.** The one console run with 3D on put the fogged forest and town at 30 to 31 ms of
 GPU for both eyes; lit rooms take about 6.5 ms per eye. So indoors there is room, and outdoors in the
@@ -217,6 +216,6 @@ By what a player sees against what it costs the GPU. Each starts from the PC fun
 | 1 | Character specular: the gloss masks in the textures' alpha (the Lying Figure's sheath, skin, James' jacket) | the character pixel shader and its presets (EE's 0x4ff1c6, 0x502b96; alpha test 0x4ffa30), `SpecularFix` | the fragment lighting the characters already have, specular into the combiner times the texture's alpha (ETC1A4 keeps 4 bits, enough for a mask) | small: characters cover little of the screen |
 | 2 | Event lights outside cutscenes (the hotel's swinging lamp) | 0x47b040, 0x576fa0 | a point light in `envlight.c` and `chrlight.c` | none |
 | 3 | The EE's maps at 1024 x 1024 | | `maps.py`, `map.c` | none, 1 MB while the map is open |
-| 4 | The PC's 2D filters: motion blur (boss deaths, scenes), glow (the radio tunnel, room 312), soft focus (the closet), depth of field (the opening toilets), with the Enhanced Edition's `RestoreSpecialFX` corrections | the dispatcher 0x479840 (motion blur 0x478de0, the blur 0x477a60), the setter 0x478740, `enSetBlur` 0x4a7d80 | the Picture's frame copy (`picture.c`) blended over or blurred, while a filter runs | one to five quads while it runs |
-| 5 | Rain and smoke particles | Effect2 rain, smoke classes | the blood module's sprite path | blended sprites, budgeted like the fog |
+| 4 | The PC's 2D filters: motion blur (boss deaths, scenes), glow (the radio tunnel, room 312), soft focus (the closet), depth of field (the opening toilets), with the Enhanced Edition's `RestoreSpecialFX` corrections | the dispatcher 0x479840 (motion blur 0x478de0, the blur 0x477a60), the setter 0x478740, `enSetBlur` 0x4a7d80 | the Picture's frame copy (`picture.c`) blended over or blurred, while a filter runs. **Done** (`screenfx.c`, `picture.c`; not yet timed on a console) | one to four full screens while it runs, 512 KB of VRAM an eye for the motion blur |
+| 5 | Rain and smoke particles | rain 0x4ee470 and 0x4ee510 (tasks 0x4edcc0, 0x4ee060); smoke: Effect2 class 52, gun smoke | **Done**: the rain in `weather.c`, the smoke in `roomfx.c` | up to 960 thin quads, about a fifth of a screen; 132 KB while it rains |
 | 6 | The 800-pixel mode on the New 3DS: the top screen's full horizontal resolution in 2D | | `gfxSetWide`, as an alternative to the supersampling where it fits | twice the pixels, and no 3D at the same time |

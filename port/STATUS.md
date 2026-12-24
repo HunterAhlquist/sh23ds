@@ -15,7 +15,7 @@ and through Born From a Wish, on foot, without debug help. What is left falls in
 order of weight: testing on real consoles (a New 3DS XL runs tests by itself since 2026-12-23; no
 original 3DS yet), a tail of PC behaviours that are not
 ported or only approximated (listed under "Gaps" with the code that holds each one), and features of the
-PC renderer the port never had (water, specular, blur). The subsystem notes (PROGRAMS, ENEMIES,
+PC renderer the port never had (specular, 3D trees). The subsystem notes (PROGRAMS, ENEMIES,
 CUTSCENES, MOVIES, SOUND, EE_FIXES, PERFORMANCE, OLD3DS, CONTROLS) hold the detail; this page is the
 summary and the list of what to do next. How to run the tests is in TESTING.md.
 
@@ -356,11 +356,21 @@ Ordered by weight. Each line names where the work starts.
   map lights 1 and 2 (0x47b6c0) and ambient terms are ported, with EvProgAngelaInGrave's fog (0x5a0740)
   and the town's night fog start (0x47cc50). A scan of every call to
   0x47cc10..0x47cc40 and every write to the fog and clip globals finds no other writer except
-  0x5996e0 (near 100, stage 9's code, never called). Not ported: the characters' light (0x47ad10,
-  0x47adf0; stages 9, 12, 14, 34..37, 44, 48..51), the point light counts (stages 7, 44, 48..51), the screen
-  effects some of them draw, and stage 14 demo 0x17's factor at end (0x1d86658, set elsewhere).
-  The stage state 0x48c9d0 (Ghidra's "RadioNoise") is ported in `stagefog.c` for them. SpecDraw
-  (except stage 51's clip), PostDraw and CharaDraw_Hook are not run.
+  0x5996e0 (near 100, the closet scene's slats, called by stage 9's PostDraw 0x599b30; the clip is not
+  applied). Not ported: the characters' light (0x47ad10,
+  0x47adf0; stages 9, 12, 14, 34..37, 44, 48..51), and the point light counts (stages 7, 44, 48..51).
+  The stage state 0x48c9d0 (Ghidra's "RadioNoise") is ported in `stagefog.c` for them. SpecDraw is
+  empty but for stage 51's clip (ported). CharaDraw_Hook, which darkens characters far down the
+  tunnel (stage 5 0x59eea0, scenes 6 and 7) and at the edge of stage 11 (0x596b30), is not run. The
+  draw the PC adds before the scene of stages 48 to 51 (0x441530, a black square under the tower) is
+  left out: Enhanced Edition removes it from the fight, and it does not show from the stairs.
+- The 2D filters (`screenfx.c`, `picture.c`; the stages' PostDraw functions and the dispatcher
+  0x479840). Differences: the blur's four taps lie on a diagonal with 0x477a60's spread; the motion
+  blur starts from its first frame, where the PC mixes in the last picture it was used for; it also
+  ends on a change of stage; the grain goes on after the filter; room 312's glow ignores 0x47dc70
+  (0x1f83df0, not understood); the slats take 0x934d94 bit 0x40 as set during a scene.
+- The rain (`weather.c`, 0x4edcc0 and 0x4ee060): a line is a quad one of the 240 rows' pixels wide,
+  and the floor a cluster splashes on is looked up when it starts.
 - Which indoor tile is primary, and so whose light record is used (`main.c` `room_encloses`): the
   PC lights by byte 0 of the room's map list at 0x88e210 (FUN_00494ef0, room id from FUN_00494db0),
   which the pack does not carry. The port goes by the tile James stands in, and never makes primary
@@ -420,7 +430,7 @@ Ordered by weight. Each line names where the work starts.
 - Stage 17 has no program table (`prog_hospital.c`, `{ 1, NULL }`); stage 4's program 7
   (0x59fcd0) is a trial version's end behind flag 662, which nothing sets (`prog_town.c`). Two other NULL entries are an empty function and code no
   event runs.
-- Stage room code: the last boss' rain (0x4ee470) is not started. The keep sounds of the stage code (`prog_keep_sound`) are not halved in the
+- Stage room code: the keep sounds of the stage code (`prog_keep_sound`) are not halved in the
   menus, and the hospital's siren is stopped once it has faded out where the PC leaves it playing
   unheard; it is also started by the stage code when a state begins inside the fight (a port
   addition for the Story Points). The lift moves its maps (ps67..ps69, 0x47d710) as the PC does; the
@@ -580,7 +590,7 @@ Ordered by weight. Each line names where the work starts.
 ### 4. Renderer features the port does not have
 
 `VISUALS.md` orders these by what they show against their GPU cost. Specular (set to 0 in
-`chr.c`), blur, bloom and motion blur, rain and smoke particles, 3D trees,
+`chr.c`), 3D trees,
 event lights such as the swinging hotel lamp outside cutscenes. EE_FIXES.md lists the EE options waiting
 on each. The lake (Effect2 class 42, 0x4d5210) and the cemetery lake (class 43, 0x4d3c20)
 surfaces are drawn (`water.c`), and so is the indoor water (classes 27 and 29 to 41: the hotel,

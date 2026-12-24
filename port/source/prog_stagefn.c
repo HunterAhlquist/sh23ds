@@ -20,6 +20,8 @@
 #include "enemy.h"
 #include "game/view/sh2cam.h"
 #include "room.h"
+#include "screenfx.h"
+#include "weather.h"
 #include <math.h>
 #include <string.h>
 
@@ -127,7 +129,7 @@ static void keep_clear(void)
 // then to full at 0.4 a second once they are dead (210); in room 0x49 on to full until the
 // hospital has turned (214) and then down by a quarter a second. Room 0x4c has a sound (0x9c8a)
 // 2000 from James every few seconds (0x1d864ac) while no enemy is left in play. Room 0x49's rain
-// (0x4db8, flag 216) is heard (prog_stagesnd.c), its drops (0x4ee510) are drawn by roomfx.c. The port stops
+// (0x4db8, flag 216) and its drops (0x4ee510) are in prog_stagesnd.c. The port stops
 // the siren when it has faded out, where the PC leaves it playing unheard.
 static float s_siren22, s_h22_t;
 
@@ -490,6 +492,9 @@ static void room_npcs(int stage, int room)
 
 static void room_enter(int stage, int room)
 {
+	weather_clear();                    // 0x401480; the room's own rain begins below and in prog_stagesnd_enter
+	if (stage >= 48 && stage <= 51 && !p_flag(505))
+		weather_rain(64, RAIN_HEAVY);   // 0x440350, 0x4410d0, 0x43f500, 0x574c80
 	room_npcs(stage, room);
 	s_armed = false;
 	if (s_after_load_sfx) {             // the PC's keep sounds belong to the room that started them
@@ -826,6 +831,8 @@ void prog_stagefn_reload(void)
 	sfx_stop(0x2716);
 	s_siren22 = 0.0f;
 	vcSetCamNoise(0);
+	screenfx_reset();
+	weather_clear();
 }
 
 // A scene's frame. The PC's per-frame stage function runs whatever plays; several only switch map
@@ -836,8 +843,11 @@ void prog_stagefn_scene_tick(int stage, float dt)
 {
 	float pos[3], yaw;
 	p_player(pos, &yaw);
+	const int room = bgm_room_id(ev_glb_crd(), pos[0], pos[2]);
+	screenfx_tick(stage, room, dt);        // the stage's PostDraw (screenfx.c)
+	weather_tick(dt);
 	if (dt > 0.0f) {
-		stageparts_tick(stage, bgm_room_id(ev_glb_crd(), pos[0], pos[2]), dt);
+		stageparts_tick(stage, room, dt);
 		npc_tick(dt);
 		prog_stagesnd_scene(stage, dt);
 	}
@@ -858,6 +868,8 @@ void prog_stagefn_tick(int stage, float dt)
 		s_hall_t = 0.0f;                // 0x576960: the corridor's timer starts again on entering
 		room_enter(stage, room);
 	}
+	screenfx_tick(stage, room, dt);     // the stage's PostDraw (screenfx.c)
+	weather_tick(dt);
 	col_extra_clear();
 	stagewalls_tick(stage, room, pos);  // the walls the PC adds with clAddDynamicWall (stagewalls.c)
 	if (dt <= 0.0f)

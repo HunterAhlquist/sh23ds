@@ -47,9 +47,9 @@ coordinates.
 | WoodsideRoom205Fix | WoodsideMannequinState.cpp, RotatingMannequinGlitch.cpp | already covered | The PC bug is stale state on a resident mannequin; the port spawns it fresh on every room entry and has no type-6 "lies in wait" state |
 | FixCreatureVehicleSpawn | CreatureVehicleSpawn.cpp | already covered | The PC sets a stale bit in the wait-under-car state (0x4c5740); the port's `SCU_WAITCAR` never sets it |
 | MariaSpawnFix | MariaSpawnFix.cpp | already covered | The PC reused Maria's saved position (0x934c00); `maria.c` places her from the appear table or at James' side |
-| ClosetCutsceneFix | ClosetCutscene.cpp | left out | It darkens and blurs the closet bars through the PC's blur object (the port has no blur pass) and turns the flashlight off while the scene's position word (read at 0x4a005c) is -22256.6, which the port's scene player does not keep |
+| ClosetCutsceneFix | ClosetCutscene.cpp | left out | The PC's own soft slats are ported (`screenfx.c`). The fix darkens them further and turns the flashlight off while the scene's position word (read at 0x4a005c) is -22256.6, which the port's scene player does not keep |
 | ClosetCutsceneBonusAudio, ClosetRoomEnhanced, DogRoomEnhanced, MariaCutsceneReplacement, CockroachesReplacement, EddieLauraCutscene | the files of the same names | left out | Need EE's own sounds, models or extended scene data |
-| FixFinalBossRoom | FinalBossRoomFix.cpp | already covered | The PC stops drawing the lower walkway, floor and black box above a height (-8000, -4000, -12000) and EE moves the cutoffs out of the way while James is below -14600; the port draws the whole room with no such cutoffs |
+| FixFinalBossRoom | FinalBossRoomFix.cpp | ported | `stageparts.c`: the PC stops drawing the lower walkway and floor above a height (-8000, -4000), and EE moves the cutoffs out of the way while James is past -14600; the black box (-12000, 0x441530) is not drawn at all |
 | HospitalChaseFix | HospitalChase.cpp | ported | `enemy.c` `oni_update`: past x 33185 in the otherworld hallway (room 0x5b) the chase's Pyramid Head goes to control 5 (0x4bb600, which does nothing), as EE writes to the first enemy slot, so its elevator stabbing animation is not steered |
 | TeddyBearLookFix | TeddyBearLookFix.cpp | already covered | EE stops James looking at the locker room teddy bear (kind 0x727) once he has the bent needle; the port's look targets (`combat_look_target`) are enemies, Maria and items lying about, never stage models |
 | PistonRoomFix | PistonRoom.cpp | left out | The labyrinth pistons are not animated |
@@ -139,10 +139,10 @@ coordinates.
 | SpecularFix | Patches/Specular.cpp, d3d8 wrapper | left out | No specular or environment map pass in the port |
 | EnableSoftShadows | Wrappers/d3d8/IDirect3DDevice8.cpp | ported (opacity and fading) | `shadow.c` `shadow_ee_opacity()` and `main.c` `shadow_frame()`: the stencil shadows (LIGHTING.md section 11) darken by EE's per-room opacity (170 of 255 by default) instead of the PC's halving, and fade in over about 33 frames when the flashlight comes on. The blur and the self shadows on characters are left out |
 | Room312ShadowFix, DisableShadowCutscene, BFaWAtticFix (shadow part) | Room312Shadow.cpp, DisableShadowCutscene.cpp, AtticShadowFixes.cpp | left out | They fix shadows of map objects and cutscenes; the port's stencil and drop shadows are for characters in play only |
-| RestoreSpecialFX | Patches/SpecialFX.cpp | left out | Blur, bloom and the room 312 fog volume are post effects the port does not have |
-| RemoveEffectsFlicker | d3d8 wrapper | left out | Motion blur first frame; no motion blur |
+| RestoreSpecialFX | Patches/SpecialFX.cpp | left out | The PC's blur, glow and focus are `screenfx.c`; what EE corrects in them and the room 312 fog volume are not taken over |
+| RemoveEffectsFlicker | d3d8 wrapper | already covered | Motion blur first frame: the port's blur starts from its own first frame (`screenfx.c`) |
 | HotelWaterFix, WaterEnhancedRender, WaterDrawOrderFix | HotelWater.cpp, WaterEnhancement.cpp, WaterDrawOrderFix.cpp | left out | `water.c` draws the PC water (0x4d....) since; what these correct has not been compared with it |
-| RainParticles | Patches/RainParticles.cpp | left out | No rain |
+| RainParticles | Patches/RainParticles.cpp | left out | The PC's rain is `weather.c`; what EE changes in it has not been compared |
 | FlashlightReflection | Patches/FlashlightReflection.cpp | left out | Needs EE's reflection assets and a reflection pass |
 | PS2StyleNoiseFilter | PS2NoiseFilter.cpp | ported | `noise.c` `noise_set`: with the grain style on PS2 (the default; `optmenu.c` "ps2noise", Noise Effect's PS2 value) the grey byte is divided by 7.4, 0x22 replaces 0xff past the ramp's knee and the alpha base is 0x1d7, as EE patches 0x47cb8a, 0x47cbaf and 0x47834d |
 | IncreaseNoiseEffectRes | PS2NoiseFilter.cpp | already covered | The port's noise texture is drawn one texel per pixel over the 400 x 240 screen |
@@ -227,7 +227,7 @@ The before/after pictures were kept in a test workspace that has since been remo
 ## Not done yet, and why
 
 The options still marked "left out" wait on one of these: features the PC renderer has and the port
-does not (water, specular and environment maps, blur, bloom and motion blur, rain and smoke, 3D trees,
+does not (specular and environment maps, 3D trees,
 event lights outside cutscenes, map-object and cutscene shadows, movie subtitles), PC stage code that
 is not ported (the scenes' fog callbacks, the Leave ending's data, the prisoner footsteps, the in-water
 walk speed, the labyrinth pistons), fixes not yet applied to code that now exists (the rowboat fixes,

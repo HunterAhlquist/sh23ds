@@ -36,9 +36,11 @@ typedef struct {
 
 bool picture_init(void);            // after C3D_Init; false: no shader, the picture stays sharp
 void picture_set_soft(bool on);
-bool picture_soft(void);            // the soft pass runs (chosen, and ready)
+// The scene goes through a pass (Soft chosen, or one of the PC's filters runs, screenfx.h: that needs
+// the scene in a texture on Sharp too, where the pass then leaves the pixels alone), and it is ready.
+bool picture_soft(void);
 // Inside a frame, after the scene and before the 2D on top: t's scene drawn softened into t->out,
-// which is left bound for the 2D.
+// which is left bound for the 2D, with the PC's filter that runs.
 void picture_soft_pass(const PictureTarget* t);
 // debug.txt "picture N": 0 the option decides, 1 the scene drawn back as it is (a check that the
 // pass reproduces it exactly), 3 a console probe: the scene drawn straight to the screen as on

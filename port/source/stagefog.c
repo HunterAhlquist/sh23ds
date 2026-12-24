@@ -315,8 +315,8 @@ static void town_cuts(Out* o, float timer)
 // the time itself once flag 152 is set, else 0 (0 too before she joins). Outside scenes, on the
 // stairs north of the park (James at x 21000..25000, z 40000..45500, flag 150 not set) the fog
 // opens as he climbs (0x73c78c..0x73c794, end towards 6000, start towards 3500); elsewhere
-// 0x595170 unless at night (flag 251). Demo 0x17's factor at end is a value set elsewhere
-// (0x1d86658); 0x595170's 23 stays.
+// 0x595170 unless at night (flag 251). Demo 0x17's factor at end is read from
+// 0x1d86658, which nothing in the exe writes: 0.
 static void stage14(Out* o, int demo, float timer, const StageFogIn* in)
 {
 	float t = 0.0f, met = prog_maria_met_time();
@@ -366,6 +366,7 @@ static void stage14(Out* o, int demo, float timer, const StageFogIn* in)
 		return;
 	case 0x17:
 		town_base(o, t);
+		fac_end(o, 0.0f);          // 0x1d86658: nothing writes it
 		fac_start(o, 255.0f);     // 0x8e129c
 		fog_end(o, 7000.0f);
 		fog_start(o, 2500.0f);

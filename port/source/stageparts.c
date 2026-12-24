@@ -397,11 +397,14 @@ void stageparts_tick(int stage, int room, float dt)
 		float pos[3], yaw;
 		p_player(pos, &yaw);
 		float y = pos[1];
-		if (y > -4000.0f) on(0x49, 3);
-		if (y > -8000.0f) on(0x49, 2);
+		// Enhanced Edition's FixFinalBossRoom (FinalBossRoomFix.cpp): past -14600, on the way out to the
+		// fight, 0x6388d8 and 0x6388d4 are moved to -30000, so the floors under the grating are drawn
+		const float low = y < -14600.0f ? -30000.0f : -4000.0f, mid = y < -14600.0f ? -30000.0f : -8000.0f;
+		if (y > low) on(0x49, 3);
+		if (y > mid) on(0x49, 2);
 		if (y > -14000.0f && y < 0.0f) on(0x49, 1);
-		if (y > -16000.0f && y < -4000.0f) on(0x49, 0);
-		if (y < -8000.0f) on(0x49, 4);
+		if (y > -16000.0f && y < low) on(0x49, 0);
+		if (y < mid) on(0x49, 4);
 		by(0x4c, y > -16000.0f && y < -13000.0f, 0, -1);
 		break;
 	}

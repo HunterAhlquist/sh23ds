@@ -58,6 +58,8 @@
 #include "chrlight.h"
 #include "shadow.h"
 #include "stereo.h"
+#include "screenfx.h"
+#include "weather.h"
 #include "supersample.h"
 #include "gpucost.h"
 #include "quality.h"
@@ -5876,6 +5878,9 @@ static u32 draw_top(const PictureTarget* t, const C3D_Mtx* proj, const C3D_Mtx* 
 		frame_gpu_part("g_fog");
 		perf_part("r_fog", tr);
 		tr = svcGetSystemTick();
+		weather_draw(proj, mv, s_have_col ? &s_col : NULL);
+		if (t->tex)                      // the alpha the PC's filters read (screenfx.c)
+			screenfx_scene(proj, mv, s_env.clip_near, s_env.clip_far);
 		picture_frame(t);                // the scene is done: the Picture's soft pass, then the 2D on top
 		if (s_cam.mode == CAM_PLAYER)    // a lamp facing the camera, on the screen's target on Soft
 			lensflare_draw(proj, mv, s_fogf.scr_z, s_paused ? 0.0f : dt, t->tex != NULL);
@@ -5942,6 +5947,7 @@ static u32 draw_top(const PictureTarget* t, const C3D_Mtx* proj, const C3D_Mtx* 
 static void compare_frames(const C3D_Mtx* proj, const C3D_Mtx* mv, const C3D_Mtx* ortho, u32 clear)
 {
 	static const struct { const char* name; int opt; bool order, cull, kick; } P[] = {
+		{ "warm", 0, false, false, false },   // not compared: what the first draw of a frozen frame settles
 		{ "plain", 0, false, false, false }, { "all", -1, true, true, true },
 		{ "again", -1, true, true, true }, { "map", GPUOPT_MAP, false, false, false },
 		{ "soft", GPUOPT_SOFT, false, false, false }, { "fade", GPUOPT_FADE, false, false, false },
@@ -5977,13 +5983,15 @@ static void compare_frames(const C3D_Mtx* proj, const C3D_Mtx* mv, const C3D_Mtx
 		supersample_top(true, &t);
 		draw_top(&t, proj, mv, ortho, clear, 0.0f);
 		frame_end();
-		u8* b = buf[k < 2 ? k : 2];
+		if (!k)
+			continue;
+		u8* b = buf[k < 3 ? k - 1 : 2];
 		u32 transfer;
 		C3D_RenderTarget* shown = supersample_shown(&transfer);
 		grab_frame(shown, transfer, b);
-		if (!k)
+		if (k == 1)
 			continue;
-		const u8* a = buf[k == 2 ? 1 : 0];   // "again" against "all", the others against "plain"
+		const u8* a = buf[k == 3 ? 1 : 0];   // "again" against "all", the others against "plain"
 		int n = 0, far = 0, most = 0;
 		for (int i = 0; i < BYTES; i += 3) {
 			int d = 0;
@@ -5992,7 +6000,7 @@ static void compare_frames(const C3D_Mtx* proj, const C3D_Mtx* mv, const C3D_Mtx
 			n += d > 0, far += d > 16, most = d > most ? d : most;
 		}
 		fprintf(s_at_log, " %s %d/%d/%d", P[k].name, n, far, most);
-		if (k == 1 && far > 100 && dumps < 60) {
+		if (k == 2 && far > 100 && dumps < 60) {
 			dumps++;
 			write_frame(buf[1], (u32)(s_at_i * 10 + s_at_view), "_all");
 			write_frame(buf[0], (u32)(s_at_i * 10 + s_at_view), "_plain");
