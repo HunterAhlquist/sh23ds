@@ -51,7 +51,7 @@ MOTIONS = [
 ]
 
 # (motion id, record table, first id, model, anm of the placing code's file list, folder, name):
-# the characters npc.c places, frames start..end of the .anm counted from its first frame
+# the characters and their props npc.c places, frames start..end of the .anm counted from its first frame
 NPC = [
     (0xf3d, 0x6e5c20, 0xf3c, 'chr/agl/agl.mdl', 'demo/haka_agl/agl.anm', 'agl', 'agl_f3d'),          # 0x59fd30
     (0xf3e, 0x6e5c20, 0xf3c, 'chr/agl/agl.mdl', 'demo/haka_agl/agl.anm', 'agl', 'agl_f3e'),          # 0x59fd30, 0x5a0740
@@ -63,6 +63,9 @@ NPC = [
     (0xb55, 0x6e696c, 0xb54, 'chr/lau/lau.mdl', 'demo/hei_lau/lau.anm', 'lau', 'lau_b55'),            # 0x593d70
     (0xd4a, 0x6e7728, 0xd48, 'chr/mar/hhh_mar.mdl', 'demo/mar_ikiteruka/hhh_mar.anm', 'mar', 'hhh_mar_d4a'),  # 0x582750
     (0xd4b, 0x6e7728, 0xd48, 'chr/mar/hhh_mar.mdl', 'demo/mar_ikiteruka/hhh_mar.anm', 'mar', 'hhh_mar_d4b'),  # 0x582bd0
+    (0xd4d, 0x6e7728, 0xd48, 'chr/mar/hhh_mar.mdl', 'demo/mar_deai/hhh_mar.anm', 'mar', 'hhh_mar_d4d'),       # 0x592830
+    (0x282b, 0x6db230, 0x282a, 'chr/item/i_letter.mdl', 'demo/hei_lau/i_letter.anm', 'item', 'i_letter_282b'),  # 0x593d70
+    (0x282d, 0x6db230, 0x282a, 'chr/item/b_piz.mdl', 'demo/bp_edi_2/b_piz.anm', 'item', 'b_piz_282d'),          # 0x591dd0
     (0xffb, 0x6d50cc, 0xffa, 'chr/mry/mry.mdl', 'demo/mry_yarinaoshi_a/mry.anm', 'mry', 'mry_ffb_48'),  # 0x440350
     (0xffc, 0x6d50cc, 0xffa, 'chr/mry/mry.mdl', 'demo/mar_isho_a/mry.anm', 'mry', 'mry_ffc_49'),        # 0x4410d0
     (0xffb, 0x6d50cc, 0xffa, 'chr/mry/mry.mdl', 'demo/jisatsu_a/mry.anm', 'mry', 'mry_ffb_50'),         # 0x43f500

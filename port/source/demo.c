@@ -823,6 +823,16 @@ static bool scene_start(const char* pack_dir, const char* key)
 		return false;
 	}
 	snprintf(S.key, sizeof S.key, "%s", key);
+	// EvProgHangRope (0x57f950 state 2) puts the scene at the rope pulled, the first of flags 349..354
+	// that is set: 0x8d2040 (x, z) into the scene's 0x8d2010
+	if (!strcmp(key, "kubitsuri"))
+		for (int i = 0; i < 6; i++)
+			if (ev_flag(349 + i)) {
+				static const float at[6][2] = { { 139400, -59400 }, { 140000, -59400 }, { 140600, -59400 },
+				                                { 140600, -60600 }, { 140000, -60600 }, { 139400, -60600 } };
+				((DemHeader*)S.file)->add_x = at[i][0], ((DemHeader*)S.file)->add_z = at[i][1];
+				break;
+			}
 	const u8* dds = S.file + S.h->ofs_dds;
 	S.n_point = dds[0x14];
 	S.n_spot = dds[0x15];

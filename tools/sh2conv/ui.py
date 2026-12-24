@@ -12,7 +12,8 @@ and its texts (data/etc/message/m_card_x_msg_e.mes as pack/events/mcard.msg), an
 screens' texts (option_msg_e.mes as pack/events/option.msg) and the blood effects' texture
 (pack/effect/blood.t3x, see write_blood), the hyper spray's mist (pack/effect/mist.t3x, see
 write_mist), the room effects' sprites (pack/effect/fire.t3x, smoke.t3x, flare.t3x, see
-write_room_fx), the lens flare's (pack/effect/lensflare.t3x, see write_lens_flare), the lake
+write_room_fx), the flooded rooms' water (pack/effect/psground02.t3x and eight more, see
+write_water), the lens flare's (pack/effect/lensflare.t3x, see write_lens_flare), the lake
 boat's water mask (pack/effect/boatmask.t3x, see write_boat_mask), and the title background, the game over text and its sound (see write_screens).
 
 Also writes the PC's text font (pack/ui/font.t3x and font.bin, see write_font), which the exe carries
@@ -254,6 +255,26 @@ def write_room_fx(data, pack):
         print('wrote', t3x)
 
 
+def write_water(data, pack):
+    """The flooded rooms' water (port/source/water.c, Effect2 classes 27 and 29 to 41): the textures of
+    data/pic/effect their draws bind through the effect texture table (0x6bc0b8), under their own names.
+    Written as ETC1A4 at 256x256 with mipmaps, as they lie flat and repeat into the distance."""
+    os.makedirs(os.path.join(pack, 'effect'), exist_ok=True)
+    jobs = []
+    for name in ('psground02', 'gesui01', 'bar00', 'kitchen00', 'hbstair00', 'passba00', 'passbb00', 'water02',
+                 'apstair00'):
+        img = load_tex(os.path.join(data, 'pic', 'effect', name + '.tbn2')).convert('RGBA')
+        png, t3x = 'effect/%s.png' % name, 'effect/%s.t3x' % name
+        img.resize((256, 256), Image.LANCZOS).save(os.path.join(pack, png))
+        if os.path.exists(os.path.join(pack, t3x)):
+            os.remove(os.path.join(pack, t3x))
+        jobs.append((png, t3x, True))
+    encode_textures(jobs, pack, fmt='etc1a4', mipmaps=True)
+    for png, t3x, _ in jobs:
+        os.remove(os.path.join(pack, png))
+        print('wrote', t3x)
+
+
 def write_lens_flare(data, pack):
     """The lens flare's sprites (port/source/lensflare.c): data/etc/effect/lens_flare.tbn2, which
     0x511ab0 loads as texture 0x9e, a 128x128 sheet with alpha (a round glow and a ring in its top
@@ -403,6 +424,7 @@ def main():
     write_blood(data, pack)
     write_mist(data, pack)
     write_room_fx(data, pack)
+    write_water(data, pack)
     write_lens_flare(data, pack)
     write_boat_mask(data, pack)
     write_screens(data, pack)

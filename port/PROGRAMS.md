@@ -791,7 +791,7 @@ hook and stills show when the pack has them. Events are the stage's event indice
 | 4 | 0x59f790 | EvProgGraveLookingFor | 19 | Angela again, flag 37 random | ported |
 | 5 | 0x59fc90 | EvProgGetChainsaw | 20 | chainsaw (item 16), needs flag 12 | ported |
 | 6 | 0x59f8b0 | EvProgLastScene | 21 auto | Leave ending: mry_yarinaoshi, ending.sfd, credits, ending bit 1 | ported |
-| 7 | 0x59fcd0 | (DC) | 5 | fades out and sets gEventIndex 0xc (mode switch) | not ported |
+| 7 | 0x59fcd0 | (DC) | 5 | a trial version's end (comingsoon.tex, back to the title), behind flag 662, which nothing sets | unreachable |
 
 ### Stage 5 Stg_town_east (0x8e8358)
 
@@ -1195,7 +1195,7 @@ The room function (0x57e7a0) lays the boat at the town pier (0x8cf814, facing pi
 until flag 379 (the embark event's) is set; the boat's first update (0x53fe40 step 0) puts any
 boat on the water at y 3690. The per-frame function (0x57eeb0) sets the lake sound's (SE 0x3cf0)
 level from James' z and, within 550 of (-15500, -2500), a fixed camera at the hotel pier
-(0x8cf824 / 0x8cf834); neither is in the port, and the lake sound is not started (0x57e840).
+(0x8cf824 / 0x8cf834); neither is in the port.
 
 ### The boat (boat.c)
 

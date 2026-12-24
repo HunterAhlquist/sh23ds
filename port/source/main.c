@@ -2023,7 +2023,8 @@ static void stage_fog(const float eye[3], const float watch[3])
 		for (int i = 0; i < 3; i++)
 			depth += (james[i] - eye[i]) * f[i] * fl;
 	}
-	StageFogIn in = { ev_stage(), demo_number(), demo_timer(), eye, james, depth, s_env.dark, ev_glb_crd() };
+	StageFogIn in = { ev_stage(), demo_number(), demo_timer(), eye, james, depth, s_env.dark, ev_glb_crd(),
+	                  { f[0] * fl, f[1] * fl, f[2] * fl } };
 	if (stagefog_frame(&s_env, &in))
 		s_env_dirty = true;
 }
@@ -2081,8 +2082,10 @@ static void lighting_frame(const C3D_Mtx* view, bool player)
 	bool room = player && s_env.dark && !flash && room_spot(rp, rd);
 	s_map_plain = s_plain_ok && !flash && !room && frame_opt(GPUOPT_MAP);
 	// 0x50a7d0: dark rooms set the level every frame, lit rooms keep the last one; a room's own
-	// spot counts as the flashlight switched on (level 0, no grey fill light)
-	if (player && s_env.dark)
+	// spot counts as the flashlight switched on (level 0, no grey fill light). A stage that replaces
+	// light 1 (stage 47's swinging fire light) keeps it: the PC then leaves the level alone too.
+	const bool light1_set = (stagefog_lights() & 2) != 0;
+	if (player && s_env.dark && (flash || room || !light1_set))
 		s_flash_level = flash || room ? 0.0f : env_flash_off_level(&s_env, ev_have_item(0x12), ev_flag(625));
 	if (player) {
 		int room = bgm_room_id(ev_glb_crd(), s_px, s_pz);
@@ -2097,7 +2100,7 @@ static void lighting_frame(const C3D_Mtx* view, bool player)
 	// 0x50a7d0 -> 0x47b6c0(&0x8a2c00, 0.3 * level, 1): with the flashlight off a dark room gets a grey
 	// fill light along the camera's view in place of its light 1 (shader slot 0 in the dark set),
 	// 0.3 x level before the usual x0.25 (FUN_0047a7b0)
-	if (player && s_env.dark && !flash && s_flash_level > 0.0f) {
+	if (player && s_env.dark && !flash && !light1_set && s_flash_level > 0.0f) {
 		float k = 0.3f * s_flash_level * 0.25f;
 		s_slot_dir[0][0] = -view->r[2].x, s_slot_dir[0][1] = -view->r[2].y, s_slot_dir[0][2] = -view->r[2].z;
 		s_slot_col[0][0] = s_slot_col[0][1] = s_slot_col[0][2] = k;
@@ -2349,6 +2352,12 @@ static void water_frame(const C3D_Mtx* proj, const C3D_Mtx* view, float dt)
 	WaterInput in = { bgm_room_id(ev_glb_crd(), s_px, s_pz), { s_px, s_py, s_pz }, demo_number() >= 0,
 	                  ev_flag(379), ev_flag(618), ev_flag(621), { 7.0f, 7.0f, 7.0f },
 	                  profile_quality() == QUALITY_LOW };
+	in.flash = s_chrflash.on && !s_chrflash.room;
+	memcpy(in.flash_pos, s_chrflash.pos, sizeof in.flash_pos);
+	memcpy(in.flash_dir, s_chrflash.dir, sizeof in.flash_dir);
+	in.flash_end = s_chrflash.end, in.flash_cone = s_chrflash.cone;
+	memcpy(in.ambient, s_env.amb, sizeof in.ambient);
+	in.cam[0] = view->r[2].x, in.cam[1] = view->r[2].y, in.cam[2] = view->r[2].z;
 	if (!stereo_eye())
 		water_update(&in, dt);
 	perf_part("water", t0);
@@ -6427,8 +6436,10 @@ int main(void)
 			radio_frame(real_dt);
 		t_part = svcGetSystemTick();
 		// the room's effects (roomfx.c) run in scenes too: the burning stairs' flames come with fire_agl
-		if (s_cam.mode == CAM_PLAYER && s_state == ST_GAME)
+		if (s_cam.mode == CAM_PLAYER && s_state == ST_GAME) {
+			roomfx_world((float[3]){ s_px, s_py, s_pz }, blood_floor);
 			roomfx_update(s_paused ? 0.0f : dt, bgm_room_id(ev_glb_crd(), s_px, s_pz));
+		}
 		if (s_arrival && (s_tiles_missing == 0 || s_arrival_t >= ARRIVAL_MAX)) {
 			s_arrival = false;
 			perf_event("arrival", "%s: %s after %.2f s more of black", s_rooms[s_room],

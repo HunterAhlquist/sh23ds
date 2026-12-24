@@ -907,7 +907,7 @@ bool nodata_check(const char* pack_dir)
 	return false;
 }
 
-#define PACK_FORMAT_NEEDED 2     // 2: the first stamped pack (item icons and menu models); raise it with the converters
+#define PACK_FORMAT_NEEDED 3     // 2: the first stamped pack (item icons and menu models), 3: the flooded rooms' water and three props; raise it with the converters
 
 const char* nodata_pack_problem(const char* pack_dir)
 {

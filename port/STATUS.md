@@ -351,12 +351,12 @@ Ordered by weight. Each line names where the work starts.
 
 ### 3. PC logic not ported or approximated
 
-- The stages' PreDraw functions (`stagefog.c`; Stage_Data +0x34, PS2 `gfw_func`): only their fog
-  and clip writes are ported (stages 3, 4, 5, 12, 14, 16, 27, 37, 38, stage 51's SpecDraw), with
-  EvProgAngelaInGrave's (0x5a0740) and the town's night fog start (0x47cc50). A scan of every call to
+- The stages' PreDraw functions (`stagefog.c`; Stage_Data +0x34, PS2 `gfw_func`): their fog, clip,
+  map lights 1 and 2 (0x47b6c0) and ambient terms are ported, with EvProgAngelaInGrave's fog (0x5a0740)
+  and the town's night fog start (0x47cc50). A scan of every call to
   0x47cc10..0x47cc40 and every write to the fog and clip globals finds no other writer except
-  0x5996e0 (near 100, stage 9's code, never called). Not ported: their light overrides (0x47b6c0,
-  0x47ad10, the ambient writes; stages 3, 4, 5, 7, 9, 12, 14, 16, 34..36, 47..51), the screen
+  0x5996e0 (near 100, stage 9's code, never called). Not ported: the characters' light (0x47ad10,
+  0x47adf0; stages 9, 12, 14, 34..37, 44, 48..51), the point light counts (stages 7, 44, 48..51), the screen
   effects some of them draw, and stage 14 demo 0x17's factor at end (0x1d86658, set elsewhere).
   The stage state 0x48c9d0 (Ghidra's "RadioNoise") is ported in `stagefog.c` for them. SpecDraw
   (except stage 51's clip), PostDraw and CharaDraw_Hook are not run.
@@ -396,8 +396,9 @@ Ordered by weight. Each line names where the work starts.
   street ends, the forest, the lake edge and story-flag walls in fifteen stages, read from
   `events/stagewalls.bin`) and the rooms' walls stop James only from their front, as the PC's do
   (0x522b50; packs made before S3L and stagewalls.bin version 2 keep two-sided walls); the PC tests
-  the previous frame's list where the port tests the current one. `clAddDynamicFloor` (0x522910) is not
-  ported (stage 7 room 0x18, stage 34), nor four near-flat planes in stage 21's lists.
+  the previous frame's list where the port tests the current one. `clAddDynamicFloor` (0x522910) is
+  ported (`col_extra_floor`); two planes in each of stage 21's lists are left out: a ledge top James
+  cannot reach and a slope 25 units past its face.
 - Pyramid Head behind the bars (stage 7, `enemy.c` `red_bars_glow`) has two touches of the port's
   own over the PC's light on him (ap50's red record light, ported): a red point light behind him as
   seen from the camera, which catches his outline, and a soft red haze behind him (`roomfx.c`
@@ -419,13 +420,11 @@ Ordered by weight. Each line names where the work starts.
   the PC tests (2026-12-12: 0x580 and 0x280's test of James' x, 0x200's flashlight). The two x tests
   read where James stands as the room loads (`enemy_james_at`); checked only by the chain's rooms
   (stages 36 and 44), not by eye.
-- Stage 17 has no program table (`prog_hospital.c`, `{ 1, NULL }`); stage 4's game mode switch
-  (0x59fcd0) is not ported (`prog_town.c`). Two other NULL entries are an empty function and code no
+- Stage 17 has no program table (`prog_hospital.c`, `{ 1, NULL }`); stage 4's program 7
+  (0x59fcd0) is a trial version's end behind flag 662, which nothing sets (`prog_town.c`). Two other NULL entries are an empty function and code no
   event runs.
-- Stage room code still missing (`prog_stagefn.c`): stage 22 room 0x49's sound 0x4db8 and its effect
-  task (216), stage 28 room 0x5d's ambience, stage 36's room code (365, model 0x41c), stage 32 room
-  0x72's timer and room 0x68's sound, and the shake of the lift room's models 0xb0043..45. None gates
-  the critical path. The keep sounds of the stage code (`prog_keep_sound`) are not halved in the
+- Stage room code: the falling drops (0x4ee510, 0x4ee060; `roomfx.c`) are not drawn, and moving room
+  sounds change level but not pan (`sfx.c`). The keep sounds of the stage code (`prog_keep_sound`) are not halved in the
   menus, and the hospital's siren is stopped once it has faded out where the PC leaves it playing
   unheard; it is also started by the stage code when a state begins inside the fight (a port
   addition for the Story Points). The lift moves its maps (ps67..ps69, 0x47d710) as the PC does; the
@@ -433,18 +432,11 @@ Ordered by weight. Each line names where the work starts.
   drawn.
 - The characters placed in play (`npc.c`): Angela, Eddie, Laura, Maria in her cell and the day room
   bed, and Mary before the last boss are drawn where the room functions and the programs put them,
-  playing their motion. Not ported:
-  - Walking into them: James walks through the port's NPCs. What stops him on the PC is not found:
-    clSetCharaHitColumn (0x5278c0) is called only for James (0x535010), Maria (0x52d1b0), the
-    enemies (0x4a91f0) and the boat (0x53ebf0), so not by a push column of their own kinds.
-  - Their head turning and any motion change that is not a placement.
-  - The props placed with them: Laura's doll (0x408), Eddie's pizza box and the other things on
-    his table (0x42e, 0x431, 0x42f), his gun (0x42a).
-  - Maria waiting in the park (0x593fa0 and EvProgMariaMeetingStandby 0x592830, kind 0x106 with
-    0x540c60's table 0x6e74a8). It overlaps the follower in `maria.c`.
-  - EvProgMaryBeforeBattle's swap between Mary and the boss during its scene (0x43eac0, 0x43fe30,
-    0x440c80, 0x574860). The port only deletes Mary when the scene ends.
-  - Tested in Azahar only for Angela at the graves (stage 4) and Mary on the bed (stage 49).
+  playing their motion, with their props (Mary's letter, the pizza, Eddie's gun) and Maria waiting in
+  the park. As on the PC, their handlers set no push column (James walks through them) and turn no
+  head. Not ported: EvProgMaryBeforeBattle's swap between Mary and the boss during its scene
+  (0x43eac0, 0x43fe30, 0x440c80, 0x574860); the port only deletes Mary when the scene ends. The letter,
+  the pizza and Maria in the park need a pack of format 3 (motions 0x282b, 0x282d and 0xd4d).
 - Radio (`radio.c`, 0x4a6ce0): +0x148 bit 2, one on the floor (x0.8), is read as `enemy_is_down`, not
   tracked bit by bit. By the PC's code the Abstract Daddy boss (status 6, which starts in Chase) never
   sets bit 0, so it is silent on the radio; not checked against footage. The Mannequin type 4 of
@@ -473,10 +465,9 @@ Ordered by weight. Each line names where the work starts.
   unconfirmed sound labels (`ENEMIES.md`); the entry sounds of Born From a Wish are not positional.
 - EvProgUseDryCell (0x586f40) spawns the creeper room's rows after the item message, where the PC
   creates them before it, and the PC's 0x148 bit 0x400 on them is not ported.
-- Stage 7 room 208 (0x59bca0): model 0x557's bit-1 switch (0x50b340) is not ported.
 - Maria's wall column ignores the 150 height the PC uses when 0x1fb3b4c is set.
-- Characters (`chr.c`): transparent parts (hair, fringes) are drawn after the opaque ones in file
-  order, where the PC sorts their triangles far to near across the model (0x503e10). Opaque parts are
+- Characters (`chr.c`): transparent triangles are sorted far to near (0x503e10); the moths, and a frame
+  whose index store is full, keep the file's order. Opaque parts are
   not alpha-tested, where the PC tests above 0 (0x4ffa30), because ETC1A4 keeps only 4 bits of alpha.
 - Fog sprites: the fade from centre to edge comes from the procedural texture unit instead of the
   vertex colour (the PC's 0x488a80 fan); the same image, chosen to avoid the flat white blocks consoles
@@ -521,8 +512,9 @@ Ordered by weight. Each line names where the work starts.
   not ported.
 - Water (`water.c`): the fade to grey 70 is the GPU's fog with a table of the PC's line, where the PC
   fades per vertex (0x4d45e0, 0x4d2fe0); the Old 3DS rebuilds the water's vertices 15 times a second;
-  the light override 0x945938 (0x47af80) is not read. The emitters 54 and 55 are not ported. The
-  boat mask (classes 22 and 23, 0x4e0640 / 0x4e02b0) is drawn just before the lake; the order of
+  the light override 0x945938 (0x47af80) is not read (no lake scene sets it). Flooded rooms: a step's
+  splash and ring sprites (0x4eb7c0) and Maria's steps are missing, and the waves start at James' place
+  rather than at his foot. The boat mask (classes 22 and 23, 0x4e0640 / 0x4e02b0) is drawn just before the lake; the order of
   the PC's Effect2 list between the two is not traced. In the boat scenes (boat1, boat2) it follows
   the scene's own boat, character 0x10b.
 - The lights' gain of 1.2 over the PC's shader output (`main.c` bright_scale) is the port's, from
@@ -590,8 +582,10 @@ Ordered by weight. Each line names where the work starts.
 - Stills fill the top screen's width where the PC shows them 4:3, losing a tenth of their height at
   the top and at the bottom; a puzzle's sprites scale with them (`PROGRAMS.md` "Pictures").
 
-- Radio (`radio.c`): the hotel room 312 scene that forces static with the radio off (the PC's mode 3)
-  is not hooked; the radio's pan sign and SE 10009 / 10002 for the item screen are assumed from the
+- Steam and dust (`roomfx.c`, Effect2 classes 53 to 55): the flashlight's scaling of their alpha
+  (0x4ca200) is left out (both rooms are lit); the encrypted 0x56e9da is taken as asin, by the order of
+  the import tables.
+- Radio (`radio.c`): the radio's pan sign and SE 10009 / 10002 for the item screen are assumed from the
   PC's tables; its switch and volume ride in slot 255 of the saved item counts (the PC has its own
   bytes for them, 0x1f7d407 / 0x1f7d408); its four loops only hold a voice while they are audible.
 - Text in other languages (`i18n.c`) is the port's own wording for what the PC never had: the
@@ -599,13 +593,13 @@ Ordered by weight. Each line names where the work starts.
 
 ### 4. Renderer features the port does not have
 
-`VISUALS.md` orders these by what they show against their GPU cost. Water, specular (set to 0 in
+`VISUALS.md` orders these by what they show against their GPU cost. Specular (set to 0 in
 `chr.c`), blur, bloom and motion blur, rain and smoke particles, 3D trees,
 event lights such as the swinging hotel lamp outside cutscenes. EE_FIXES.md lists the EE options waiting
 on each. The lake (Effect2 class 42, 0x4d5210) and the cemetery lake (class 43, 0x4d3c20)
-surfaces are drawn (`water.c`); the indoor water (classes 27 to 41: the hotel, labyrinth, apartments,
-Strange Area and the final boss room, textured via 0x4d0d70 / 0x4d1a40, with waves from James' steps)
-is not. The burning stairs' flames and smoke (Effect2 classes 46 to 49 and 52) and the
+surfaces are drawn (`water.c`), and so is the indoor water (classes 27 and 29 to 41: the hotel,
+labyrinth, apartments, Strange Area and the final boss room, textured via 0x4d0d70 / 0x4d1a40, with
+waves from James' steps). The burning stairs' flames and smoke (Effect2 classes 46 to 49 and 52) and the
 lake's guiding light (class 56) are ported in `roomfx.c`, and the boat's water mask (classes 22
 and 23) in `water.c`.
 
@@ -613,8 +607,8 @@ and 23) in `water.c`.
 
 - While rowing, the lake's water sometimes goes black for about a frame on the console (reported
   2026-12-08; not seen in Azahar). Not the water's room reset (the room stays 0xe and the water
-  shown over 90 s of logged rowing) and not a buffer race (the frame waits for the GPU). Next step:
-  a console build that logs the water, mask and fog state on the frame it happens.
+  shown over 90 s of logged rowing) and not a buffer race (the frame waits for the GPU). In Azahar a missing
+  surface shows grey 70 and lost fog 56, so neither is the black. Next step: a console build that logs the water, mask and fog state on the frame it happens.
 - The item screen shows the PC item menu's 2D icon (itemmenu2.tex, cut by the table at 0x7f65c0 /
   0x7f63e0 as 0x475db0 does) where an item has no 3D model, and always for Mary's photo and letter
   (3DS-only, section 3). Six items have no menu model in the game data: the photo of Mary (20, kind

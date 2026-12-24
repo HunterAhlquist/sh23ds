@@ -48,8 +48,9 @@ def is_extra(rel):
 
 
 LIST = 'files.txt'
-# pack.txt's format (Packer.finish): 2 is the first stamped pack (the item icons and menu models)
-PACK_FORMAT = 2
+# pack.txt's format (Packer.finish): 2 is the first stamped pack (the item icons and menu models), 3 adds the
+# flooded rooms' water textures and the motions of three placed props
+PACK_FORMAT = 3
 
 
 def write_list(out):
