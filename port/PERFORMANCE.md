@@ -222,7 +222,8 @@ frame by frame), ms a frame and the worst frame:
 The long walls are what costs, and the bad frames come from them. Shorter volumes would end shadows short of the walls, so
 nothing of this is in. Leaving out triangles or cutting them takes 2.1 and 2.5 ms of CPU for 0.4 of the GPU and the bad frames
 stay. Ending each volume behind the room's walls and floor: 2.9 against 3.2 ms and a worst frame of 21 against 25, but
-between two different fights, so not proven, and it changed up to 33 pixels a picture in 33 of 39 views; taken out again.
+between two different fights, so not proven, and it changed the picture in 33 of 39 views of the fight, up to 2,311 pixels
+in one, 1,192 of them by more than 16; taken out again.
 
 The rooms' volumes stop at `MAP_TRIS` triangles a frame. At 4,096 two rooms lost shadows to it (the hotel's rr25 and the
 bowling alley's bw05); they need 4,960 at most without the pairs, and the limit is now 6,144.
