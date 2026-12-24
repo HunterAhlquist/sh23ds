@@ -1441,6 +1441,69 @@ static void swing_hits(const CombatBody* b)
 
 static u8 grip_flags(void);
 
+// 0x558830, the lower body's attack state (0x1c: a heavy swing or a lunge, which stop the legs, or any
+// swing begun standing): on some frames of the heavy swings and the lunges James steps in with the
+// blow and draws back after it. The PC writes the frame's length times a number over his speed (0xa8,
+// metres a second), so the numbers below are 30ths; other frames slow him by 10 m/s a second
+// (0x5567b0), and so does a swing that plays back.
+static float s_lunge;
+
+static float lunge_pace(int f)
+{
+	const MeleeDef* m = md();
+	bool heavy = s_cur == &m->heavy[s_side], extra = s_cur == &m->extra[s_side];
+#define IN(a, b) (f >= (a) && f <= (b))
+	switch (m->kind) {
+	case MK_PLANK: {                         // grips 5 and 10 (Maria's knife a frame earlier)
+		int k = s_maria ? 1 : 0;
+		if (heavy) return IN(4 - k, 9 - k) ? 30.0f : IN(11, 19) ? -20.0f : 0.0f;
+		break;
+	}
+	case MK_PIPE:
+		if (extra) return IN(2, 9) ? 35.0f : IN(14, 24) ? -20.0f : 0.0f;
+		break;
+	case MK_CSAW:
+		if (extra) return IN(s_side ? 2 : 1, 6) ? 30.0f : IN(s_side ? 12 : 13, s_side ? 17 : 18) ? -25.0f : 0.0f;
+		break;
+	case MK_NATA:
+		if (heavy && s_side) return IN(1, 3) ? -3.0f : IN(14, 17) ? 33.0f : IN(25, 30) ? -24.0f : 0.0f;
+		if (heavy) return IN(2, 4) ? 10.0f : IN(10, 13) ? 5.0f : IN(14, 16) ? 30.0f : IN(25, 30) ? -28.0f : 0.0f;
+		break;
+	}
+#undef IN
+	return 0.0f;
+}
+
+static void swing_lunge(CombatBody* b, float dt)
+{
+	float pace = s_mode == M_SWING && s_cur ? lunge_pace((int)(s_frame - s_cur->start)) : 0.0f;
+	s_lunge = fmaxf(s_lunge - 10.0f * dt, 0.0f);
+	if (pace != 0.0f)
+		s_lunge = pace / 30.0f;
+	if (s_lunge == 0.0f || !s_col)
+		return;
+	// as main.c's walk_step: out of the walls, never across one, on to a floor within a step
+	float d = s_lunge * 1000.0f * dt, ny;
+	float x = *b->x + sinf(*b->yaw) * d, z = *b->z + cosf(*b->yaw) * d;
+	col_push(s_col, &x, &z, *b->y, 900.0f, 130.0f);
+	if (!col_crosses(s_col, *b->x, *b->z, x, z, *b->y, 900.0f) &&
+	    col_floor_climb(s_col, x, z, *b->y, 160.0f, 160.0f, &ny))
+		*b->x = x, *b->z = z, *b->y = ny;
+}
+
+// 0x544ac0: when a press (or the button held on, action_again) asks for the next swing. The plank's,
+// Maria's knife's and the pipe's light and combo swings (attacks 12, 13, 15, 16, 28, 29) take it two
+// to four frames after their last hitting frame; the heavy swings, the lunge, the great knife and the
+// chainsaw (14, 17..24, 30) never.
+static bool combo_window(void)
+{
+	if (!s_atk || !s_cur)
+		return false;
+	int id = s_atk->id, f = (int)(s_frame - s_cur->start);
+	return (id == 12 || id == 13 || id == 15 || id == 16 || id == 28 || id == 29) &&
+	       f >= s_atk->last + 2 && f <= s_atk->last + 4;
+}
+
 static void start_swing(const CombatBody* b, bool combo, bool heavy)
 {
 	const MeleeDef* m = md();
@@ -1459,6 +1522,7 @@ static void start_swing(const CombatBody* b, bool combo, bool heavy)
 	s_prev_ok = false;
 	s_swing_wall = false;
 	s_combo_req = false;
+	s_lunge = 0.0f;
 	s_atk_heavy = false;
 	s_snd_frame = -1;
 	int side = s_side;
@@ -1503,7 +1567,7 @@ static void start_swing(const CombatBody* b, bool combo, bool heavy)
 		play(heavy ? &m->heavy[side] : &m->light[side]);
 		s_snd_frame = heavy ? m->f_heavy[side] : m->f_light[side];
 	} else {
-		// chainsaw, 0x533ff0 grip 7: light 3 saws (attack 23), hard or pressed again 5 thrusts (24)
+		// chainsaw, 0x533ff0 grip 7: light 3 saws (attack 23), hard 5 thrusts (24)
 		if (heavy || combo) {
 			s_atk = &m->a_extra;
 			play(&m->extra[side]);
@@ -2192,8 +2256,9 @@ bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, 
 	}
 	case M_SWING: {
 		const MeleeDef* m = md();
-		if (action_down || action_again)
-			s_combo_req = true;       // 0x558bd0 asks 0x533ff0 again through the swing
+		if ((action_down || action_again) && combo_window())
+			s_combo_req = true;       // 0x558bd0 asks 0x533ff0 again
+		swing_lunge(b, dt);
 		swing_sound();
 		swing_hits(b);
 		// 0x5350d0: a plank or pipe blow that meets an enemy (+0x124 1) plays back on normal and hard
@@ -2225,12 +2290,8 @@ bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, 
 				s_mode = M_READY;
 				play(&m->ready[s_side]);
 			} else if (m->kind == MK_CSAW) {
-				if (s_combo_req && (held & KEY_R) && s_cur == &m->light[s_side]) {
-					start_swing(b, true, false);   // pressed again while sawing: the thrust
-				} else {
-					s_mode = M_READY;
-					play(&m->ready[s_side]);
-				}
+				s_mode = M_READY;
+				play(&m->ready[s_side]);
 			} else if (s_atk_heavy || s_cur == &m->extra[s_side] || !m->recover[s_side].end) {
 				s_mode = M_READY;
 				play(&m->ready[s_side]);
@@ -2253,6 +2314,7 @@ bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, 
 		// lunge's attacks (14, 17, 18) take none
 		if ((action_down || action_again) && s_rb_light)
 			s_combo_req = true;
+		swing_lunge(b, dt);
 		if (s_end) {
 			s_atk = NULL;
 			if (s_combo_req && (held & KEY_R)) {
