@@ -395,11 +395,8 @@ Ordered by weight. Each line names where the work starts.
   without a model and for Mary's photo and letter, whose pictures change during the game.
 - Controls (`move.c`, `combat.c`, `main.c`): the arms' aim pitch and the shotgun's three aim heights
   (0x535a90); 0x1fba908/0x1fba904 bit 0x40 freeing the gait mid-attack (the port keeps it for the whole attack);
-  the 2D type still turns during the attacks of grips 1, 3, 7, 8 and 9, where 0x558830 does not; the 2D
-  type's Camera Cuts option defaults to the port's own
-  Keep Heading (0x547bf0 takes the new camera once the stick turns 30 degrees or is let go, the
-  option's "PC" value; Keep Heading keeps the heading while the stick turns towards the new camera's
-  way of it, and holds the old camera 0.25 s after release: `move.c`); the auto-ready distance uses the feet (the PC uses James'
+  the 2D type still turns during the attacks of grips 1, 3, 7, 8 and 9, where 0x558830 does not;
+  the auto-ready distance uses the feet (the PC uses James'
   0xa0); the back-off turn reversal option (0x1dbec01). The camera's slots hold enemies only (no Maria or items) and drop dying ones at once (dead_timer 1.5 s);
   every live enemy counts as active (status bit 0x400); the look line (0x527850) is `col_clamp_ray`
   at chest height. The behind camera's rates and distances are the port's own.
