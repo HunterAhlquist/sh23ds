@@ -3684,8 +3684,12 @@ static C3D_Tex s_pic_tex;
 static bool s_pic_shown;
 static void* s_picquad;          // linear memory, 6 ROOM_VERTEX_SIZE vertices
 
+static bool s_pic_mark;          // host_picture_mark's ring is on the still
+static float s_pic_mark_at[2];
+
 static bool host_picture(const char* name)
 {
+	s_pic_mark = false;
 	if (s_pic_shown) {
 		C3D_TexDelete(&s_pic_tex);
 		s_pic_shown = false;
@@ -4165,6 +4169,36 @@ static void draw_sprites(void)
 	}
 }
 
+// The place a program's cursor is at on the still (3DS-only: the PC has a pointer): a red ring with a
+// dark edge, a little wider than the 19 units (0x7117a0) round a lift button that the PC takes for it.
+static void host_picture_mark(float x, float y)
+{
+	s_pic_mark = s_pic_shown;
+	s_pic_mark_at[0] = 200.0f + x * 0.78125f;
+	s_pic_mark_at[1] = 120.0f + y * 0.5859375f;
+}
+
+static void draw_picture_mark(void)
+{
+	if (!s_pic_mark || !s_pic_shown)
+		return;
+	enum { N = 24 };
+	static const struct { float in, out; u32 rgba; } ring[2] = { { -1.0f, 3.5f, 0x000000b0 }, { 0.0f, 2.5f, 0xd02018ff } };
+	for (int r = 0; r < 2; r++) {
+		MapVert v[N * 6];
+		for (int i = 0; i < N; i++) {
+			MapVert c[4];
+			for (int k = 0; k < 4; k++) {
+				float a = (float)(i + (k & 1)) * (2.0f * (float)M_PI / N), w = k & 2 ? ring[r].out : ring[r].in;
+				c[k] = (MapVert){ s_pic_mark_at[0] + cosf(a) * (15.0f + w), s_pic_mark_at[1] + sinf(a) * (12.5f + w), 0, 0 };
+			}
+			const MapVert q[6] = { c[0], c[1], c[3], c[0], c[3], c[2] };
+			memcpy(&v[i * 6], q, sizeof q);
+		}
+		ui_draw(NULL, v, N * 6, ring[r].rgba);
+	}
+}
+
 // 0x49c0f0 / 0x49dbd0: a program marks the map; the map screen plays the marks by itself and the
 // program goes on once it has closed.
 static int s_mark_mode = -1;
@@ -4540,7 +4574,7 @@ static void host_figure(int status, float x, float y, float z, float yaw, float 
 static const ProgHost s_prog_host = {
 	host_message, host_message_open, host_panel, host_picture, host_fade, host_fade_done, host_se,
 	host_player_get, host_player_set, host_walk_to, host_demo, host_save_menu, host_flashlight,
-	host_game_end, host_damage, host_map_mark, host_sheet, host_sprite, host_figure,
+	host_game_end, host_damage, host_map_mark, host_sheet, host_sprite, host_figure, host_picture_mark,
 };
 
 // New game: the PC version opens in the observation deck restroom (stage 2, er01). James stands
@@ -5277,7 +5311,7 @@ static bool pause_update(u32 down)
 	}
 	if (!s_paused) {
 		if ((down & KEY_START) && !s_msg_page && !s_save_prompt && !s_inv_open && !s_warp_pending &&
-		    !screens_open()) {
+		    !screens_open() && !prog_can_skip()) {
 			pause_reopen(0);
 			sfx_play(SFX_MENU_OK, 1.0f, 0.0f);
 			return true;
@@ -6014,6 +6048,7 @@ static u32 draw_top(const PictureTarget* t, const C3D_Mtx* proj, const C3D_Mtx* 
 		if (s_pic_shown)
 			draw_picture(ortho);
 		draw_sprites();
+		draw_picture_mark();
 		map_draw();
 		inventory_draw_top();
 		memos_draw_top();
@@ -7064,7 +7099,7 @@ int main(void)
 				touchui_menu_close(TOUI_CHOICE);
 		}
 		static int s_sub_serial = -1;
-		if (demo_active() || (s_free_voice && !s_msg_page && !s_save_prompt)) {
+		if (demo_active() || prog_can_skip() || (s_free_voice && !s_msg_page && !s_save_prompt)) {
 			int serial;
 			const char* sub = demo_subtitle(&serial);
 			if (!s_opt.subtitles)
@@ -7074,7 +7109,7 @@ int main(void)
 				// a scene: black with Skip below (and its subtitle, with Messages on the bottom); a voice
 				// over the game: its subtitle alone, the taps left to the game (port/UI.md)
 				static const TouiButton skip[1] = { { "Skip", KEY_START } };
-				bool scene = demo_active();      // (a voice over the game cannot be skipped)
+				bool scene = demo_active() || prog_can_skip();   // (a voice over the game cannot be skipped)
 				bool top = s_msg_top && font_ready();
 				if (scene)
 					touchui_box(top ? "" : (sub ? sub : ""), skip, 1);

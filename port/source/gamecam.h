@@ -41,6 +41,12 @@ float gamecam_fov(void);       // radians
 // The PC camera is on a shot the game sets itself: an event road of the .cam data or a camera a
 // stage program placed (user camera or watch). The port's behind camera leaves those to it.
 bool gamecam_scripted(void);
+// The stage's code or a program sets the shot itself, as it must do every frame it wants it changed:
+// vcSetEventCamParamRefView (0x51ced0) with its warp flag, from eye towards at, turned by roll. The
+// shot stays until gamecam_event_end, vcReturnPreAutoCamWork(1) (0x51d170), or a camera reset. stage:
+// the caller's, so a shot asked for in the frame a door leaves the stage is dropped.
+void gamecam_event_view(int stage, const float eye[3], const float at[3], float roll);
+void gamecam_event_end(void);
 
 // James rows the boat (his status bit 0x20000): the camera takes the PC's boat parameters.
 void gamecam_on_boat(bool on);

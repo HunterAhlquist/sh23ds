@@ -454,6 +454,7 @@ static int s_demo_no;                // DAT_01f7d3c4 as the program set it this 
 
 bool prog_running(void) { return s_running; }
 bool prog_player_locked(void) { return s_running && s_p.locked; }
+bool prog_can_skip(void) { return s_running && s_p.can_skip; }
 
 void prog_abort(void)
 {
@@ -529,6 +530,8 @@ bool prog_update(u32 down, u32 held, float dt)
 
 void p_lock(Prog* p, bool on) { p->locked = on; }
 void p_fade(int type) { if (s_host.fade) s_host.fade(type); }
+bool p_fade_done(void) { return !s_host.fade_done || s_host.fade_done(); }
+void p_picture_mark(float x, float y) { if (s_host.mark) s_host.mark(x, y); }
 void p_se(int id) { if (s_host.se) s_host.se(id); }
 void p_panel(const char* text) { if (s_host.panel) s_host.panel(text); }
 void p_picture_hide(void)

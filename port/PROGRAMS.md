@@ -1298,7 +1298,7 @@ Snow White, Little Mermaid, Cinderella.
 | 1 | 0x579220 | EvProgItemPutForShelf | (item menu) | puts the chosen item on the shelf | done by program 6's panel |
 | 2 | 0x579420 | EvProgUseHotel204Key | 27 | key to 204 used | ported |
 | 3 | 0x579440 | EvProgUseHotelElevatorKey | 53 | employee elevator key used | ported |
-| 4 | 0x57a790 | EvProgElvatorButton | 12 | the employee elevator's six buttons; the third goes down (flag 21) unless the buzzer (401) is on | ported |
+| 4 | 0x57a790 | EvProgElvatorButton | 12 | the employee elevator's six buttons (3, 2, 1, B, open, close); the third goes down (flag 21) unless the buzzer (401) is on; the car's doors (`evj`, 300 a second, open from 0x57a410 unless 447) shut and open with it | ported |
 | 5 | 0x579500 | EvProgGetBaggageInShelf | 16 | takes everything back off the shelf | ported |
 | 6 | 0x5796e0 | EvProgPutBaggageForShelf | 17 | "Put an item on the shelf?", then a panel of the items that weigh (flag 416 while open) | ported |
 | 7 | 0x57ac90 | EvProgUseFishKey | 7 (use item 47) | the bag opens, key to 204 (item 44) | ported |
@@ -1329,8 +1329,8 @@ picked by FlagInit's flags 406..410; EvStageInit puts each drum one to seven let
 
 | # | PC | PS2 name | events | what it does | status |
 |---|---|---|---|---|---|
-| 1 | 0x5777f0 | EvProgOpenElevatorWater | 0 | the flooded elevator: the fourth button drains the water (478, 501, 502, 2219, 479), the fifth sets 22 and the door event takes James up | ported |
-| 2 | 0x5775f0 | (none) | 2 enter | returns 1 (flag 480) | ported |
+| 1 | 0x5777f0 | EvProgOpenElevatorWater | 0 | the flooded elevator: James is shut in the car, seen from its ceiling, until the fourth button (B) rides it down (478), its doors open (501) and the water comes in (502, 2219, 479); the fifth (open doors) sets 22 and the door event takes him back out on 2F. 0x577690 keeps the wall 0x8cb7a0 (478), the shut doors `evk` (479) and the view 0x8cb968; 0x577600 sets the room up on the way in | ported |
+| 2 | 0x5775f0 | (none) | 2 enter | James steps out: the camera goes back to its own work (`vcReturnPreAutoCamWork(1)`, flag 480) | ported |
 
 ### Stage 44 Stg_hotel_1f_b (0x8cad68)
 
@@ -1568,9 +1568,11 @@ case, collision and a floor under James. What stood out:
   ending score), but James' weapons cannot hit her, so the damage he does her stays 0.
 * The boat (see Stage 38) has no oar splashes (Effect2 water class 0x12) and no hand set for the
   oars; the lake's ambient sound and the hotel pier's fixed camera (0x57eeb0) are not ported.
-* The hotel elevators, the trunk and the tombstone take the D-pad for the PC's cursor; their
-  layouts (which button is which on the still) follow the PC's button tables but were not checked
-  against the pictures.
+* The hotel elevators, the trunk and the tombstone take the D-pad for the PC's cursor. The
+  elevators ring the button it is on in the picture (the places of the PC's hit tables 0x8cb9ac and
+  0x8cd220) and name each one below (3, 2, 1, B, open doors, close doors), which the PC does not; the
+  trunk's and the tombstone's layouts follow the PC's button tables but were not checked against the
+  pictures.
 * Stages 57 and 58 are reconstructed (see above); if the decrypted code is ever available, check
   which message the two look events in ma77 should give.
 * The save screen has the PC's picture, texts and file rows but not the delete option nor the

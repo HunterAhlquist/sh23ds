@@ -65,12 +65,12 @@ static float s_play = -1.0f;      // seconds into the music box's tune, < 0 when
 
 // Bones the stage code moves (the labyrinth lift's gates, 0x5831aa; the endings' falling stairs,
 // 0x440470): added to the bone's place.
-static struct { int kind, bone; float d[3]; } s_bone[12];
+static struct { int kind, bone; float d[3]; } s_bone[16];
 
 void stagemdl_bone_move(int kind, int bone, float dx, float dy, float dz)
 {
 	int k = 0;
-	while (k < 11 && s_bone[k].kind && !(s_bone[k].kind == kind && s_bone[k].bone == bone))
+	while (k < 15 && s_bone[k].kind && !(s_bone[k].kind == kind && s_bone[k].bone == bone))
 		k++;
 	s_bone[k].kind = kind, s_bone[k].bone = bone;
 	s_bone[k].d[0] = dx, s_bone[k].d[1] = dy, s_bone[k].d[2] = dz;

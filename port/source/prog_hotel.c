@@ -6,6 +6,7 @@
 #include "bgm.h"
 #include "stagemdl.h"
 #include "boat.h"
+#include "gamecam.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -429,22 +430,70 @@ static int s41_put_for_shelf(Prog* p) { (void)p; return 1; }
 static int s41_use_204_key(Prog* p) { return p_item_use(p, 0x2c, 0xe, 0x4a3b); }
 static int s41_use_elevator_key(Prog* p) { return p_item_use(p, 0x2d, 0xf, 0x4a3b); }
 
-static void button_panel(int sel, int n)
+// The hotel lifts' two panels are the same plate: six buttons, whose places on the still the PC keeps
+// at 0x8cb9ac and 0x8cd220 (sprite units from its middle).
+#define LIFT_BUTTONS 6
+static const float s_lift_at[LIFT_BUTTONS][2] = {
+	{ 107.0f, -89.6f }, { 107.0f, -30.7f }, { 107.0f, 26.7f }, { 107.0f, 82.2f }, { 67.2f, 171.9f }, { 129.1f, 171.9f },
+};
+
+// The D-pad picks a button where the PC has a free pointer (mouse or stick, 0x4a25c0) and tests how
+// near a button it is: the one picked is ringed on the still and named as the plate has it.
+static void lift_cursor(Prog* p)
 {
-	char buf[200];
-	int k = snprintf(buf, sizeof buf, "\n   %s ", tr("Buttons"));
-	for (int i = 0; i < n; i++)
-		k += snprintf(buf + k, sizeof buf - k, "%c%d%c", sel == i ? '[' : ' ', i + 1, sel == i ? ']' : ' ');
-	snprintf(buf + k, sizeof buf - k, "\n\n\n\n\n\n\n   D-pad: button  A: press  B: leave");
+	int* sel = &p->work[1];
+	if (p->down & (KEY_DUP | KEY_DLEFT)) *sel = (*sel + LIFT_BUTTONS - 1) % LIFT_BUTTONS;
+	if (p->down & (KEY_DDOWN | KEY_DRIGHT)) *sel = (*sel + 1) % LIFT_BUTTONS;
+	const char* name[LIFT_BUTTONS] = { "3", "2", "1", "B", tr("Open doors"), tr("Close doors") };
+	char buf[240];
+	int k = snprintf(buf, sizeof buf, "\n   %s\n", tr("Buttons"));
+	for (int i = 0; i < LIFT_BUTTONS; i++)
+		k += snprintf(buf + k, sizeof buf - k, " %c %s\n", *sel == i ? '>' : ' ', name[i]);
+	snprintf(buf + k, sizeof buf - k, "\n   D-pad: button  A: press  B: leave");
 	p_panel(buf);
+	p_picture_mark(s_lift_at[*sel][0], s_lift_at[*sel][1]);
 }
 
-// D-pad moves the cursor the PC's mouse / stick drives over the still (gPuzzleCursor*).
-static void button_cursor(Prog* p, int n)
+// Their doors, two leaves the stage code slides along z (0x57a4a0, 0x577690): models 0x556 and 0x519.
+static float s_doors_2f;         // 0x1d85f48, the employee elevator's: 300 open, 0 shut
+static float s_doors_water;      // 0x1d85d40, the flooded one's: 250 shut, 0 open
+static float s_doors_speed;      // 0x1d85d3c
+
+// The flooded lift's shots (0x8cb968, 0x8cb934): down on James from the car's ceiling, and the ride.
+static void water_lift_view(int stage, bool ride)
 {
-	if (p->down & (KEY_DUP | KEY_DLEFT)) p->work[1] = (p->work[1] + n - 1) % n;
-	if (p->down & (KEY_DDOWN | KEY_DRIGHT)) p->work[1] = (p->work[1] + 1) % n;
-	button_panel(p->work[1], n);
+	static const float eye[2][3] = { { -15060.0f, -1350.0f, -56620.0f }, { -15150.0f, -840.0f, -56190.0f } };
+	static const float at[2][3] = { { -15060.1846f, -1349.01917f, -56619.9375f }, { -15150.6689f, -839.61731f, -56190.6367f } };
+	gamecam_event_view(stage, eye[ride], at[ride], ride ? 0.441785991f : 0.515416026f);
+}
+
+// The stages' room functions, once as James comes in (0x57a410, 0x577600).
+void prog_hotel_room_enter(int stage, int room)
+{
+	if (stage == 41 && room == 0x9d)
+		s_doors_2f = p_flag(447) ? 0.0f : 300.0f;
+	if (stage == 43 && room == 0xb8) {
+		s_doors_water = p_flag(479) ? 0.0f : 250.0f;
+		static const u16 marks[] = { 2218, 2227, 2228, 2229, 2230, 2231, 2233 };   // FLAGW_2208 |= 0x2f80400
+		for (u32 i = 0; i < sizeof marks / sizeof *marks; i++)
+			p_set(marks[i]);
+	}
+}
+
+// Their part of every frame, while a program runs too (0x57a4a0, 0x577690).
+void prog_hotel_lift_tick(int stage, int room)
+{
+	if (stage == 41 && room == 0x9d) {
+		stagemdl_bone_move(0x556, 0, 0.0f, 0.0f, s_doors_2f);
+		stagemdl_bone_move(0x556, 1, 0.0f, 0.0f, -s_doors_2f);
+	}
+	if (stage == 43 && room == 0xb8) {
+		// shut in the car until the fourth button: its wall is in stagewalls.c
+		if (!p_flag(478))
+			water_lift_view(stage, false);
+		stagemdl_bone_move(0x519, 0, 0.0f, 0.0f, -s_doors_water);
+		stagemdl_bone_move(0x519, 1, 0.0f, 0.0f, s_doors_water);
+	}
 }
 
 // 0x57a790 EvProgElvatorButton: the employee elevator. Of its six buttons (0x579460) the third
@@ -459,7 +508,7 @@ static int s41_elevator(Prog* p)
 		p->step = 7;
 		// fallthrough
 	case 7:
-		button_cursor(p, 6);
+		lift_cursor(p);
 		if (p->down & KEY_A) {
 			p_se(0x4a49);
 			if (p->work[1] == 2 && !p_flag(401)) {
@@ -476,9 +525,11 @@ static int s41_elevator(Prog* p)
 		if (p_flag(401))
 			PROG_JUMP(p, 0x1e);
 		PROG_JUMP(p, 0xd);
-	case 0x17:                      // doors close, the car starts (about a second)
-		if (!p_wait(p, 1.0f))
+	case 0x17:                      // the doors shut in a second (300 a second), the car starts
+		s_doors_2f -= p->dt * 300.0f;   // 0x69f3dc
+		if (s_doors_2f >= 0.0f)
 			return 0;
+		s_doors_2f = 0.0f;
 		p_se(0x4a43);
 		p->timer = 0.0f;
 		p->step = 0x18;
@@ -497,8 +548,9 @@ static int s41_elevator(Prog* p)
 		p->timer = 0.0f;
 		p->step = 0x1b;
 		// fallthrough
-	case 0x1b:
-		if (!p_wait(p, 1.0f))
+	case 0x1b:                      // and open again
+		s_doors_2f += p->dt * 300.0f;
+		if (s_doors_2f <= 300.0f)
 			return 0;
 		p_set(21);                      // gGameFlag |= 0x200000: the stage's door event goes down
 		PROG_JUMP(p, 0xd);
@@ -793,11 +845,27 @@ static const ProgFn s_stage42[6] = { NULL, s42_use_stair_key, s42_use_312_key, s
 
 // ================================================================ stage 43 Stg_hotel_bf_b (0x8cb840)
 
-// 0x5777f0 EvProgOpenElevatorWater: the flooded elevator (buttons 0x577540). The fourth button
-// starts the car with James inside and the water drains (478, then 501, 502, 2219, and 479 once the
-// level is 0); the fifth sets 22 and the stage's door event takes him up.
+// The flooded lift's doors slide open: 250 a second faster every second (0x6a91d4), up to 200 (0x6a7920).
+static void water_doors_open(float dt)
+{
+	s_doors_speed += dt * 250.0f;
+	if (s_doors_speed > 200.0f)
+		s_doors_speed = 200.0f;
+	s_doors_water -= dt * s_doors_speed;
+	if (s_doors_water < 0.0f)
+		s_doors_water = 0.0f;
+}
+
+// 0x5777f0 EvProgOpenElevatorWater: the flooded elevator (buttons 0x577540). James stands in it on 2F
+// with the doors shut (0x577690: the view from the ceiling and the wall at the doors until 478). The
+// fourth button, B, takes the car down (478); the doors open, the water runs in (501, then 502 from the
+// water itself, water.c class 39) and the way out is clear (2219, 479). The fifth opens the doors where
+// the car is: it sets 22 and the stage's door event puts James back on 2F. START skips the ride, as the
+// PC's skip key does (0x935880).
 static int s43_elevator_water(Prog* p)
 {
+	bool skip = p->can_skip && (p->down & KEY_START);
+	p->can_skip = p->step == 0x10 || p->step == 0x1c || p->step == 0x1d;
 	switch (p->step) {
 	case 0:
 		p_lock(p, true);
@@ -805,8 +873,8 @@ static int s43_elevator_water(Prog* p)
 		p_picture_show("htl_p_htl_elevator_2");
 		p->step = 7;
 		// fallthrough
-	case 7: {
-		button_cursor(p, 6);
+	case 7:
+		lift_cursor(p);
 		if (p->down & KEY_B) {
 			p_panel(NULL);
 			PROG_JUMP(p, 0xd);
@@ -825,35 +893,96 @@ static int s43_elevator_water(Prog* p)
 		p_panel(NULL);
 		p_picture_hide();
 		p_se(0x4a43);
+		p_fade(1);
+		PROG_JUMP(p, 0x11);
+	case 0x11: {
+		if (!p_fade_done())
+			return 0;
 		float pos[3], yaw;              // the PC sets x, z and yaw only (jms + 0x1c, 0x24, 0x30)
 		p_player(pos, &yaw);
 		p_place(-15046.85f, pos[1], -56599.02f, -1.525869f);
 		p_set(478);                     // FLAGW_448 |= 0x40000000
+		p_fade(4);
 		p->timer = 0.0f;
-		p->step = 0x10, p->sub = 0;
+		p->step = 0x10;
 	}
 		// fallthrough
-	case 0x10:
-		if (!p_wait(p, 6.0f + 4.5f))    // _DAT_0069f324, _DAT_007117a4
+	case 0x10:                          // going down
+		water_lift_view(p->stage, true);
+		if (!skip && !p_wait(p, 6.0f))  // _DAT_0069f324
 			return 0;
+		sfx_stop(0x4a43);
+		if (skip) {
+			p_fade(2);
+			PROG_JUMP(p, 6);
+		}
 		p_se(0x4a44);
+		s_doors_speed = 0.0f;
+		p->work[2] = 0;
+		p->timer = 0.0f;
+		p->step = 0x1c;
+		// fallthrough
+	case 0x1c:                          // it stands; the doors begin to open after four seconds
+		water_lift_view(p->stage, true);
+		if (skip) {
+			sfx_stop(0x4a44);
+			p_fade(2);
+			PROG_JUMP(p, 6);
+		}
+		if (!p_wait(p, 4.0f))           // _DAT_006318a4
+			return 0;
+		if (!p->work[2]) {
+			p->work[2] = 1;
+			p_se(0x4a42);
+		}
+		water_doors_open(p->dt);
+		if (p->timer <= 4.5f)           // _DAT_007117a4
+			return 0;
+		PROG_JUMP(p, 0x1d);
+	case 0x1d:                          // the water comes in
+		p_set(501);                     // FLAGW_480 |= 0x200000
+		water_lift_view(p->stage, false);
+		water_doors_open(p->dt);
+		if (skip) {
+			p_fade(2);
+			PROG_JUMP(p, 6);
+		}
+		// 502 is the water's own; 3DS-only: the program goes on without it if none is drawn
+		if (!p_wait(p, 4.5f + 10.0f) && (s_doors_water > 0.0f || !p_flag(502)))
+			return 0;
+		PROG_JUMP(p, 6);
+	case 6:
+		if (!p_fade_done())
+			return 0;
+		water_lift_view(p->stage, false);
 		p_set(501);                     // FLAGW_480 |= 0x600000
 		p_set(502);
+		s_doors_water = 0.0f;
+		p_fade(4);
 		p_set(2219);                    // FLAGW_2208 |= 0x800
-		p_set(479);                     // FLAGW_448 |= 0x80000000: the water is gone
 		// fallthrough
 	case 0xd:
 	default:
+		if (s_doors_water == 0.0f) {
+			p_set(479);                 // FLAGW_448 |= 0x80000000
+			p_enemy_list();             // the PC wakes character 0xe5 outside (enemy.c spawn_list)
+		}
 		p_picture_hide();
 		p_lock(p, false);
 		return 1;
 	}
 }
 
-// 0x5775f0: returns 1.
-static int s43_nothing(Prog* p) { (void)p; return 1; }
+// 0x5775f0: James has stepped out of the car, and the room's own camera takes over from the shot above
+// (0x51d170, vcReturnPreAutoCamWork).
+static int s43_out_of_lift(Prog* p)
+{
+	(void)p;
+	gamecam_event_end();
+	return 1;
+}
 
-static const ProgFn s_stage43[3] = { NULL, s43_elevator_water, s43_nothing };
+static const ProgFn s_stage43[3] = { NULL, s43_elevator_water, s43_out_of_lift };
 
 // ================================================================ stage 44 Stg_hotel_1f_b (0x8cad68)
 

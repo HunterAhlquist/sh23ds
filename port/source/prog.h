@@ -162,6 +162,8 @@ typedef struct {
 	// A program's own character (0x48fcc0 kind 0x200, the Lying Figure) at a place with an
 	// enemy status; status -1 takes it away again (0x53a350), -2 starts reading its model
 	void (*figure)(int status, float x, float y, float z, float yaw, float delay);   // delay: seconds before it comes
+	// A ring on the still round a place in sprite units, until the still goes or another place is given
+	void (*mark)(float x, float y);
 } ProgHost;
 
 void prog_init(const ProgHost* host);
@@ -196,6 +198,7 @@ void prog_start(int stage, int prog_no, int flag);
 bool prog_running(void);
 // While the program runs and has James in event mode the player does not move.
 bool prog_player_locked(void);
+bool prog_can_skip(void);       // the program shows something START skips: no pause then, and a Skip button
 // Runs one frame. down/held are this frame's keys (for choices and puzzles). Returns true while the
 // game stays in event mode (the program has not finished).
 bool prog_update(u32 down, u32 held, float dt);

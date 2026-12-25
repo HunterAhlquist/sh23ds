@@ -146,10 +146,32 @@ bool gamecam_scripted(void)
 	return r && r->rd_type == VC_RD_TYPE_EVENT;
 }
 
+// Set at the next update, after a reset the same frame asked for (James put somewhere in the room).
+static struct { bool on; int stage; float eye[4], at[4], roll; } s_event;
+
+void gamecam_event_view(int stage, const float eye[3], const float at[3], float roll)
+{
+	s_event.on = true;
+	s_event.stage = stage;
+	memcpy(s_event.eye, eye, 3 * sizeof(float));
+	memcpy(s_event.at, at, 3 * sizeof(float));
+	s_event.roll = roll;
+}
+
+void gamecam_event_end(void)
+{
+	s_event.on = false;
+	if (sh2cam_work())
+		vcReturnPreAutoCamWork(1);
+}
+
 void gamecam_update(const GameCamPlayer* p, float dt, bool far_view, C3D_Mtx* view, float* fovy)
 {
 	if (!s_started)
 		gamecam_reset(p);
+	if (s_event.on && s_event.stage == p->stage)
+		vcSetEventCamParamRefView(s_event.eye, NULL, s_event.at, NULL, s_event.roll, 1);
+	s_event.on = false;
 	SH2CamInput in;
 	memset(&in, 0, sizeof in);
 	in.frame_ticks60 = dt * 60.0f;          // elapsed 60 Hz ticks, as the PC's SetFrameRate

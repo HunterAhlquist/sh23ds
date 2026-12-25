@@ -6868,6 +6868,8 @@ static void spawn_list(int stage, const Collision* col)
 			continue;
 		if (!condition_ok(l->cond) || (id >= 0 && script_replaces(stage, id)))
 			continue;
+		if (stage == 43 && id == 0xe5 && !ev_flag(479))
+			continue;        // 0x577600 keeps it out of play until the flooded lift's ride is over (0x5777f0)
 		int slot = -1;
 		bool present = false;
 		for (int k = 0; k < ENEMY_MAX; k++) {

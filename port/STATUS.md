@@ -487,6 +487,10 @@ Ordered by weight. Each line names where the work starts.
 - The stairwell Pyramid Head's exit (`red_leave`, 0x4c05e0): on the last stretch he goes down into the
   water at 500 a second (+0x38); that +0x10 bit 1 is what lets go of the floor is assumed, its test
   was not found. The fight's end leaves out 0x4c0b00's flag bit 8.
+- The flooded hotel elevator's ride (0x5777f0, `s43_elevator_water`) waits for the water to have come in
+  (flag 502, set by the water's own code) but goes on after 10 seconds without it, a guard of the port's
+  for frames that are not drawn. Both hotel elevators' panels ring and name the button the D-pad is on;
+  the PC has a pointer and no names.
 - The hotel Pyramid Heads' thrust (`thrust_hit`, attack 55) runs along the spear (bone 36, 0x53c830,
   0x544170) at this frame's place; the PC's goes to the tip of the frame before and stops at a wall.
 - The endings' stairwell collapse (0x440470) and walls (0x440ad0) are ported but untested while

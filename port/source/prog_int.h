@@ -8,6 +8,7 @@ typedef struct Prog {
 	int flag;             // event rslt1 & 0x3fff, set when the program returns nonzero
 	bool flag_set;        // ev_prog_flag_set (PC 0x1f7d554): a program clears it to end without the flag
 	bool locked;          // JmsEventMode(jms, 1): player control off
+	bool can_skip;        // START (the PC's skip key, 0x935880) ends what the program shows now
 	int step, sub;        // ev_p_step (0x1f7d548), ev_s_step (0x1f7d544)
 	float timer;          // 0x1f7d564
 	int answer;           // last yes / no answer (0 yes), like the PC's MesState() after a question
@@ -31,6 +32,8 @@ extern const ProgStage prog_prison_stages[];    // stages 28..37 (prog_prison.c)
 extern const ProgStage prog_hotel_stages[];     // stages 38..52 (prog_hotel.c)
 extern const ProgStage prog_wish_stages[];      // stages 53..58 (prog_wish.c)
 void prog_hotel_tick(int stage);
+void prog_hotel_room_enter(int stage, int room);   // the lifts' doors, and the view in the flooded one
+void prog_hotel_lift_tick(int stage, int room);
 // SeCallPosDistanceF (0x516ae0) with flag 8: a sound the stage code keeps while James is in the room
 // (prog_stagefn.c). at NULL: in the middle; full (flag 4): at its level whatever the distance.
 void prog_keep_play(int id, float level, const float* at, bool full);
@@ -85,6 +88,8 @@ int p_wait(Prog* p, float seconds);                 // timer on p->timer
 void p_lock(Prog* p, bool on);                      // JmsEventMode
 void p_picture_hide(void);                          // 0x4a24e0
 void p_fade(int type);
+bool p_fade_done(void);                             // 0x4ee820
+void p_picture_mark(float x, float y);              // rings a place on the still (3DS-only: the PC's pointer)
 void p_se(int id);
 void p_demo_number(int n);                          // DAT_01f7d3c4 = n, every frame the program wants it
 void p_bgm_page(int page);                          // FUN_005155e0

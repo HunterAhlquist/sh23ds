@@ -502,6 +502,7 @@ static void room_enter(int stage, int room)
 		s_after_load_sfx = 0;
 	}
 	keep_clear();
+	prog_hotel_room_enter(stage, room);
 	if (stage == 22 && room == 0x4c)    // 0x58bf90
 		s_h22_t = frand() * 8.0f + 2.0f;
 	switch (stage) {
@@ -881,6 +882,7 @@ void prog_stagefn_tick(int stage, float dt)
 		if (s_keep[i].id)
 			s_keep[i].t += dt;
 	npc_tick(dt);
+	prog_hotel_lift_tick(stage, room);
 	prog_stagesnd_tick(stage, room, pos, yaw, dt);
 	switch (stage) {
 	case 12:
