@@ -710,6 +710,36 @@ alpha-blended sprites can cover most of the top screen several times over, and e
 is drawn twice into the stencil buffer. They are the first things to turn down if a console shows
 frames over budget that Azahar does not.
 
+### Settings the GPU misses
+
+On a New 3DS XL a draw is sometimes blended the way the draw before it was, although its own settings stand in the
+command list. Found 2026-12-24 in the hotel fight (ru25): the smoke at the gun, drawn right after the blood, was black for
+single frames (4 of 603 with `pt compare -40`), because it was subtracted like the blood. How that is known: the command
+lists and vertices of a right and a wrong frame were the same bit for bit; with the blood set to add, the wrong puff
+came out bright; with the blood's fog set to red, nothing turned red. Azahar never shows it.
+
+What helps is sending the settings a second time before the draw. citro3d sends blending, depth, stencil and culling together
+(`C3Di_EffectBind`), so `framegpu.c` wraps `C3D_DrawArrays` and `C3D_DrawElements` and sends them twice whenever they
+changed, for every draw of the port. The same frozen frames, by turns with and without it, on the console:
+
+| | without | with |
+| --- | --- | --- |
+| as the game draws, frames with a wrong puff | 1 of 180 | 0 of 180 |
+| with the command list split right after the smoke, which brings it on | 62 of 180, 9 more by a few pixels | 0 of 180 |
+| the fight, ten frames in a row (`phst2`: 67 views before, 181 after) | 4 of 603 | 0 of 1,629 |
+
+It costs about 0.15 ms of CPU time in the slow street of cc53 and no GPU time that shows (16.65 ms in place of 16.61 at the
+slowest view). 44 lit room views on the console compare as before, and on Azahar 78 views are the same with and without it.
+
+Also tried: writing the framebuffer's caches back before the settings cures the puff too (0 of 140), but makes the GPU wait;
+writes of nothing after the settings (5 of 40 wrong), writing the caches back after them (11 of 40; as it was 6 of 40) and a split of the
+list before them do not.
+
+With `GPUOPT_ACCESS` off (`gpuopt` without 16, not how the game runs) the character shadows could be missing for whole
+frames, the darkening quad without effect. Settings sent twice made that rarer (60 of 100 frames in place of 99), not rare, so
+another cause is left there. With it on: 0 of 400. The test's plain way (`gpuopt` 0) lost them in 4 of 67 views before and in none
+of 181 since.
+
 ### Per-part timing
 
 With `perflog 1` every 60-frame line is followed by a `parts` line, for example in the town:

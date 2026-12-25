@@ -335,14 +335,6 @@ Ordered by weight. Each line names where the work starts.
 
 ### 1. Real hardware
 
-- **Smoke and shadows flicker for single frames in a heavy fight, on the console only; cause unknown.** Ten frames in a row
-  of the same moment, drawn as the game draws them (`pt compare -N`, New 3DS XL, 2026-12-24): in 67 views of the two
-  Pyramid Heads (ru25) 4 of 603 frames differ from the first, in 2 views, by up to 2,544 pixels; the puff at the gun is near
-  black in place of pale. In the test's plain way (`gpuopt` 0) all shadows were missing at times. The volumes sent were the same
-  bit for bit in pictures with and without them. With every wall of the volumes (`gpuopt` 95) it is more frequent, 13 of 441
-  frames in 3 of 49 views. Firing in a room without enemies: 1 of 1,188, by 3 pixels. Azahar never shows it. Not the cure:
-  a split of the command list before the darkening quad and before the effects, so that the GPU is idle (18 of 342 frames), and
-  writing back and emptying the framebuffer's caches there (a room without enemies then lost parts of its shadows).
 - A New 3DS pass with `perflog`: frame and GPU time in the town, fog rooms, shadow rooms and the busiest
   hospital rooms; core 2 for audio; audio gaps; SD read and tile load times; movie decoding and the Y2R
   line nudge (TESTING.md, "On a console").

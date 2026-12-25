@@ -1,3 +1,4 @@
+#include <string.h>
 #include "framegpu.h"
 #include "gpufree.h"
 #include "gpusync.h"
@@ -251,6 +252,69 @@ void tex_units_off(C3D_Tex* t0, C3D_Tex* t1)
 	C3D_TexBind(0, t0);              // has citro3d set the units again before the next draw
 }
 
+// ---------------------------------------------------------------- the fragment settings, sent twice
+//
+// A New 3DS' GPU sometimes draws with the blending of the draw before, although the new one's settings
+// were in the list: the smoke at the gun with the blood's subtraction, so black for one frame
+// (2026-12-24: the lists and vertices of right and wrong frames were the same bit for bit, and with the
+// blood set to add the wrong puff was bright). Sent a second time they arrive: port/PERFORMANCE.md,
+// "Settings the GPU misses". Azahar never misses one. So a draw whose blending, depth, stencil or culling
+// changed (citro3d sends them together, C3Di_EffectBind) has them sent twice, for every draw of the port
+// (the Makefile's --wrap).
+
+extern u32 __C3D_Context[];              // citro3d's state, 0x2d0 bytes
+extern void C3Di_UpdateContext(void);
+static int s_fx_at = -1;                 // the word and the bit in it that mark these settings as changed
+static u32 s_fx_bit;
+
+static void find_fx_flag(void)
+{
+	enum { WORDS = 0x2d0 / 4 };
+	u32 was[WORDS];
+	C3D_BlendingColor(0);                // nothing in the port blends with the constant colour
+	C3Di_UpdateContext();
+	memcpy(was, __C3D_Context, sizeof was);
+	C3D_BlendingColor(0);
+	for (int i = 0; i < WORDS; i++)
+		if (__C3D_Context[i] != was[i]) {
+			s_fx_at = i;
+			s_fx_bit = __C3D_Context[i] ^ was[i];
+			return;
+		}
+	s_fx_at = 0;                         // not found: s_fx_bit stays 0 and everything goes out once
+}
+
+static bool fx_changed(void)
+{
+	if (s_fx_at < 0)
+		find_fx_flag();
+	return __C3D_Context[s_fx_at] & s_fx_bit;
+}
+
+// What is set so far goes out, the fragment settings again with the next draw
+static void send_state(void)
+{
+	u32 fx = fx_changed() ? s_fx_bit : 0;
+	C3Di_UpdateContext();
+	__C3D_Context[s_fx_at] |= fx;
+}
+
+void __real_C3D_DrawArrays(GPU_Primitive_t primitive, int first, int size);
+void __wrap_C3D_DrawArrays(GPU_Primitive_t primitive, int first, int size)
+{
+	if (fx_changed())
+		send_state();
+	__real_C3D_DrawArrays(primitive, first, size);
+}
+
+void __real_C3D_DrawElements(GPU_Primitive_t primitive, int count, int type, const void* indices);
+void __wrap_C3D_DrawElements(GPU_Primitive_t primitive, int count, int type, const void* indices)
+{
+	if (fx_changed())
+		send_state();
+	__real_C3D_DrawElements(primitive, count, type, indices);
+}
+
 void frame_access(int what)
 {
 	static int now = FA_ALL;
@@ -260,8 +324,7 @@ void frame_access(int what)
 	now = what;
 	// what is set so far goes out first, a new target's own access bits among it (citro3d's
 	// C3Di_FrameBufBind, before the first draw on it), then the caches are written back and emptied
-	extern void C3Di_UpdateContext(void);
-	C3Di_UpdateContext();
+	send_state();
 	u32 depth = fb->depthBuf ? fb->depthMask : 0;
 	u32 p[4] = { what & FA_COLOR_READ ? fb->colorMask : 0, fb->colorMask, what & FA_DEPTH_READ ? depth : 0,
 	             what & FA_DEPTH_WRITE ? depth : 0 };
