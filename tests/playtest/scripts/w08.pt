@@ -165,6 +165,7 @@ pt until flag 333 1 30
 pt kill 120 8000
 pt until flag 335 1 60
 pt idle
+pt expect bodies 1
 pt noenemies 1
 pt ev 14
 pt expect stage 36

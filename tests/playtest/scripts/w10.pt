@@ -48,6 +48,7 @@ pt kill 120 8000
 pt until flag 483 1 120
 pt idle
 pt expect flag 484 1
+pt expect bodies 2
 pt noenemies 1
 pt ev 9
 pt expect item 72 1

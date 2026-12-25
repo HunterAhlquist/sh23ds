@@ -3,6 +3,7 @@
 #include "stagefog.h"
 #include "i18n.h"
 #include "sfx.h"
+#include "enemy.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -417,6 +418,8 @@ static int s09_first_meet_trihead(Prog* p)
 		// "ChangeClosetSpawn" (Patches/ChangeClosetSpawn.cpp, zlib licence) moves him back into
 		// the closet (z -101525, yaw 0.3) so the player notices the key lying in there.
 		p_place(-21300.0f, 0.0f, -101525.0f, 0.3f);
+		enemy_make(6, 13, -21548.1f, -66.19f, -97828.0f, 3.14159f);      // the two Mannequins he left behind
+		enemy_make(7, 14, -21832.35f, -43.685f, -99490.0f, 3.14159f);    // (0x8e3bf0, 0x8e3c10)
 		p_set(91);                      // FLAGW_64 |= 0x8000000
 		p_lock(p, false);
 	PROG_END(p)
@@ -768,6 +771,7 @@ static int s12_apart_boss(Prog* p)
 	PROG_BEGIN(p)
 		p_set(529);                     // FLAGW_512 |= 0x20000
 	PROG_STEP(p, 0x16, p_demo(p, DEMO_APART_BOSS))
+		enemy_make(9, 13, 100242.953f, -1731.02f, -100380.953f, 0.0f);   // the Lying Figure he let go (0x8e2000)
 		p_lock(p, false);
 	PROG_END(p)
 }

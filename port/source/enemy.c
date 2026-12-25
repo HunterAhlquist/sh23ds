@@ -1718,6 +1718,23 @@ static void mark_killed(const Enemy* e)
 	s_killed[e->list_id >> 5] |= 1u << (e->list_id & 31);
 }
 
+// The bodies of the story (Enemy_List status 13 and 14: the Mannequins outside the closet, the Lying
+// Figure on the apartment stairs) are dead from the start, in a pose of their own (motions 30..32, set
+// by the init, 0x4c15c0 / 0x4c46c0) at the height they are given.
+static bool placed_body(const Enemy* e)
+{
+	return (e->kind == EN_KIND_SCU || e->kind == EN_KIND_MKN) && (e->status == 13 || e->status == 14);
+}
+
+static void place_body(Enemy* e, int motion)
+{
+	e->mlv = e->kind == EN_KIND_SCU ? SCU_DYING : MKN_DYING;
+	e->slv = 0;
+	e->radio = false;
+	anim_set(e, motion);
+	set_hp(e, 0.0f, 0.0f);
+}
+
 // 0x4a96c0 enDyingExec: the body stays where it fell. The PC can bring some back later (ctrl 6,
 // enWaitRegenerate); the port marks the Enemy_List id as killed instead.
 static void scu_dying(Enemy* e)
@@ -1725,10 +1742,12 @@ static void scu_dying(Enemy* e)
 	if (e->slv == 0) {
 		e->attacking = false;
 		e->vx = e->vz = 0.0f;
-		pose(e, A_LIE + e->lie);
-		if (e->kind == EN_KIND_SCU && e->type == 0x40)
-			ev_flag_set(41, true);       // the first monster, however it went down (0x4c6614)
-		mark_killed(e);
+		if (!placed_body(e)) {           // those keep their pose, and the PC never marks them killed
+			pose(e, A_LIE + e->lie);
+			if (e->kind == EN_KIND_SCU && e->type == 0x40)
+				ev_flag_set(41, true);   // the first monster, however it went down (0x4c6614)
+			mark_killed(e);
+		}
 		e->dead_flag = true;
 		e->slv = 1;
 	}
@@ -1955,6 +1974,8 @@ static void scu_update(Enemy* e, const EnPlayer* p, float dt)
 	}
 	float f0 = e->frame;
 	float adv = anim_step(e, dt);
+	if (placed_body(e))
+		return;
 	move_exec(e, adv, dt);
 	sounds(e, f0, dt);
 	acid(e, p, dt);
@@ -2467,6 +2488,8 @@ static void mkn_update(Enemy* e, const EnPlayer* p, float dt)
 	}
 	float f0 = e->frame;
 	float adv = anim_step(e, dt);
+	if (placed_body(e))
+		return;
 	move_exec(e, adv, dt);
 	sounds(e, f0, dt);
 }
@@ -2518,6 +2541,8 @@ static void mkn_init(Enemy* e, int status)
 		anim_set(e, 28);
 		e->lie = 1;
 		break;
+	case 13: place_body(e, 30); return;
+	case 14: place_body(e, 31); return;
 	default: break;
 	}
 	set_hp(e, scale * vitality[s_diff], scale * endurance[s_diff]);
@@ -6489,6 +6514,20 @@ static bool condition_ok(int cond)
 static bool s_load_now;            // room entry, behind the fade: a model loads at once
 static bool s_spawn_again;         // a spawn waited for its model's files: spawn_list again
 
+// Enemy_List rows a program made itself, where and how it says instead of the row (enemy_make): until
+// the room is entered again
+typedef struct { int id, status; float x, y, z, yaw; } Made;
+static Made s_made[4];
+static int s_nmade;
+
+static const Made* made_row(int id)
+{
+	for (int i = 0; i < s_nmade; i++)
+		if (s_made[i].id == id)
+			return &s_made[i];
+	return NULL;
+}
+
 static void want_model(int m, void (*want)(const char* path))
 {
 	const char* file = MODEL_FILE[m] ? MODEL_FILE[m] : MODEL_NAME[m];
@@ -6593,6 +6632,8 @@ static void scu_init(Enemy* e, int status)
 	case 7: e->type |= 0x10; e->mlv = SCU_CRAWL; break;
 	case 8: e->type |= 0x18; e->mlv = SCU_WAITCAR; anim_set(e, A_LIE); size_lying(e, true); break;
 	case 0x12: e->type |= 0x20; e->type |= 0x10; e->mlv = SCU_CRAWL; break;
+	case 13: place_body(e, 30); return;
+	case 14: place_body(e, 32); return;
 	case 15:
 		// 0x4c48f4: under event control (the first monster in the tunnel before its scene), the
 		// event loop motion, health 1
@@ -6866,7 +6907,8 @@ static void spawn_list(int stage, const Collision* col)
 			continue;
 		if (id >= 0 && id < MAX_LIST && (s_killed[id >> 5] >> (id & 31) & 1))
 			continue;
-		if (!condition_ok(l->cond) || (id >= 0 && script_replaces(stage, id)))
+		const Made* mk = id >= 0 ? made_row(id) : NULL;
+		if (!mk && (!condition_ok(l->cond) || (id >= 0 && script_replaces(stage, id))))
 			continue;
 		if (stage == 43 && id == 0xe5 && !ev_flag(479))
 			continue;        // 0x577600 keeps it out of play until the flooded lift's ride is over (0x5777f0)
@@ -6878,12 +6920,14 @@ static void spawn_list(int stage, const Collision* col)
 		}
 		if (present || slot < 0)
 			continue;
-		float fy, lx = (float)l->x, lz = (float)l->z;
-		int status = id >= 0 && id < MAX_LIST && s_regen[id] ? s_regen[id] - 1 : l->status;
+		float fy, lx = mk ? mk->x : (float)l->x, ly = mk ? mk->y : (float)l->y, lz = mk ? mk->z : (float)l->z;
+		const float x0 = lx, z0 = lz;
+		int status = mk ? mk->status : id >= 0 && id < MAX_LIST && s_regen[id] ? s_regen[id] - 1 : l->status;
 		const bool drops = m == MDL_MKN && (status == 10 || status == 11);
+		const bool body = (m == MDL_MKN || m == MDL_SCU) && (status == 13 || status == 14);
 		if (drops && status == 11)     // behind a fence, off the floor: where it comes down counts
 			mkn_leap_end(lx, lz, l->rot / 4096.0f, &lx, &lz);
-		if (!col_floor(col, lx, lz, (float)l->y, 3000.0f, &fy))
+		if (!col_floor(col, lx, lz, ly, 3000.0f, &fy))
 			continue;                  // not in the loaded rooms
 		if (!load_model(m))
 			continue;
@@ -6895,8 +6939,8 @@ static void spawn_list(int stage, const Collision* col)
 		e->list_id = id;
 		e->amb = -1;
 		e->status = status;
-		e->x = (float)l->x, e->y = drops ? (float)l->y : fy, e->z = (float)l->z;
-		e->yaw = wrap(l->rot / 4096.0f);   // Enemy_List rot_y: 4.12 fixed-point radians
+		e->x = x0, e->y = drops || body ? ly : fy, e->z = z0;
+		e->yaw = mk ? mk->yaw : wrap(l->rot / 4096.0f);   // Enemy_List rot_y: 4.12 fixed-point radians
 		if (m == MDL_TY2 || m == MDL_TY3 || m == MDL_TYU) e->aux[0] = (float)l->y;   // walls and ceilings keep their height
 		switch (e->kind) {
 		case EN_KIND_MKN: mkn_init(e, status); break;
@@ -6918,6 +6962,7 @@ void enemy_room_enter(int stage, const Collision* col)
 	s_jwas_ok = false;
 	maria_room_enter(col);
 	s_spawn_again = false;
+	s_nmade = 0;
 	s_load_now = true;
 	if (col)
 		spawn_list(stage, col);
@@ -6931,6 +6976,24 @@ void enemy_spawn_list(void)
 {
 	if (s_col)
 		spawn_list(s_stage, s_col);
+}
+
+// 0x48fd40: a program makes a character of the stage's Enemy_List itself, as a scene ends, with its own
+// place, turn and status; one of that id that is still there goes first (0x53a350). Coming back to the
+// room makes it from its row again.
+void enemy_make(int id, int status, float x, float y, float z, float yaw)
+{
+	for (int k = 0; k < ENEMY_MAX; k++)
+		if (s_en[k].used && s_en[k].list_id == id)
+			s_en[k].used = false;
+	if (!made_row(id) && s_nmade < (int)(sizeof s_made / sizeof s_made[0]))
+		s_made[s_nmade++].id = id;
+	Made* mk = (Made*)made_row(id);
+	if (!mk)
+		return;
+	mk->status = status;
+	mk->x = x, mk->y = y, mk->z = z, mk->yaw = yaw;
+	enemy_spawn_list();
 }
 
 // Streamed open areas: the merged collision changed under the same pointer. Enemies whose floor

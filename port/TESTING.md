@@ -157,6 +157,10 @@ when the Flesh Lips are dead and `c07_otherhospital` expects it gone five second
 has turned; `c03_apart` expects the clock hands' loop while the face is open and none after. None
 of it was listened to, and nothing of this has run on a console.
 
+`pt expect bodies N` counts the story's dead that lie there (status 13 and 14): `w03` expects the two
+Mannequins in 307, `w04` the Lying Figure on the stairs, `w08` the Abstract Daddy and `w10` the two
+Pyramid Heads, each as its scene ends.
+
 ### Results of 2026-12-12
 
 `run.py all` on the New 3DS model, on the build with the two Pyramid Head fights checked against the

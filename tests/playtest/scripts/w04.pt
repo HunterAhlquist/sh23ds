@@ -106,6 +106,8 @@ pt expect flag 115 1
 pt ev 19
 pt expect stage 12
 pt until flag 143 1 20
+pt idle
+pt expect bodies 1
 pt kill 120 6000
 # he leaves once James keeps away from him (0x4c05e0): the fight driver does
 pt fight 150 8000 flag 147

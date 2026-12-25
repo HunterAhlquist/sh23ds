@@ -59,6 +59,8 @@ pt ev 28
 # 209, the north end of the hallway, the east stairs, third floor east
 pt ev 0 @9
 pt expect flag 91 1
+pt idle
+pt expect bodies 2
 pt ev 5 @9
 pt expect item 29 1
 pt ev 6 @9

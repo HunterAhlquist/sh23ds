@@ -614,7 +614,13 @@ that brings them and the flag that takes them away; `script_spawn()` runs every 
 
 The bodies afterwards are Enemy_List rows whose conditions are now ported: 0x0c0 (flag 483, the
 hotel Pyramid Heads) and 0x240 (flag 335, the Abstract Daddy), along with every other condition of
-0x48f5b0 that reads game flags (0x040, 0x280, 0x2c0, 0x300, 0x400..0x600). Two compare James' x as
+0x48f5b0 that reads game flags (0x040, 0x280, 0x2c0, 0x300, 0x400..0x600). The rows only count when the
+room is entered; as their scene ends the programs make the bodies themselves (0x48fd40, `enemy_make`),
+with a place and turn of their own: the Abstract Daddy (0x581090), the hotel pair (0x576200, with no
+turn at all, where their rows turn them), the Lying Figure under Pyramid Head on the apartment stairs
+(0x596220) and the two Mannequins in 307 (0x5991f0). A Lying Figure or Mannequin with status 13 or 14
+is dead from the start in a pose of its own (motions 30..32), at the height it is given, and is never
+marked killed (0x4a96c0). Two compare James' x as
 the room loads: 0x280 wants him at 58600 or beyond (the four figures at x 60200..62200 of stage 36,
 with flag 365) and 0x580 at -24600 or beyond (two rows of stage 44); 0x200 wants the flashlight
 taken (item 18). The port has had all three since 2026-12-12 (`enemy_james_at`).

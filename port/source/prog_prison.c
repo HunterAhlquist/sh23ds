@@ -2,6 +2,7 @@
 #include "prog_int.h"
 #include "i18n.h"
 #include "stagemdl.h"
+#include "enemy.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -515,6 +516,7 @@ static int s35_after_papa(Prog* p)
 	PROG_STEP(p, 0x16, p_demo(p, DEMO_ANGELA_ATTACK))
 		p_place(20007.475f, 0.0f, 60215.0f, -1.9300585f);
 		npc_delete(0x107);              // step 0xd: 0x4917b0(0x107), she has gone
+		enemy_make(13, 13, 20039.301f, 0.0f, 61131.5f, -1.963f);   // the Abstract Daddy's body (0x8d3178)
 		p_lock(p, false);
 	PROG_END(p)
 }

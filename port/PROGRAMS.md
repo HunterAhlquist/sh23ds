@@ -851,7 +851,7 @@ hook and stills show when the pack has them. Events are the stage's event indice
 
 | # | PC | PS2 name | events | what it does | status |
 |---|---|---|---|---|---|
-| 1 | 0x5991f0 | EvProgFirstMeetTrihead | 0 | Pyramid Head behind the bars, flag 91 | ported |
+| 1 | 0x5991f0 | EvProgFirstMeetTrihead | 0 | Pyramid Head behind the bars, flag 91; the two dead Mannequins he leaves | ported |
 | 2 | 0x599490 | EvProgGetYardKey | 5 | courtyard key (29) | ported |
 | 3 | 0x5994a0 | EvProgGetEmergencyKey | 6 | fire escape key (30) | ported |
 
@@ -887,7 +887,7 @@ hook and stills show when the pack has them. Events are the stage's event indice
 | 2 | 0x5961f0 | EvProgGetApartMap | 11 | apartment map, flag 25 | ported |
 | 3 | 0x596200 | EvProgGetApartWestMap | 12, 13 | west building map, flag 26 | ported |
 | 4 | 0x596210 | EvProgGetCannedJuice | 3..6 | canned juice (49) | ported |
-| 5 | 0x596220 | EvProgApartBoss | 7 auto | Pyramid Head in the stairwell, flag 529 | ported |
+| 5 | 0x596220 | EvProgApartBoss | 7 auto | Pyramid Head in the stairwell, flag 529; the Lying Figure he let go lies dead | ported |
 | 6 | 0x5964c0 | EvProgApartBossSiren | 8 auto | siren SE | ported |
 | 7 | 0x5964e0 | EvProgApartBossEnd | 9 auto | flags 147 and 148 after four seconds | ported |
 
@@ -1157,7 +1157,7 @@ The converter writes it as `demo/voice_588e60.voc` (`demos.py` INLINE_VOICES), a
 | 1 | 0x580bf0 | EvProgScreamOfAngela | 1 enter | returns 1 | ported |
 | 2 | 0x580c00 | EvProgPapaAttackAngela | 2 enter | flag 606, demo | ported |
 | 3 | 0x580e30 | EvProgAngelaAttackPapa | 3 auto | Abstract Daddy, James placed | ported |
-| 4 | 0x581090 | (none) | 4 auto | after the fight | ported |
+| 4 | 0x581090 | (none) | 4 auto | after the fight; the Abstract Daddy's body stays | ported |
 | 5 | 0x581260 | EvProgNewsOfPapa | 5, 6 | the newspaper | ported |
 
 ### Stage 36 Stg_labyrinth_n (0x8d1b90)
@@ -1337,7 +1337,7 @@ picked by FlagInit's flags 406..410; EvStageInit puts each drum one to seven let
 | # | PC | PS2 name | events | what it does | status |
 |---|---|---|---|---|---|
 | 1 | 0x576050 | EvProgTriheadBattle | 13 | the two Pyramid Heads, Mary's letter is gone | ported (no fight) |
-| 2 | 0x576200 | EvProgTriheadDead | 8 auto | their end | ported |
+| 2 | 0x576200 | EvProgTriheadDead | 8 auto | their end; their bodies stay, on their spears (`enemy_make`) | ported |
 | 3 | 0x576370 | EvProgGetEggRustColored | 9 | rust-colored egg (item 72) | ported |
 | 4 | 0x576440 | EvProgGetEggScarlet | 11 | scarlet egg (item 73) | ported |
 | 5 | 0x576a90 | EvProgEggHoleOnDoor | 20..28 | the two doors' egg hollows | ported |

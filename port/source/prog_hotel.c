@@ -7,6 +7,7 @@
 #include "stagemdl.h"
 #include "boat.h"
 #include "gamecam.h"
+#include "enemy.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -997,11 +998,14 @@ static int s44_trihead_battle(Prog* p)
 	PROG_END(p)
 }
 
-// 0x576200 EvProgTriheadDead
+// 0x576200 EvProgTriheadDead: their end; their bodies stay, impaled (step 0xd, with no turn: 0x8cb0bc,
+// 0x8cb0cc). The list's rows, for whoever comes back to the room, do turn them.
 static int s44_trihead_dead(Prog* p)
 {
 	PROG_BEGIN(p)
 	PROG_STEP(p, 0x16, p_demo(p, DEMO_TRIHEAD_DEAD))
+		enemy_make(15, 13, -19348.7f, -25.0f, 21754.8f, 0.0f);
+		enemy_make(16, 13, -19590.95f, -25.0f, 22748.75f, 0.0f);
 		p_lock(p, false);
 	PROG_END(p)
 }

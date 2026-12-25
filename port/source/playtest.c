@@ -1691,6 +1691,14 @@ static void step(const PtState* st)
 			ok = bgm_situation() == a;
 		else if (!strcmp(word, "loops") && sscanf(rest, "%d", &a) == 1)  // looping sounds playing (not the radio's)
 			ok = sfx_looping() == a;
+		else if (!strcmp(word, "bodies") && sscanf(rest, "%d", &a) == 1) {   // the story's dead (status 13, 14)
+			int n = 0;
+			for (int i = 0; i < enemy_count(); i++) {
+				Enemy* e = enemy_get(i);
+				n += e && e->used && (e->status == 13 || e->status == 14) && !enemy_alive(e);
+			}
+			ok = n == a;
+		}
 		if (!strcmp(word, "loops"))
 			snprintf(what, sizeof what, "expect %s   [%d looping, stage %d %s]", arg, sfx_looping(), st->stage, st->map);
 		else if (!strcmp(word, "bgm"))
